@@ -22,6 +22,8 @@ export interface SessionRow {
   task_id: string | null;
   created_by?: string | null;
   workspace_id?: string | null;
+  /** Id of the agent provider; null on rows from before extensions (Claude Code). */
+  agent?: string | null;
 }
 
 export interface MountRow {
@@ -212,6 +214,10 @@ export const MIGRATIONS: Migration[] = [
   ALTER TABLE sessions ADD COLUMN workspace_id TEXT;
   ALTER TABLE tasks ADD COLUMN workspace_id TEXT;
   `,
+  // v8: sessions remember which agent runs them
+  `
+  ALTER TABLE sessions ADD COLUMN agent TEXT;
+  `,
 ];
 
 export const hashToken = (t: string) => createHash("sha256").update(t).digest("hex");
@@ -255,10 +261,10 @@ export class Store {
   insertSession(r: SessionRow): void {
     this.db
       .query(
-        `INSERT INTO sessions (id, repo_root, worktree_dir, branch, base, title, state, acp_session_id, mode, created_at, updated_at, cwd, task_id, created_by, workspace_id)
-         VALUES ($id, $repo_root, $worktree_dir, $branch, $base, $title, $state, $acp_session_id, $mode, $created_at, $updated_at, $cwd, $task_id, $created_by, $workspace_id)`,
+        `INSERT INTO sessions (id, repo_root, worktree_dir, branch, base, title, state, acp_session_id, mode, created_at, updated_at, cwd, task_id, created_by, workspace_id, agent)
+         VALUES ($id, $repo_root, $worktree_dir, $branch, $base, $title, $state, $acp_session_id, $mode, $created_at, $updated_at, $cwd, $task_id, $created_by, $workspace_id, $agent)`,
       )
-      .run(toParams({ created_by: null, workspace_id: null, ...r }));
+      .run(toParams({ created_by: null, workspace_id: null, agent: null, ...r }));
     if (r.task_id) this.setSessionTask(r.id, r.task_id);
   }
 

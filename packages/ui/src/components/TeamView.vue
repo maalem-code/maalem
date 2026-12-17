@@ -3,6 +3,7 @@ import { Check, Copy, KeyRound, ShieldCheck, UserMinus, UserPlus } from "@lucide
 import { computed, ref } from "vue";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import ExtensionsList from "./ExtensionsList.vue";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { useMaalem } from "@/stores/maalem";
@@ -77,6 +78,7 @@ const ago = (t?: number) => (t ? new Date(t).toLocaleString() : "jamais");
         </li>
       </ul>
       <div v-if="former.length" class="text-xs text-muted-foreground">Anciens membres (leur nom reste sur leur travail) : {{ former.map((u) => u.name).join(", ") }}</div>
+      <ExtensionsList class="mt-4 border-t pt-4" />
     </div>
   </div>
 </template>

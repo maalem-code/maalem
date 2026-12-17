@@ -1,0 +1,30 @@
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { defineExtension, type AgentProvider } from "@maalem/ext-api";
+
+// Resolve the adapter wherever the package manager put it (hoisted or per-workspace).
+const ADAPTER_ENTRY = path.join(path.dirname(fileURLToPath(import.meta.resolve("@agentclientprotocol/claude-agent-acp"))), "index.js");
+
+/**
+ * Claude Code, through Anthropic's ACP adapter. It reuses the Claude Code login of the user running the daemon.
+ * It is an extension like any other: nothing in the core knows about Claude, except that this agent is the default.
+ */
+export const claudeCode: AgentProvider = {
+  id: "claude-code",
+  label: "Claude Code",
+  description: "Anthropic's coding agent (uses the Claude Code login of this machine).",
+  // The adapter is a Node program; run it with Node even if the daemon runs on Bun.
+  launch: () => ({ command: "node", args: [ADAPTER_ENTRY] }),
+  // the agent may predict the user's next message (offered in the composer, accepted with Tab)
+  clientCapabilities: { session: { promptSuggestions: {} } },
+  // quota/status and quota/status_update are unstable ACP methods of this adapter
+  quota: { statusMethod: "quota/status", updateMethod: "quota/status_update", supported: (caps) => !!caps && typeof caps === "object" && "quota" in caps },
+};
+
+export default defineExtension({
+  id: "claude-code",
+  name: "Claude Code",
+  version: "0.1.0",
+  description: "Run sessions with Claude Code.",
+  activate: () => ({ agents: [claudeCode] }),
+});

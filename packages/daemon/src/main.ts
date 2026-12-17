@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import os from "node:os";
-import { readFile } from "node:fs/promises";
+import { readFile, realpath } from "node:fs/promises";
 import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -9,6 +9,8 @@ import { ClientMessage, type RepoInfo, type ServerMessage, type UserInfo } from 
 import { WebSocketServer, type WebSocket } from "ws";
 import { COOKIE, LoginLimiter, Team, can, sessionCookie, tokenOf } from "./auth.js";
 import { Coordinator } from "./coordination.js";
+import { BUILTIN, DEFAULT_AGENT } from "./builtin.js";
+import { ExtensionHost, readConfig } from "./extensions.js";
 import { DeliveryService } from "./delivery.js";
 import { serveMcp } from "./mcp.js";
 import { parseSpecText, summarizeOpenApi } from "./openapi.js";
@@ -134,6 +136,18 @@ const repoById = (id: string): RepoInfo => {
 /** Where a session's processes can live: its worktrees and its working folder. */
 const sessionDirs = (s: Session) => [...new Set([s.cwd, ...s.mounts.map((m) => m.dir)])];
 const listSessions = () => [...sessions.values()].map((s) => s.summary());
+
+// Extensions: agents and everything else that is not the core (see docs/EXTENSIONS.md).
+const extHost = new ExtensionHost({
+  dataDir: store.dataDir,
+  sessionDirs: (id) => {
+    const s = sessions.get(id);
+    return s ? sessionDirs(s) : [];
+  },
+  log: (m) => console.log(`maalem: ${m}`),
+});
+await extHost.load(BUILTIN, await readConfig(store.dataDir));
+Session.agentFor = (id) => extHost.provider(id);
 
 // Debounced live diff refresh, so the Review tab follows the agent in real time.
 const diffTimers = new Map<string, NodeJS.Timeout>();
@@ -262,6 +276,22 @@ async function serveApi(req: http.IncomingMessage, res: http.ServerResponse) {
   if (!user) return json(res, 401, { error: "authentication required" });
   if (url === "/api/me") return json(res, 200, { user });
   if (url === "/api/config") return json(res, 200, { defaultRepo: DEFAULT_REPO });
+  const ext = /^\/api\/ext\/([a-z0-9-]+)\/(assets\/.+|[A-Za-z0-9_-]+)$/.exec(url ?? "");
+  if (ext && req.method === "GET") {
+    const [, id, rest] = ext;
+    if (rest!.startsWith("assets/")) {
+      // the UI module (and files) of an external extension
+      const file = await extHost.asset(id!, decodeURIComponent(rest!.slice(7)));
+      if (!file) return json(res, 404, { error: "not found" });
+      const type = file.endsWith(".js") || file.endsWith(".mjs") ? "text/javascript" : file.endsWith(".css") ? "text/css" : "application/octet-stream";
+      res.writeHead(200, { "content-type": type, "cache-control": "no-store" }).end(await readFile(file));
+      return;
+    }
+    const handler = extHost.route(id!, rest!);
+    if (!handler) return json(res, 404, { error: "not found" });
+    await handler(req, res, user);
+    return;
+  }
   return json(res, 404, { error: "not found" });
 }
 
@@ -311,6 +341,7 @@ wss.on("connection", (ws, req) => {
   send(ws, { t: "handoffs", list: store.listHandoffs() });
   for (const t of store.listTasks()) send(ws, { t: "contract", taskId: t.id, versions: store.contractVersions(t.id) });
   send(ws, { t: "sessions", list: listSessions() });
+  void extHost.agents().then((agents) => send(ws, { t: "extensions", list: extHost.summaries(), agents }));
 
   ws.on("message", async (raw) => {
     let json: unknown;
@@ -370,6 +401,9 @@ wss.on("connection", (ws, req) => {
           send(ws, { t: "preview", session: s!.id, ...attributePorts(await listeningPorts(), dirs, [PORT]), docker: await dockerContainers(dirs) });
           break;
         }
+        case "ext":
+          await extHost.handle(m.ext, m.type, m.data, { user: me, reply: (type, data) => send(ws, { t: "ext", ext: m.ext, type, data }) });
+          break;
         case "api_load": {
           let text: string;
           if (/^https?:\/\//i.test(m.source)) {
@@ -438,7 +472,12 @@ wss.on("connection", (ws, req) => {
           }
           if (new Set(repos.map((r) => r.id)).size !== repos.length) throw new Error("a repository can only be mounted once per session");
           if (workspace && repos.some((r) => !workspace.repoIds.includes(r.id))) throw new Error("a repository of the session is not in the workspace");
-          const sess = await Session.create(repos, store, task?.id, me.id, workspace?.id ?? workspaceFor(repos.map((r) => r.id)));
+          const agent = m.agent ?? DEFAULT_AGENT;
+          const provider = extHost.provider(agent);
+          if (!provider) throw new Error(`unknown agent "${agent}" (is its extension enabled?)`);
+          const av = await provider.availability?.();
+          if (av && !av.ok) throw new Error(`${provider.label} is not available: ${av.reason}`);
+          const sess = await Session.create(repos, store, task?.id, me.id, workspace?.id ?? workspaceFor(repos.map((r) => r.id)), agent);
           track(sess);
           broadcast({ t: "sessions", list: listSessions() });
           for (const ev of sess.events) broadcast({ t: "event", session: sess.id, ev, replay: true });

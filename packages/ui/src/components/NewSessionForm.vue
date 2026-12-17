@@ -11,6 +11,10 @@ const store = useMaalem();
 const chosen = ref<string[]>([]);
 const taskId = ref(props.taskId ?? "");
 const prompt = ref("");
+// which agent runs the session: only asked when an extension offers more than one
+const agent = ref("");
+const usable = computed(() => store.agents.filter((a) => a.available));
+watch(usable, (list) => { if (!list.some((a) => a.id === agent.value)) agent.value = list.find((a) => a.id === "claude-code")?.id ?? list[0]?.id ?? ""; }, { immediate: true });
 
 const task = computed(() => store.taskOf(taskId.value || undefined));
 // Picking a task preselects its repository scope.
@@ -32,7 +36,7 @@ function toggle(id: string) {
 }
 function submit() {
   if (!chosen.value.length) return;
-  store.createSession({ repoIds: chosen.value, taskId: taskId.value || undefined, prompt: prompt.value.trim() });
+  store.createSession({ repoIds: chosen.value, taskId: taskId.value || undefined, prompt: prompt.value.trim(), agent: agent.value || undefined });
   prompt.value = "";
   emit("created");
 }
@@ -60,6 +64,12 @@ function submit() {
       <option value="">Sans tâche</option>
       <option v-for="t in store.wsTasks.filter((t) => t.status === 'open')" :key="t.id" :value="t.id">{{ t.title }}</option>
     </select>
+    <label v-if="store.agents.length > 1" class="flex items-center gap-2 text-xs">
+      <span class="text-muted-foreground">Agent</span>
+      <select v-model="agent" class="h-8 min-w-0 flex-1 rounded-md border bg-background px-2 text-xs">
+        <option v-for="a in store.agents" :key="a.id" :value="a.id" :disabled="!a.available" :title="a.reason ?? a.description">{{ a.label }}{{ a.available ? "" : ` (indisponible : ${a.reason})` }}</option>
+      </select>
+    </label>
     <Textarea v-model="prompt" rows="3" placeholder="Consigne initiale (optionnelle)" class="text-sm" />
     <Button type="submit" size="sm" :disabled="!chosen.length"><Plus class="size-4" /> Nouvelle session{{ chosen.length > 1 ? ` (${chosen.length} dépôts)` : "" }}</Button>
   </form>

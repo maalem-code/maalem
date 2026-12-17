@@ -1,0 +1,14 @@
+{
+  "name": "@maalem/ext-api",
+  "private": true,
+  "type": "module",
+  "version": "0.0.0",
+  "description": "Types and helpers for writing Maalem extensions",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@maalem/protocol": "workspace:*"
+  },
+  "license": "MIT"
+}

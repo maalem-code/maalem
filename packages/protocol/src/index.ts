@@ -22,6 +22,8 @@ export const ClientMessage = z.discriminatedUnion("t", [
     repoIds: z.array(z.string()).max(20).optional(),
     taskId: z.string().optional(),
     prompt: z.string().optional(),
+    /** Which agent runs the session (an id offered by an extension); default: Claude Code. */
+    agent: z.string().regex(/^[a-z0-9][a-z0-9-]{0,40}$/).optional(),
   }),
   /** Workspaces: a named set of repositories; sessions and tasks live inside one. Managed by admins. */
   z.object({ t: z.literal("workspace_create"), name: z.string().trim().min(1).max(100) }),
@@ -131,6 +133,8 @@ export const ClientMessage = z.discriminatedUnion("t", [
   z.object({ t: z.literal("preview_scan"), session: sessionId }),
   z.object({ t: z.literal("docker_logs"), session: sessionId, container: z.string().max(80) }),
   z.object({ t: z.literal("docker_action"), session: sessionId, container: z.string().max(80), action: z.enum(["start", "stop", "restart"]) }),
+  /** A message for an extension's daemon half. Its `data` is validated by the extension. */
+  z.object({ t: z.literal("ext"), ext: z.string().regex(/^[a-z0-9][a-z0-9-]{0,40}$/), type: z.string().max(60), data: z.unknown().optional() }),
   /** `source`: an http(s) URL on this machine, or a path inside the session's worktrees (JSON or YAML OpenAPI/Swagger). */
   z.object({ t: z.literal("api_load"), session: sessionId, source: z.string().trim().min(1).max(2000) }),
   z.object({
@@ -156,6 +160,24 @@ export type CommentStatus = (typeof COMMENT_STATUSES)[number];
 /** `side: "old"` = a deleted line (numbering of the base version); "new" = added/context line in the worktree. */
 export type Role = "admin" | "member";
 
+export interface ExtensionSummary {
+  id: string;
+  name: string;
+  version: string;
+  description?: string;
+  builtin: boolean;
+  error?: string;
+  /** URL of the UI module of an external extension. */
+  ui?: string;
+}
+export interface AgentSummary {
+  id: string;
+  label: string;
+  description?: string;
+  extension: string;
+  available: boolean;
+  reason?: string;
+}
 export interface PreviewPort {
   port: number;
   address: string;
@@ -366,6 +388,8 @@ export interface SessionSummary {
   title: string;
   taskId?: string;
   workspaceId?: string;
+  /** Id of the agent provider running this session. */
+  agent: string;
   mounts: MountInfo[];
   /** Directory the agent runs in: the worktree itself (one repo) or a folder holding one worktree per repo. */
   cwd: string;
@@ -406,6 +430,10 @@ export type ServerMessage =
   | { t: "tasks"; list: TaskInfo[] }
   | { t: "handoffs"; list: HandoffInfo[] }
   | { t: "preview"; session: string; mine: PreviewPort[]; others: PreviewPort[]; docker: { ok: true; containers: PreviewContainer[] } | { ok: false; reason: string } }
+  /** A message from an extension's daemon half to its UI half. */
+  | { t: "ext"; ext: string; type: string; data?: unknown }
+  /** Extensions loaded by the daemon and the agents they provide. Sent on connection and when it changes. */
+  | { t: "extensions"; list: ExtensionSummary[]; agents: AgentSummary[] }
   | { t: "container_logs"; session: string; container: string; text: string }
   | { t: "api_spec"; session: string; source: string; spec: ApiSpec }
   | { t: "api_response"; session: string; id: string; result?: ApiResult; error?: string }

@@ -7,11 +7,11 @@
 > Status: early, pre-1.0.
 
 Supervise coding agents (ACP) instead of coding: a session = a git worktree, diff review, coordination between sessions, delivery per task.
-Architecture, security and limits: [SPIKE.md](SPIKE.md).
+Architecture, security and limits: [SPIKE.md](SPIKE.md). Agents (Claude Code, any ACP CLI) and the Android emulator are extensions: see [docs/EXTENSIONS.md](docs/EXTENSIONS.md).
 
 ## Try it locally
 
-Requirements: [Bun](https://bun.sh), git, and a Claude Code installation that is already signed in on this machine (the ACP adapter reuses your login). Optional: `docker` (Preview tab), `gh` (pull requests).
+Requirements: [Bun](https://bun.sh), git, and a Claude Code installation that is already signed in on this machine (the ACP adapter reuses your login). Optional: `docker` (Preview tab), the Android SDK with `ANDROID_HOME` set or in its default location (Preview → Android), `gh` (pull requests).
 
 ```bash
 bun install
@@ -28,7 +28,7 @@ First steps in the interface:
 1. **Create a workspace** (welcome screen): it groups the repositories of one project, for example the back end and the front end.
 2. **Add one or more committed repositories** to it: "Choose a folder…" browses the folders of the daemon's machine (git repositories are recognised), or type a path.
 3. **Create a session** (the "+" of the SESSIONS block in the sidebar: tick the workspace's repositories and write an instruction): the agent works in its own worktree for each repository.
-4. Session views (tabs, which you can split side by side or stacked): **Transcript**, **Review** (review comments, "Send the review to the agent"), **Preview** (servers, Docker, web, API client). Files open in tabs from the REPOSITORIES tree. `Ctrl/⌘ B` hides the left bar; it slides back over the page when the mouse touches the left edge.
+4. Session views (tabs, which you can split side by side or stacked): **Transcript**, **Review** (review comments, "Send the review to the agent"), **Preview** (servers, Docker, web, API client, Android emulator). Files open in tabs from the REPOSITORIES tree. `Ctrl/⌘ B` hides the left bar; it slides back over the page when the mouse touches the left edge.
 5. **Tasks** (per workspace): group several sessions and repositories, validate their messages and the shared contract, then **Delivery** (commit, push, PR, merge).
 6. **Team**: invite someone (they receive a token). Only administrators create workspaces and add repositories to them.
 

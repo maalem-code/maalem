@@ -1,0 +1,24 @@
+{
+  "name": "@maalem/ext-android",
+  "private": true,
+  "type": "module",
+  "version": "0.0.0",
+  "description": "Android emulator and devices in the Preview view",
+  "exports": {
+    "./daemon": "./src/daemon.ts",
+    "./ui": "./src/ui/index.ts"
+  },
+  "dependencies": {
+    "@maalem/ext-api": "workspace:*",
+    "zod": "^4.6.7"
+  },
+  "license": "MIT",
+  "peerDependencies": {
+    "vue": "^3.5.44",
+    "@lucide/vue": "^1.93.0"
+  },
+  "devDependencies": {
+    "vue": "^3.5.44",
+    "@lucide/vue": "^1.93.0"
+  }
+}

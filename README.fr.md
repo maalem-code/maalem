@@ -3,11 +3,11 @@
 [English](README.md) · **Français**
 
 Superviser des agents de code (ACP) au lieu de coder : une session = un worktree git, relecture des diffs, coordination entre sessions, livraison par tâche.
-Détails d'architecture, sécurité et limites : [SPIKE.md](SPIKE.md).
+Détails d'architecture, sécurité et limites : [SPIKE.md](SPIKE.md). Les agents (Claude Code, toute CLI ACP) et l'émulateur Android sont des extensions : voir [docs/EXTENSIONS.md](docs/EXTENSIONS.md) (en anglais).
 
 ## Essayer en local
 
-Prérequis : [Bun](https://bun.sh), git, et un Claude Code déjà connecté sur cette machine (l'adaptateur ACP réutilise votre connexion). Optionnels : `docker` (onglet Aperçu), `gh` (pull requests).
+Prérequis : [Bun](https://bun.sh), git, et un Claude Code déjà connecté sur cette machine (l'adaptateur ACP réutilise votre connexion). Optionnels : `docker` (onglet Aperçu), le SDK Android (`ANDROID_HOME` ou emplacement par défaut ; Aperçu → Android), `gh` (pull requests).
 
 ```bash
 bun install
@@ -24,7 +24,7 @@ Premiers pas dans l'interface :
 1. **Créez un workspace** (écran d'accueil) : il regroupe les dépôts d'un même projet, par exemple le back et le front.
 2. **Ajoutez-y un ou plusieurs dépôts** déjà commités : « Choisir un dossier… » parcourt les dossiers de la machine du daemon (les dépôts git sont repérés), ou saisissez un chemin.
 3. **Créez une session** (bouton « + » du bloc SESSIONS dans la barre latérale : cases des dépôts du workspace + consigne) : l'agent travaille dans son propre worktree par dépôt.
-4. Vues de la session (onglets, que l'on peut fractionner côte à côte ou l'un sous l'autre) : **Transcript**, **Review (diff)** (commentaires de revue, « Envoyer la revue à l'agent »), **Aperçu** (serveurs, Docker, web, client API). Les fichiers s'ouvrent en onglets depuis l'arborescence DÉPÔTS. `Ctrl/⌘ B` masque la barre de gauche ; elle revient par-dessus la page quand la souris touche le bord gauche.
+4. Vues de la session (onglets, que l'on peut fractionner côte à côte ou l'un sous l'autre) : **Transcript**, **Review (diff)** (commentaires de revue, « Envoyer la revue à l'agent »), **Aperçu** (serveurs, Docker, web, client API, émulateur Android). Les fichiers s'ouvrent en onglets depuis l'arborescence DÉPÔTS. `Ctrl/⌘ B` masque la barre de gauche ; elle revient par-dessus la page quand la souris touche le bord gauche.
 5. **Tâches** (propres au workspace) : regrouper plusieurs sessions/dépôts, valider leurs messages et le contrat partagé, puis **Livraison** (commit, push, PR, fusion).
 6. **Équipe** : inviter quelqu'un (il reçoit un jeton). Seuls les administrateurs créent des workspaces et y ajoutent des dépôts.
 

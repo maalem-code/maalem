@@ -1,0 +1,10 @@
+{
+  "name": "@maalem/ext-acp-custom",
+  "private": true,
+  "type": "module",
+  "version": "0.0.0",
+  "description": "Any ACP agent, declared in the configuration file",
+  "exports": { "./daemon": "./src/daemon.ts" },
+  "dependencies": { "@maalem/ext-api": "workspace:*", "zod": "^4.6.7" },
+  "license": "MIT"
+}

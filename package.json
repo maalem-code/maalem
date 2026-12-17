@@ -5,7 +5,8 @@
   "version": "0.0.0",
   "description": "Maalem — supervise coding agents (ACP), one worktree per session",
   "workspaces": [
-    "packages/*"
+    "packages/*",
+    "extensions/*"
   ],
   "scripts": {
     "start": "bun run build:ui && bun packages/daemon/src/main.ts",

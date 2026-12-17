@@ -13,6 +13,8 @@
     "@fontsource-variable/geist": "^5.3.1",
     "@fontsource-variable/geist-mono": "^5.3.1",
     "@lucide/vue": "^1.93.0",
+    "@maalem/ext-android": "workspace:*",
+    "@maalem/ext-api": "workspace:*",
     "@maalem/protocol": "workspace:*",
     "@vueuse/core": "^15.1.0",
     "class-variance-authority": "^0.7.1",

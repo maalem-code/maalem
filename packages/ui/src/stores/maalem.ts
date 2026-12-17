@@ -1,9 +1,10 @@
-import type { ApiResult, ApiSpec, ClientMessage, ContractVersion, DeliveryItem, UserInfo, HandoffInfo, RepoInfo, ReviewComment, ServerMessage, SessionEvent, QuotaPoolInfo, SessionSummary, TaskInfo, WorkspaceInfo } from "@maalem/protocol";
+import type { AgentSummary, ExtensionSummary, ApiResult, ApiSpec, ClientMessage, ContractVersion, DeliveryItem, UserInfo, HandoffInfo, RepoInfo, ReviewComment, ServerMessage, SessionEvent, QuotaPoolInfo, SessionSummary, TaskInfo, WorkspaceInfo } from "@maalem/protocol";
 import { defineStore } from "pinia";
 import { computed, ref, watch } from "vue";
 import { toast } from "vue-sonner";
 import { buildTranscript } from "@/lib/transcript";
 import { sessionMeta } from "@/lib/sessionmeta";
+import * as extensionHost from "@/extensions/host";
 
 export const useMaalem = defineStore("maalem", () => {
   const connected = ref(false);
@@ -46,6 +47,10 @@ export const useMaalem = defineStore("maalem", () => {
   // Read-only code browsing (per session): file list, which file is open, and its last known content.
   const files = ref<Record<string, string[]>>({});
   // preview: what the session produced
+  // extensions loaded by the daemon, and the agents they provide
+  const extensions = ref<ExtensionSummary[]>([]);
+  const agents = ref<AgentSummary[]>([]);
+  extensionHost.connect({ send: (ext, type, data) => send({ t: "ext", ext, type, data }), selectedSessionId: () => selectedId.value });
   const previews = ref<Record<string, Extract<ServerMessage, { t: "preview" }>>>({});
   const containerLogs = ref<Record<string, string>>({});
   const apiSpecs = ref<Record<string, { source: string; spec: ApiSpec }>>({});
@@ -116,6 +121,14 @@ export const useMaalem = defineStore("maalem", () => {
         break;
       case "repo_file":
         repoContent.value[`${msg.repo}\0${msg.path}`] = { content: msg.content, truncated: msg.truncated, binary: msg.binary };
+        break;
+      case "ext":
+        extensionHost.dispatch(msg.ext, msg.type, msg.data);
+        break;
+      case "extensions":
+        extensions.value = msg.list;
+        agents.value = msg.agents;
+        void extensionHost.sync(msg.list);
         break;
       case "preview":
         previews.value[msg.session] = msg;
@@ -289,9 +302,9 @@ export const useMaalem = defineStore("maalem", () => {
   function refreshDiff() {
     if (selectedId.value) send({ t: "diff", session: selectedId.value });
   }
-  function createSession(o: { repoIds?: string[]; taskId?: string; repo?: string; prompt?: string }) {
+  function createSession(o: { repoIds?: string[]; taskId?: string; repo?: string; prompt?: string; agent?: string }) {
     view.value = { kind: "session" };
-    send({ t: "create", workspaceId: workspace.value?.id, repoIds: o.repoIds?.length ? o.repoIds : undefined, taskId: o.taskId, repo: o.repo || undefined, prompt: o.prompt || undefined });
+    send({ t: "create", workspaceId: workspace.value?.id, repoIds: o.repoIds?.length ? o.repoIds : undefined, taskId: o.taskId, repo: o.repo || undefined, prompt: o.prompt || undefined, agent: o.agent || undefined });
   }
   const showTask = (id: string) => (view.value = { kind: "task", id });
   /** Another workspace needs another window. */
@@ -378,5 +391,5 @@ export const useMaalem = defineStore("maalem", () => {
     if (selectedId.value) send({ t: "cancel", session: selectedId.value });
   }
 
-  return { openWorkspaceWindow, meta, quota, fetchQuota, setConfig, workspaces, workspace, wsRepos, wsSessions, wsTasks, showWorkspace, openWorkspace, createWorkspace, renameWorkspace, deleteWorkspace, addWorkspaceRepo, removeWorkspaceRepo, dirListing, listDirs, repoFiles, refreshRepo, loadRepoFile, repoFile, loadSessionFile, sessionFile, previews, containerLogs, apiSpecs, apiResponses, scanPreview, dockerLogs, dockerAction, loadApi, apiRequest, changedFiles, auth, loginError, me, users, issued, login, logout, userName, isAdmin, showTeam, teamAction, dismissIssued, delivery, inspectDelivery, setTaskOrder, deliver, handoffs, contracts, pendingHandoffs, decideHandoff, saveContract, sessionLabel, repos, tasks, view, showTask, addRepo, removeRepo, createTask, updateTask, deleteTask, setSessionTask, taskOf, connected, sessions, selectedId, selected, events, diffs, defaultRepo, files, openPath, sessionComments, openComments, addComment, removeComment, setCommentStatus, sendReview, currentFile, loadFiles, openFile, transcript, pendingTotal, init, select, refreshDiff, createSession, prompt, decide, cancel, resume };
+  return { extensions, agents, openWorkspaceWindow, meta, quota, fetchQuota, setConfig, workspaces, workspace, wsRepos, wsSessions, wsTasks, showWorkspace, openWorkspace, createWorkspace, renameWorkspace, deleteWorkspace, addWorkspaceRepo, removeWorkspaceRepo, dirListing, listDirs, repoFiles, refreshRepo, loadRepoFile, repoFile, loadSessionFile, sessionFile, previews, containerLogs, apiSpecs, apiResponses, scanPreview, dockerLogs, dockerAction, loadApi, apiRequest, changedFiles, auth, loginError, me, users, issued, login, logout, userName, isAdmin, showTeam, teamAction, dismissIssued, delivery, inspectDelivery, setTaskOrder, deliver, handoffs, contracts, pendingHandoffs, decideHandoff, saveContract, sessionLabel, repos, tasks, view, showTask, addRepo, removeRepo, createTask, updateTask, deleteTask, setSessionTask, taskOf, connected, sessions, selectedId, selected, events, diffs, defaultRepo, files, openPath, sessionComments, openComments, addComment, removeComment, setCommentStatus, sendReview, currentFile, loadFiles, openFile, transcript, pendingTotal, init, select, refreshDiff, createSession, prompt, decide, cancel, resume };
 });

@@ -1,0 +1,13 @@
+{
+  "name": "@maalem/ext-claude-code",
+  "private": true,
+  "type": "module",
+  "version": "0.0.0",
+  "description": "Claude Code as an ACP agent",
+  "exports": { "./daemon": "./src/daemon.ts" },
+  "dependencies": {
+    "@agentclientprotocol/claude-agent-acp": "0.117.1",
+    "@maalem/ext-api": "workspace:*"
+  },
+  "license": "MIT"
+}

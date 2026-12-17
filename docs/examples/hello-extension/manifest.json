@@ -1,0 +1,8 @@
+{
+  "id": "hello",
+  "name": "Hello (example)",
+  "version": "1.0.0",
+  "description": "The smallest extension with both halves: a Preview tab that talks to the daemon.",
+  "daemon": "daemon.mjs",
+  "ui": "ui.js"
+}

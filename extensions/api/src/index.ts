@@ -1,0 +1,134 @@
+/**
+ * The extension API of Maalem.
+ *
+ * An extension is a small module with a daemon half (runs next to the repositories, can start agents and
+ * handle messages) and/or a UI half (adds tabs and panels). Both halves are optional and independent:
+ * the daemon half is loaded by the daemon, the UI half by the browser, and they talk through one generic
+ * message channel (`ext` messages), so the core protocol never has to know about any extension.
+ *
+ * Everything the app ships with that is not the core (Claude Code as an agent, the Android emulator…)
+ * is an extension written against this file.
+ */
+import type http from "node:http";
+import type { QuotaPoolInfo, UserInfo } from "@maalem/protocol";
+
+export type { QuotaPoolInfo, UserInfo };
+
+// ---------------------------------------------------------------------------------------------
+// Daemon half
+// ---------------------------------------------------------------------------------------------
+
+/** How to start an ACP agent: the daemon speaks ACP over the process's stdin/stdout. */
+export interface AgentLaunch {
+  command: string;
+  args: string[];
+  /** Added to the daemon's environment. */
+  env?: Record<string, string>;
+}
+
+/** What an agent provider can call back into. */
+export interface AgentHost {
+  /** Account quota the agent pushes (shown in the usage popup). */
+  reportQuota(pools: QuotaPoolInfo[]): void;
+}
+
+/**
+ * An agent the user can run sessions with. Anything that speaks ACP qualifies; features that only some
+ * agents have (quota, prompt suggestions…) are declared here and simply absent for the others.
+ */
+export interface AgentProvider {
+  /** Stable id, stored with each session. */
+  id: string;
+  label: string;
+  description?: string;
+  /** Can it run on this machine right now? (binary installed, signed in…) Default: yes. */
+  availability?(): Promise<{ ok: true } | { ok: false; reason: string }>;
+  launch(ctx: { cwd: string }): AgentLaunch;
+  /** Merged into the ACP client capabilities sent in `initialize`. */
+  clientCapabilities?: Record<string, unknown>;
+  /** Account quota: a request to ask for it and a notification the agent pushes (both carry `{ pools }`). */
+  quota?: { statusMethod: string; updateMethod: string; supported(agentCapabilities: unknown): boolean };
+}
+
+export interface DaemonContext {
+  readonly dataDir: string;
+  /** This extension's section of `<data>/config.json` (`extensions.config.<id>`). */
+  readonly config: Record<string, unknown>;
+  log(message: string): void;
+  /** Directories of a session (its worktrees); empty when the session does not exist. */
+  sessionDirs(sessionId: string): string[];
+}
+
+/** One request coming from the UI. */
+export interface ExtRequest {
+  user: UserInfo;
+  /** Answer to the client that asked. */
+  reply(type: string, data?: unknown): void;
+}
+
+export interface DaemonContributions {
+  agents?: AgentProvider[];
+  /**
+   * Handlers for `{ t: "ext", ext: <id>, type, data }` messages, keyed by `type`.
+   * `data` is untrusted input: validate it (zod is available). Throw to report an error to the user.
+   */
+  handlers?: Record<string, (data: unknown, req: ExtRequest) => void | Promise<void>>;
+  /** `GET /api/ext/<id>/<name>` for binary or streaming responses (authenticated). */
+  routes?: Record<string, (req: http.IncomingMessage, res: http.ServerResponse, user: UserInfo) => void | Promise<void>>;
+  dispose?(): void | Promise<void>;
+}
+
+export interface DaemonExtension {
+  /** Lowercase letters, digits and dashes. */
+  id: string;
+  name: string;
+  version: string;
+  description?: string;
+  activate(ctx: DaemonContext): DaemonContributions | Promise<DaemonContributions>;
+}
+export const defineExtension = <T extends DaemonExtension>(e: T): T => e;
+
+// ---------------------------------------------------------------------------------------------
+// UI half
+// ---------------------------------------------------------------------------------------------
+
+/** A Vue component (kept loose so this package needs no UI dependency). */
+export type UiComponent = unknown;
+
+export interface UiApi {
+  readonly extensionId: string;
+  /** The host's Vue, for extensions that are not bundled with the app (they cannot import "vue" themselves). */
+  readonly vue: unknown;
+  /** The session shown by the UI. A function so that it stays reactive when called from a component. */
+  selectedSessionId(): string | null;
+  /** Add a tab to the Preview view. */
+  previewTab(tab: { id: string; label: string; component: UiComponent; order?: number }): void;
+  /** Send an `ext` message to this extension's daemon half. */
+  send(type: string, data?: unknown): void;
+  /** Receive `ext` messages of this extension. Returns an unsubscribe function. */
+  on(type: string, handler: (data: unknown) => void): () => void;
+  toast: { success(message: string): void; error(message: string): void };
+}
+
+export interface UiExtension {
+  id: string;
+  activate(api: UiApi): void;
+}
+export const defineUiExtension = <T extends UiExtension>(e: T): T => e;
+
+// ---------------------------------------------------------------------------------------------
+// What the daemon tells every client
+// ---------------------------------------------------------------------------------------------
+
+export interface ExtensionInfo {
+  id: string;
+  name: string;
+  version: string;
+  description?: string;
+  /** Shipped with the app (true) or loaded from `<data>/extensions/<id>/`. */
+  builtin: boolean;
+  /** Set when the extension failed to load. */
+  error?: string;
+  /** URL of the UI module of an external extension. */
+  ui?: string;
+}

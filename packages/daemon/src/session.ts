@@ -4,8 +4,8 @@ import { existsSync } from "node:fs";
 import { mkdir, open, readFile, realpath, rmdir, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { Readable, Writable } from "node:stream";
-import { fileURLToPath } from "node:url";
 import * as acp from "@agentclientprotocol/sdk";
+import type { AgentProvider } from "@maalem/ext-api";
 import type { MountInfo, QuotaPoolInfo, RepoInfo, SessionEvent, SessionState, SessionSummary } from "@maalem/protocol";
 import { listCheckout, readConfined, type CheckoutFiles } from "./browse.js";
 import { createWorktree, diffAgainstBase, git, removeWorktree, statusShort, type Worktree } from "./git.js";
@@ -13,14 +13,18 @@ import type { SessionRow, Store } from "./store.js";
 
 type McpServerConfig = acp.NewSessionRequest["mcpServers"][number];
 
+/** Shallow-recursive merge of capability objects. */
+function mergeCaps(a: Record<string, unknown>, b?: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...a };
+  for (const [k, v] of Object.entries(b ?? {})) {
+    const cur = out[k];
+    out[k] = cur && v && typeof cur === "object" && typeof v === "object" ? mergeCaps(cur as Record<string, unknown>, v as Record<string, unknown>) : v;
+  }
+  return out;
+}
+
 /** A repository checked out for this session. */
 export type Mount = Worktree & { name: string; repoId: string };
-
-// Resolve the adapter wherever the package manager put it (hoisted or per-workspace).
-const ADAPTER_ENTRY = path.join(
-  path.dirname(fileURLToPath(import.meta.resolve("@agentclientprotocol/claude-agent-acp"))),
-  "index.js",
-);
 
 interface PendingPermission {
   resolve: (r: acp.RequestPermissionResponse) => void;
@@ -40,11 +44,15 @@ export class Session {
   /** Decides whether a permission request is one of our own coordination tools (their real gate is the human handoff approval). */
   /** Account quota pushed by the agent (`quota/status_update`). */
   static onQuota?: (pools: QuotaPoolInfo[]) => void;
+  /** Finds the agent provider (an extension's contribution) by id. */
+  static agentFor?: (id: string) => AgentProvider | undefined;
   static isOwnTool?: (params: acp.RequestPermissionRequest) => boolean;
 
   readonly id: string;
   readonly createdAt: number;
   readonly createdBy?: string;
+  /** Id of the agent provider that runs this session. */
+  readonly agentId: string;
   state: SessionState;
   title: string;
   events: SessionEvent[];
@@ -74,6 +82,7 @@ export class Session {
     this.id = row.id;
     this.createdAt = row.created_at;
     if (row.created_by) this.createdBy = row.created_by;
+    this.agentId = row.agent ?? "claude-code";
     this.state = row.state;
     this.title = row.title;
     this.acpSessionId = row.acp_session_id ?? undefined;
@@ -92,7 +101,7 @@ export class Session {
    * One repo: the agent runs inside its worktree. Several: in a folder holding one worktree per repo
    * (`<data>/sessions/<id>/<repoName>`), so paths are `<repoName>/<path>`.
    */
-  static async create(repos: RepoInfo[], store: Store, taskId?: string, createdBy?: string, workspaceId?: string): Promise<Session> {
+  static async create(repos: RepoInfo[], store: Store, taskId?: string, createdBy?: string, workspaceId?: string, agentId = "claude-code"): Promise<Session> {
     if (!repos.length) throw new Error("a session needs at least one repository");
     const id = randomUUID().slice(0, 8);
     const multi = repos.length > 1;
@@ -126,6 +135,7 @@ export class Session {
       task_id: taskId ?? null,
       created_by: createdBy ?? null,
       workspace_id: workspaceId ?? null,
+      agent: agentId,
     };
     store.insertSession(row);
     for (const m of made) store.insertMount(id, { name: m.name, repo_id: m.repoId, worktree_dir: m.dir, branch: m.branch, base: m.base });
@@ -204,6 +214,7 @@ export class Session {
       title: this.title || "(sans titre)",
       taskId: this.taskId,
       ...(this.workspaceId ? { workspaceId: this.workspaceId } : {}),
+      agent: this.agentId,
       mounts: this.mountInfos(),
       cwd: this.cwd,
       createdAt: this.createdAt,
@@ -233,11 +244,13 @@ export class Session {
   /** Spawn the adapter and run `initialize`. */
   private async launch(): Promise<void> {
     this.expectedExit = false;
-    // The adapter is a Node program; run it with Node even if the daemon runs on Bun.
-    const child = spawn("node", [ADAPTER_ENTRY], {
+    const provider = Session.agentFor?.(this.agentId);
+    if (!provider) throw new Error(`agent "${this.agentId}" is not available (is its extension enabled?)`);
+    const launch = provider.launch({ cwd: this.cwd });
+    const child = spawn(launch.command, launch.args, {
       cwd: this.cwd,
       stdio: ["pipe", "pipe", "pipe"],
-      env: process.env,
+      env: { ...process.env, ...launch.env },
     });
     this.child = child;
     child.stderr.setEncoding("utf8");
@@ -251,16 +264,19 @@ export class Session {
       if (!this.expectedExit && this.state !== "closed" && this.state !== "suspended") this.setState("failed");
     });
 
-    const app = acp
+    let app = acp
       .client({ name: "maalem" })
       .onNotification(acp.methods.client.session.update, ({ params }) => {
         if (this.replaying) return; // history we already stored
         this.emit("update", params.update);
-      })
-      // quota/status_update is an unstable ACP notification: custom method, so it brings its own parser
-      .onNotification<{ pools?: QuotaPoolInfo[] }>("quota/status_update", (raw) => (raw ?? {}) as { pools?: QuotaPoolInfo[] }, ({ params }) => {
+      });
+    // agents that push their account quota bring their own (unstable, custom) notification
+    if (provider.quota) {
+      app = app.onNotification<{ pools?: QuotaPoolInfo[] }>(provider.quota.updateMethod, (raw) => (raw ?? {}) as { pools?: QuotaPoolInfo[] }, ({ params }) => {
         if (params.pools) Session.onQuota?.(params.pools);
-      })
+      });
+    }
+    app = app
       .onRequest(acp.methods.client.session.requestPermission, ({ params }) => this.askPermission(params))
       .onRequest(acp.methods.client.fs.readTextFile, async ({ params }) => {
         const p = this.scoped(params.path);
@@ -288,8 +304,8 @@ export class Session {
 
     const init = await this.conn.agent.request(acp.methods.agent.initialize, {
       protocolVersion: acp.PROTOCOL_VERSION,
-      // promptSuggestions: the agent may predict the user's next message (offered in the composer, accepted with Tab)
-      clientCapabilities: { fs: { readTextFile: true, writeTextFile: true }, session: { promptSuggestions: {} } } as acp.ClientCapabilities,
+      // what this client can do, plus whatever the agent's provider asks for (e.g. prompt suggestions)
+      clientCapabilities: mergeCaps({ fs: { readTextFile: true, writeTextFile: true } }, provider.clientCapabilities) as acp.ClientCapabilities,
       clientInfo: { name: "maalem", version: "0.0.0" },
     });
     this.agentCaps = init.agentCapabilities ?? undefined;
@@ -526,8 +542,9 @@ export class Session {
 
   /** The account's usage limits, read through this session's agent. Empty when the agent has none. */
   async quotaStatus(): Promise<QuotaPoolInfo[]> {
-    if (!this.conn || !this.agentCaps || !("quota" in (this.agentCaps as object))) return [];
-    const res = (await this.conn.agent.request<{ pools?: QuotaPoolInfo[] }>("quota/status", {}));
+    const q = Session.agentFor?.(this.agentId)?.quota;
+    if (!q || !this.conn || !this.agentCaps || !q.supported(this.agentCaps)) return [];
+    const res = await this.conn.agent.request<{ pools?: QuotaPoolInfo[] }>(q.statusMethod, {});
     return res.pools ?? [];
   }
 
