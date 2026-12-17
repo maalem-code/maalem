@@ -1,0 +1,262 @@
+import type { ClientMessage, ContractVersion, DeliveryItem, UserInfo, HandoffInfo, RepoInfo, ReviewComment, ServerMessage, SessionEvent, SessionSummary, TaskInfo } from "@maalem/protocol";
+import { defineStore } from "pinia";
+import { computed, ref } from "vue";
+import { toast } from "vue-sonner";
+import { buildTranscript } from "@/lib/transcript";
+
+export const useMaalem = defineStore("maalem", () => {
+  const connected = ref(false);
+  const sessions = ref<SessionSummary[]>([]);
+  const selectedId = ref<string | null>(null);
+  const events = ref<Record<string, SessionEvent[]>>({});
+  const diffs = ref<Record<string, { mount: string; diff: string; status: string }[]>>({});
+  const repos = ref<RepoInfo[]>([]);
+  const handoffs = ref<HandoffInfo[]>([]);
+  const delivery = ref<Record<string, DeliveryItem[]>>({});
+  const contracts = ref<Record<string, ContractVersion[]>>({});
+  const tasks = ref<TaskInfo[]>([]);
+  /** What the main panel shows: the selected session, a task page, or the repository list. */
+  const view = ref<{ kind: "session" } | { kind: "task"; id: string } | { kind: "repos" } | { kind: "team" }>({ kind: "session" });
+  // accounts
+  const auth = ref<"checking" | "anonymous" | "ready">("checking");
+  const loginError = ref("");
+  const me = ref<UserInfo>();
+  const users = ref<UserInfo[]>([]);
+  /** A token just issued by the server (shown once to the admin who asked, or to oneself after a rotation). */
+  const issued = ref<{ userId: string; name: string; token: string }>();
+  const defaultRepo = ref("");
+  // Read-only code browsing (per session): file list, which file is open, and its last known content.
+  const files = ref<Record<string, string[]>>({});
+  const changedFiles = ref<Record<string, Record<string, "A" | "M">>>({});
+  const openPath = ref<Record<string, string | null>>({});
+  const fileContent = ref<Record<string, { content: string; truncated: boolean; binary: boolean }>>({});
+  const fileKey = (sid: string, p: string) => `${sid}\0${p}`;
+
+  // Review comments live in the daemon (SQLite): shared by every client and kept across restarts.
+  const comments = ref<Record<string, ReviewComment[]>>({});
+
+  const cursors: Record<string, number> = {}; // last seq seen per session, for replay after reconnect
+  let ws: WebSocket | undefined;
+
+  const selected = computed(() => sessions.value.find((s) => s.id === selectedId.value) ?? null);
+  const transcript = computed(() => buildTranscript(events.value[selectedId.value ?? ""] ?? []));
+  const pendingTotal = computed(() => sessions.value.reduce((n, s) => n + s.pendingApprovals, 0));
+
+  function send(msg: ClientMessage) {
+    if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg));
+  }
+
+  function onMessage(msg: ServerMessage) {
+    switch (msg.t) {
+      case "sessions":
+        sessions.value = msg.list;
+        if (!selectedId.value || !msg.list.some((s) => s.id === selectedId.value)) selectedId.value = msg.list[0]?.id ?? null;
+        break;
+      case "event": {
+        const list = (events.value[msg.session] ??= []);
+        if (msg.ev.seq > (cursors[msg.session] ?? 0)) {
+          list.push(msg.ev);
+          cursors[msg.session] = msg.ev.seq;
+        }
+        break;
+      }
+      case "diff": {
+        diffs.value[msg.session] = msg.parts;
+        // The agent just changed files: keep an open Code view current.
+        const open = openPath.value[msg.session];
+        if (open) {
+          send({ t: "file", session: msg.session, path: open });
+          send({ t: "files", session: msg.session });
+        }
+        break;
+      }
+      case "files":
+        files.value[msg.session] = msg.files;
+        changedFiles.value[msg.session] = msg.changed ?? {};
+        break;
+      case "file":
+        fileContent.value[fileKey(msg.session, msg.path)] = { content: msg.content, truncated: msg.truncated, binary: msg.binary };
+        break;
+      case "me":
+        me.value = msg.user;
+        break;
+      case "users":
+        users.value = msg.list;
+        break;
+      case "user_token":
+        issued.value = { userId: msg.userId, name: msg.name, token: msg.token };
+        // our own token changed: the cookie is stale, sign in again with the new one
+        if (msg.userId === me.value?.id) void login(msg.token);
+        break;
+      case "delivery":
+        delivery.value[msg.taskId] = msg.items;
+        break;
+      case "handoffs":
+        handoffs.value = msg.list;
+        break;
+      case "contract":
+        contracts.value[msg.taskId] = msg.versions;
+        break;
+      case "repos":
+        repos.value = msg.list;
+        break;
+      case "tasks":
+        tasks.value = msg.list;
+        if (view.value.kind === "task" && !msg.list.some((t) => t.id === (view.value as { id: string }).id)) view.value = { kind: "session" };
+        break;
+      case "comments":
+        comments.value[msg.session] = msg.list;
+        break;
+      case "error":
+        toast.error(msg.message);
+        break;
+    }
+  }
+
+  function connect() {
+    const proto = location.protocol === "https:" ? "wss" : "ws";
+    ws = new WebSocket(`${proto}://${location.host}/ws`);
+    let opened = false;
+    ws.onopen = () => {
+      opened = true;
+      connected.value = true;
+      send({ t: "hello", cursors });
+    };
+    ws.onclose = async (e) => {
+      connected.value = false;
+      // 4401 = our token was revoked or rotated; a socket that never opened may be a refused login.
+      if (e.code === 4401 || !opened) {
+        const alive = await fetch("/api/me").then((r) => r.ok, () => true);
+        if (!alive) {
+          auth.value = "anonymous";
+          me.value = undefined;
+          return;
+        }
+      }
+      setTimeout(connect, 1500);
+    };
+    ws.onmessage = (m) => onMessage(JSON.parse(m.data) as ServerMessage);
+  }
+
+  async function login(token: string): Promise<boolean> {
+    loginError.value = "";
+    const r = await fetch("/api/login", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token }) }).catch(() => undefined);
+    if (!r?.ok) {
+      loginError.value = r?.status === 429 ? "Trop d'essais, réessayez dans quelques minutes." : "Jeton invalide.";
+      return false;
+    }
+    await start();
+    return true;
+  }
+  async function logout() {
+    await fetch("/api/logout", { method: "POST" }).catch(() => {});
+    ws?.close();
+    me.value = undefined;
+    auth.value = "anonymous";
+  }
+  async function start() {
+    if (ws && ws.readyState <= WebSocket.OPEN) return; // already connected: the cookie was refreshed, the socket stays
+    auth.value = "ready";
+    try {
+      defaultRepo.value = ((await (await fetch("/api/config")).json()) as { defaultRepo: string }).defaultRepo;
+    } catch {
+      /* daemon without config endpoint */
+    }
+    connect();
+  }
+  async function init() {
+    // A link printed by the daemon carries the token in the fragment: use it, then remove it from the address bar and history.
+    const frag = new URLSearchParams(location.hash.slice(1)).get("token");
+    if (frag) {
+      history.replaceState(null, "", location.pathname + location.search);
+      if (await login(frag)) return;
+    }
+    const ok = await fetch("/api/me").then((r) => r.ok, () => false);
+    if (ok) await start();
+    else auth.value = "anonymous";
+  }
+  const userName = (id?: string) => {
+    if (!id) return "";
+    const key = id.startsWith("user:") ? id.slice(5) : id;
+    return users.value.find((u) => u.id === key)?.name ?? "(ancien membre)";
+  };
+  const isAdmin = computed(() => me.value?.role === "admin");
+  const showTeam = () => (view.value = { kind: "team" });
+  const teamAction = (m: Extract<ClientMessage, { t: `user_${string}` }>) => send(m);
+  const dismissIssued = () => (issued.value = undefined);
+
+  function select(id: string) {
+    selectedId.value = id;
+    view.value = { kind: "session" };
+    refreshDiff();
+  }
+  function loadFiles() {
+    if (selectedId.value) send({ t: "files", session: selectedId.value });
+  }
+  function openFile(path: string) {
+    if (!selectedId.value) return;
+    openPath.value[selectedId.value] = path;
+    send({ t: "file", session: selectedId.value, path });
+  }
+  const currentFile = computed(() => {
+    const sid = selectedId.value;
+    const path = sid ? openPath.value[sid] : null;
+    return sid && path ? { path, ...(fileContent.value[fileKey(sid, path)] ?? null) } : null;
+  });
+  const sessionComments = computed(() => comments.value[selectedId.value ?? ""] ?? []);
+  const openComments = computed(() => sessionComments.value.filter((c) => c.status === "open"));
+  function addComment(c: { path: string; side: "old" | "new"; line: number; lineText: string; text: string }) {
+    if (selectedId.value) send({ t: "comment_add", session: selectedId.value, ...c });
+  }
+  function removeComment(id: string) {
+    if (selectedId.value) send({ t: "comment_delete", session: selectedId.value, id });
+  }
+  function setCommentStatus(id: string, status: "open" | "resolved") {
+    if (selectedId.value) send({ t: "comment_status", session: selectedId.value, id, status });
+  }
+  /** The daemon builds the prompt from the stored open comments and marks them "sent" once the agent accepts it. */
+  function sendReview(general: string) {
+    if (selectedId.value) send({ t: "review_send", session: selectedId.value, general: general.trim() || undefined });
+  }
+  function refreshDiff() {
+    if (selectedId.value) send({ t: "diff", session: selectedId.value });
+  }
+  function createSession(o: { repoIds?: string[]; taskId?: string; repo?: string; prompt?: string }) {
+    view.value = { kind: "session" };
+    send({ t: "create", repoIds: o.repoIds?.length ? o.repoIds : undefined, taskId: o.taskId, repo: o.repo || undefined, prompt: o.prompt || undefined });
+  }
+  const showTask = (id: string) => (view.value = { kind: "task", id });
+  const showRepos = () => (view.value = { kind: "repos" });
+  const addRepo = (path: string) => send({ t: "repo_add", path });
+  const removeRepo = (id: string) => send({ t: "repo_remove", id });
+  const createTask = (title: string, description: string, repoIds: string[]) => send({ t: "task_create", title, description, repoIds });
+  const updateTask = (id: string, patch: { title?: string; description?: string; status?: "open" | "done"; repoIds?: string[] }) => send({ t: "task_update", id, ...patch });
+  const deleteTask = (id: string) => send({ t: "task_delete", id });
+  const setSessionTask = (session: string, taskId: string | null) => send({ t: "session_task", session, taskId });
+  const pendingHandoffs = computed(() => handoffs.value.filter((h) => h.status === "pending"));
+  const decideHandoff = (id: string, decision: "approve" | "reject", o: { text?: string; reason?: string } = {}) => send({ t: "handoff_decide", id, decision, ...o });
+  const saveContract = (taskId: string, content: string, summary: string, notify: boolean) => send({ t: "contract_save", taskId, content, summary: summary || undefined, notify });
+  /** "Login [back+front]" style label for a session id. */
+  const sessionLabel = (id?: string) => {
+    const s = sessions.value.find((x) => x.id === id);
+    return s ? `${s.title} [${s.mounts.map((m) => m.name).join("+")}]` : (id ?? "?");
+  };
+  const inspectDelivery = (taskId: string) => send({ t: "delivery_inspect", taskId });
+  const setTaskOrder = (taskId: string, order: string[]) => send({ t: "task_order", taskId, order });
+  const deliver = (m: Extract<ClientMessage, { t: `delivery_${string}` }>) => send(m);
+  const taskOf = (taskId?: string) => tasks.value.find((t) => t.id === taskId);
+  function prompt(text: string) {
+    if (selectedId.value) send({ t: "prompt", session: selectedId.value, text });
+  }
+  function decide(permissionId: string, optionId: string | null) {
+    if (selectedId.value) send({ t: "permission", session: selectedId.value, id: permissionId, optionId });
+  }
+  function resume() {
+    if (selectedId.value) send({ t: "resume", session: selectedId.value });
+  }
+  function cancel() {
+    if (selectedId.value) send({ t: "cancel", session: selectedId.value });
+  }
+
+  return { changedFiles, auth, loginError, me, users, issued, login, logout, userName, isAdmin, showTeam, teamAction, dismissIssued, delivery, inspectDelivery, setTaskOrder, deliver, handoffs, contracts, pendingHandoffs, decideHandoff, saveContract, sessionLabel, repos, tasks, view, showTask, showRepos, addRepo, removeRepo, createTask, updateTask, deleteTask, setSessionTask, taskOf, connected, sessions, selectedId, selected, events, diffs, defaultRepo, files, openPath, sessionComments, openComments, addComment, removeComment, setCommentStatus, sendReview, currentFile, loadFiles, openFile, transcript, pendingTotal, init, select, refreshDiff, createSession, prompt, decide, cancel, resume };
+});

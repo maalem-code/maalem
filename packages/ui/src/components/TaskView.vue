@@ -1,0 +1,108 @@
+<script setup lang="ts">
+import { CheckCircle2, RotateCcw, Trash2 } from "@lucide/vue";
+import { computed, ref, watch } from "vue";
+import CoordinationPanel from "./CoordinationPanel.vue";
+import DeliveryPanel from "./DeliveryPanel.vue";
+import NewSessionForm from "./NewSessionForm.vue";
+import StateBadge from "./StateBadge.vue";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { useMaalem } from "@/stores/maalem";
+
+const store = useMaalem();
+const task = computed(() => (store.view.kind === "task" ? store.tasks.find((t) => t.id === (store.view as { id: string }).id) : undefined));
+const sessions = computed(() => store.sessions.filter((s) => s.taskId === task.value?.id));
+const free = computed(() => store.sessions.filter((s) => !s.taskId));
+const title = ref("");
+const description = ref("");
+watch(task, (t) => {
+  title.value = t?.title ?? "";
+  description.value = t?.description ?? "";
+}, { immediate: true });
+
+function saveText() {
+  if (!task.value) return;
+  const patch: { title?: string; description?: string } = {};
+  if (title.value.trim() && title.value.trim() !== task.value.title) patch.title = title.value.trim();
+  if (description.value !== task.value.description) patch.description = description.value;
+  if (Object.keys(patch).length) store.updateTask(task.value.id, patch);
+}
+function toggleRepo(id: string) {
+  const t = task.value!;
+  store.updateTask(t.id, { repoIds: t.repoIds.includes(id) ? t.repoIds.filter((x) => x !== id) : [...t.repoIds, id] });
+}
+const repoName = (id: string) => store.repos.find((r) => r.id === id)?.name ?? "?";
+const confirmDelete = ref(false);
+</script>
+
+<template>
+  <div v-if="task" class="h-full overflow-y-auto p-6">
+    <div class="mx-auto flex max-w-3xl flex-col gap-5">
+      <div class="flex items-center gap-2">
+        <Input v-model="title" class="h-9 text-lg font-semibold" @blur="saveText" @keydown.enter="($event.target as HTMLInputElement).blur()" />
+        <Badge :variant="task.status === 'done' ? 'secondary' : 'outline'">{{ task.status === "done" ? "terminée" : "ouverte" }}</Badge>
+      </div>
+      <Textarea v-model="description" rows="3" placeholder="Description / objectif de la tâche (ce que les sessions doivent accomplir ensemble)" class="text-sm" @blur="saveText" />
+
+      <section class="flex flex-col gap-2">
+        <h3 class="text-sm font-medium">Dépôts concernés</h3>
+        <p class="text-xs text-muted-foreground">Le périmètre de la tâche peut couvrir plusieurs dépôts. Une session en monte tout ou partie.</p>
+        <div class="flex flex-wrap gap-3">
+          <label v-for="r in store.repos" :key="r.id" class="flex cursor-pointer items-center gap-1.5 text-xs">
+            <input type="checkbox" class="accent-primary" :checked="task.repoIds.includes(r.id)" @change="toggleRepo(r.id)" />
+            <span class="font-mono">{{ r.name }}</span>
+          </label>
+          <span v-if="!store.repos.length" class="text-xs text-muted-foreground">Aucun dépôt enregistré.</span>
+        </div>
+      </section>
+
+      <section class="flex flex-col gap-2">
+        <h3 class="text-sm font-medium">Sessions ({{ sessions.length }})</h3>
+        <p v-if="!sessions.length" class="text-sm text-muted-foreground">Aucune session. Lancez-en une ci-dessous, par exemple une par dépôt, ou une seule sur les deux.</p>
+        <button
+          v-for="s in sessions"
+          :key="s.id"
+          type="button"
+          class="flex items-center gap-3 rounded-lg border bg-card p-3 text-left hover:bg-accent/40"
+          @click="store.select(s.id)"
+        >
+          <StateBadge :state="s.state" />
+          <span class="min-w-0 flex-1 truncate text-sm">{{ s.title }}</span>
+          <Badge v-for="m in s.mounts" :key="m.name" variant="outline" class="font-mono text-[10px]">{{ m.name }}</Badge>
+          <span v-if="s.pendingApprovals" class="text-xs text-amber-400">{{ s.pendingApprovals }} approbation(s)</span>
+        </button>
+        <div v-if="free.length" class="flex items-center gap-2 pt-1 text-xs text-muted-foreground">
+          Rattacher une session existante :
+          <select class="h-7 rounded-md border bg-background px-2 text-xs" @change="(e) => { const v = (e.target as HTMLSelectElement).value; if (v) store.setSessionTask(v, task!.id); (e.target as HTMLSelectElement).value = ''; }">
+            <option value="">choisir…</option>
+            <option v-for="s in free" :key="s.id" :value="s.id">{{ s.title }}</option>
+          </select>
+        </div>
+      </section>
+
+      <CoordinationPanel :key="task.id" :task-id="task.id" />
+
+      <DeliveryPanel :key="`d-${task.id}`" :task-id="task.id" :task-title="task.title" />
+
+      <section class="rounded-lg border">
+        <h3 class="border-b px-3 py-2 text-sm font-medium">Nouvelle session pour cette tâche</h3>
+        <NewSessionForm :key="task.id" :task-id="task.id" compact class="border-t-0" />
+      </section>
+
+      <div class="flex items-center gap-2 border-t pt-4">
+        <Button v-if="task.status === 'open'" size="sm" variant="outline" @click="store.updateTask(task.id, { status: 'done' })"><CheckCircle2 class="size-4" /> Marquer terminée</Button>
+        <Button v-else size="sm" variant="outline" @click="store.updateTask(task.id, { status: 'open' })"><RotateCcw class="size-4" /> Rouvrir</Button>
+        <template v-if="!confirmDelete">
+          <Button size="sm" variant="ghost" class="ml-auto text-muted-foreground" @click="confirmDelete = true"><Trash2 class="size-4" /> Supprimer</Button>
+        </template>
+        <template v-else>
+          <span class="ml-auto text-xs text-muted-foreground">Les sessions sont conservées, détachées de la tâche.</span>
+          <Button size="sm" variant="destructive" @click="store.deleteTask(task.id)">Confirmer</Button>
+          <Button size="sm" variant="ghost" @click="confirmDelete = false">Annuler</Button>
+        </template>
+      </div>
+    </div>
+  </div>
+</template>

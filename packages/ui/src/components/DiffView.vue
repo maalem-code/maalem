@@ -1,0 +1,195 @@
+<script setup lang="ts">
+import { Check, ChevronDown, FileDiff, MessageSquarePlus, RotateCcw, Send, X } from "@lucide/vue";
+import { computed, reactive, ref, watch } from "vue";
+import HighlightedLine from "./HighlightedLine.vue";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { type DiffFile, type DiffLine, parseDiff } from "@/lib/diff";
+import { highlightDiffFile, type ThemedToken } from "@/lib/highlight";
+import { anchorComments, lineKey } from "@/lib/review";
+import { cn } from "@/lib/utils";
+import { useMaalem } from "@/stores/maalem";
+
+const store = useMaalem();
+const state = computed(() => (store.selectedId ? store.diffs[store.selectedId] : undefined));
+// One diff per repository; with several repos, file paths are qualified `<repo>/<path>` (same as the daemon's file API).
+const files = computed(() => {
+  const parts = state.value ?? [];
+  return parts.flatMap((p) => parseDiff(p.diff).map((f) => (parts.length > 1 ? { ...f, path: `${p.mount}/${f.path}` } : f)));
+});
+const statusText = computed(() => (state.value ?? []).map((p) => p.status).join(""));
+const totals = computed(() => ({ adds: files.value.reduce((n, f) => n + f.adds, 0), dels: files.value.reduce((n, f) => n + f.dels, 0) }));
+
+// Syntax colours arrive after the plain diff is shown (progressive enhancement).
+// Cache key = path + content hash, so an edit that keeps the same +/- counts is still re-highlighted.
+const tokens = reactive<Record<string, (ThemedToken[] | null)[]>>({});
+const inFlight = new Set<string>();
+
+function fingerprint(f: DiffFile): string {
+  let h = 2166136261;
+  for (const l of f.lines) for (let i = 0; i < l.text.length; i++) h = Math.imul(h ^ l.text.charCodeAt(i), 16777619);
+  return `${f.path}|${f.lines.length}|${h >>> 0}`;
+}
+const keyOf = new WeakMap<DiffFile, string>();
+
+watch(
+  files,
+  (fs) => {
+    for (const f of fs) {
+      const key = fingerprint(f);
+      keyOf.set(f, key);
+      if (key in tokens || inFlight.has(key)) continue;
+      inFlight.add(key);
+      highlightDiffFile(f)
+        .then((t) => (tokens[key] = t))
+        .finally(() => inFlight.delete(key));
+    }
+  },
+  { immediate: true },
+);
+
+// ---- review comments
+interface Anchor { path: string; side: "old" | "new"; line: number; lineText: string }
+const draft = ref<Anchor | null>(null);
+const draftText = ref("");
+const general = ref("");
+
+function anchorOf(path: string, l: DiffLine): Anchor | null {
+  if (l.type === "del" && l.oldNo) return { path, side: "old", line: l.oldNo, lineText: l.text };
+  if ((l.type === "add" || l.type === "ctx") && l.newNo) return { path, side: "new", line: l.newNo, lineText: l.text };
+  return null;
+}
+const sameAnchor = (a: Anchor | null, b: Anchor | null) => !!a && !!b && a.path === b.path && a.side === b.side && a.line === b.line;
+
+const showResolved = ref(false);
+const visible = computed(() => store.sessionComments.filter((c) => showResolved.value || c.status !== "resolved"));
+const anchored = computed(() => anchorComments(files.value, visible.value));
+const commentsAt = (path: string, i: number) => anchored.value.at.get(lineKey(path, i)) ?? [];
+const resolvedCount = computed(() => store.sessionComments.filter((c) => c.status === "resolved").length);
+
+function startDraft(a: Anchor) {
+  draft.value = a;
+  draftText.value = "";
+}
+function saveDraft() {
+  if (!draft.value || !draftText.value.trim()) return;
+  store.addComment({ ...draft.value, text: draftText.value.trim() });
+  draft.value = null;
+}
+// The agent can't take a new prompt while it works or waits on an approval.
+const canSend = computed(() => store.selected?.state === "idle" || store.selected?.state === "suspended");
+function sendReview() {
+  store.sendReview(general.value);
+  general.value = "";
+}
+// Switching session drops an unsaved draft: it would point at another worktree.
+watch(() => store.selectedId, () => (draft.value = null));
+
+const ROW = { add: "bg-emerald-500/15", del: "bg-red-500/15", hunk: "bg-sky-500/10 text-sky-300", ctx: "", meta: "text-muted-foreground" } as const;
+const SIGN = { add: "+", del: "-", ctx: " ", hunk: "", meta: "" } as const;
+</script>
+
+<template>
+  <div class="h-full overflow-y-auto p-6">
+    <p v-if="!state" class="text-sm text-muted-foreground">Chargement du diff…</p>
+    <div v-else-if="!files.length" class="text-sm text-muted-foreground">
+      Aucune modification pour l'instant.
+      <pre class="mt-2 font-mono text-xs">{{ statusText }}</pre>
+    </div>
+    <div v-else class="mx-auto flex max-w-5xl flex-col gap-4">
+      <div class="flex items-center gap-3 text-sm text-muted-foreground">
+        <FileDiff class="size-4" /> {{ files.length }} fichier(s)
+        <span class="font-mono text-emerald-400">+{{ totals.adds }}</span>
+        <span class="font-mono text-red-400">−{{ totals.dels }}</span>
+      </div>
+      <div v-if="store.sessionComments.length" class="sticky top-0 z-20 flex flex-col gap-2 rounded-lg border bg-card/95 p-3 shadow-lg backdrop-blur">
+        <div class="flex flex-wrap items-center gap-2 text-sm">
+          <MessageSquarePlus class="size-4 text-amber-400" />
+          <span>{{ store.openComments.length }} à envoyer</span>
+          <span class="text-muted-foreground">· {{ store.sessionComments.filter((c) => c.status === "sent").length }} envoyé(s)</span>
+          <label v-if="resolvedCount" class="ml-auto flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground">
+            <input v-model="showResolved" type="checkbox" class="accent-primary" /> afficher les {{ resolvedCount }} résolu(s)
+          </label>
+        </div>
+        <template v-if="store.openComments.length">
+          <Textarea v-model="general" rows="2" placeholder="Remarque générale (optionnelle)…" class="min-h-0 text-sm" />
+          <div class="flex items-center justify-end gap-3">
+            <span v-if="!canSend" class="text-xs text-muted-foreground">L'agent doit être inactif pour recevoir la revue.</span>
+            <Button size="sm" :disabled="!canSend" @click="sendReview"><Send class="size-4" /> Envoyer la revue à l'agent</Button>
+          </div>
+        </template>
+        <div v-if="anchored.orphans.length" class="flex flex-col gap-1.5 border-t pt-2">
+          <p class="text-xs text-muted-foreground">Hors du diff actuel (code modifié depuis, souvent déjà traité) :</p>
+          <div v-for="c in anchored.orphans" :key="c.id" class="flex items-start gap-2 rounded border bg-muted/30 px-2 py-1.5 text-xs">
+            <div class="min-w-0 flex-1">
+              <p class="truncate font-mono text-muted-foreground">{{ c.path }}:{{ c.line }} · {{ c.lineText.trim() }}</p>
+              <p v-if="c.author" class="text-[11px] text-muted-foreground">{{ store.userName(c.author) }}</p>
+              <p class="whitespace-pre-wrap break-words text-sm">{{ c.text }}</p>
+            </div>
+            <Badge variant="outline" class="text-[10px]">{{ c.status === "sent" ? "envoyé" : c.status === "resolved" ? "résolu" : "à envoyer" }}</Badge>
+            <button v-if="c.status !== 'resolved'" type="button" class="text-muted-foreground hover:text-foreground" title="Marquer comme résolu" @click="store.setCommentStatus(c.id, 'resolved')"><Check class="size-4" /></button>
+            <button v-else type="button" class="text-muted-foreground hover:text-foreground" title="Rouvrir" @click="store.setCommentStatus(c.id, 'open')"><RotateCcw class="size-4" /></button>
+            <button type="button" class="text-muted-foreground hover:text-foreground" title="Supprimer" @click="store.removeComment(c.id)"><X class="size-4" /></button>
+          </div>
+        </div>
+      </div>
+      <Collapsible v-for="f in files" :key="f.path" default-open class="overflow-hidden rounded-lg border bg-card">
+        <CollapsibleTrigger class="flex w-full items-center gap-3 border-b px-3 py-2 text-left hover:bg-accent/40">
+          <ChevronDown class="size-4 text-muted-foreground" />
+          <span class="min-w-0 flex-1 truncate font-mono text-sm">{{ f.path }}</span>
+          <Badge variant="outline" class="text-[10px]">{{ f.status }}</Badge>
+          <span class="font-mono text-xs text-emerald-400">+{{ f.adds }}</span>
+          <span class="font-mono text-xs text-red-400">−{{ f.dels }}</span>
+        </CollapsibleTrigger>
+        <CollapsibleContent>
+          <div class="overflow-x-auto font-mono text-xs leading-5">
+            <template v-for="(l, i) in f.lines" :key="i">
+              <div :class="cn('group flex min-w-max', ROW[l.type])">
+                <span class="relative w-12 shrink-0 select-none px-2 text-right text-muted-foreground/60">
+                  <button
+                    v-if="anchorOf(f.path, l)"
+                    type="button"
+                    class="absolute left-1 top-0.5 hidden size-4 items-center justify-center rounded bg-primary text-primary-foreground group-hover:flex"
+                    title="Commenter cette ligne"
+                    @click="startDraft(anchorOf(f.path, l)!)"
+                  >
+                    <MessageSquarePlus class="size-3" />
+                  </button>
+                  {{ l.oldNo ?? "" }}
+                </span>
+                <span class="w-12 shrink-0 select-none px-2 text-right text-muted-foreground/60">{{ l.newNo ?? "" }}</span>
+                <span class="w-4 shrink-0 select-none text-center">{{ SIGN[l.type] }}</span>
+                <span class="whitespace-pre pr-4"><HighlightedLine :tokens="tokens[keyOf.get(f) ?? '']?.[i]" :text="l.text" /></span>
+              </div>
+              <div
+                v-for="{ comment: c, moved } in commentsAt(f.path, i)"
+                :key="c.id"
+                :class="cn('flex gap-2 border-y px-4 py-2 font-sans text-sm', c.status === 'open' ? 'border-amber-500/30 bg-amber-500/10' : c.status === 'sent' ? 'border-sky-500/30 bg-sky-500/10' : 'border-border bg-muted/30 opacity-70')"
+              >
+                <MessageSquarePlus class="mt-0.5 size-4 shrink-0" :class="c.status === 'open' ? 'text-amber-400' : c.status === 'sent' ? 'text-sky-400' : 'text-muted-foreground'" />
+                <div class="min-w-0 flex-1">
+                  <p v-if="c.author" class="text-[11px] text-muted-foreground">{{ store.userName(c.author) }}</p>
+                  <p class="whitespace-pre-wrap break-words">{{ c.text }}</p>
+                  <p v-if="moved" class="mt-0.5 text-[11px] text-muted-foreground">ligne déplacée (commentée à la ligne {{ c.line }})</p>
+                </div>
+                <Badge variant="outline" class="h-5 text-[10px]">{{ c.status === "sent" ? "envoyé" : c.status === "resolved" ? "résolu" : "à envoyer" }}</Badge>
+                <button v-if="c.status !== 'resolved'" type="button" class="text-muted-foreground hover:text-foreground" title="Marquer comme résolu" @click="store.setCommentStatus(c.id, 'resolved')"><Check class="size-4" /></button>
+                <button v-else type="button" class="text-muted-foreground hover:text-foreground" title="Rouvrir" @click="store.setCommentStatus(c.id, 'open')"><RotateCcw class="size-4" /></button>
+                <button type="button" class="text-muted-foreground hover:text-foreground" title="Supprimer" @click="store.removeComment(c.id)"><X class="size-4" /></button>
+              </div>
+              <div v-if="sameAnchor(draft, anchorOf(f.path, l))" class="flex flex-col gap-2 border-y bg-muted/40 px-4 py-3 font-sans">
+                <Textarea v-model="draftText" rows="3" autofocus placeholder="Votre commentaire pour l'agent…" class="text-sm" @keydown.meta.enter="saveDraft" @keydown.ctrl.enter="saveDraft" @keydown.esc="draft = null" />
+                <div class="flex justify-end gap-2">
+                  <Button size="sm" variant="ghost" @click="draft = null">Annuler</Button>
+                  <Button size="sm" :disabled="!draftText.trim()" @click="saveDraft">Ajouter à la revue</Button>
+                </div>
+              </div>
+            </template>
+          </div>
+        </CollapsibleContent>
+      </Collapsible>
+    </div>
+  </div>
+</template>

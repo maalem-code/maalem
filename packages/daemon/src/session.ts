@@ -1,0 +1,557 @@
+import { spawn, type ChildProcess } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
+import { mkdir, open, readFile, realpath, rmdir, stat, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { Readable, Writable } from "node:stream";
+import { fileURLToPath } from "node:url";
+import * as acp from "@agentclientprotocol/sdk";
+import type { MountInfo, RepoInfo, SessionEvent, SessionState, SessionSummary } from "@maalem/protocol";
+import { createWorktree, diffAgainstBase, git, removeWorktree, statusShort, type Worktree } from "./git.js";
+import type { SessionRow, Store } from "./store.js";
+
+type McpServerConfig = acp.NewSessionRequest["mcpServers"][number];
+
+/** A repository checked out for this session. */
+export type Mount = Worktree & { name: string; repoId: string };
+
+// Resolve the adapter wherever the package manager put it (hoisted or per-workspace).
+const ADAPTER_ENTRY = path.join(
+  path.dirname(fileURLToPath(import.meta.resolve("@agentclientprotocol/claude-agent-acp"))),
+  "index.js",
+);
+
+interface PendingPermission {
+  resolve: (r: acp.RequestPermissionResponse) => void;
+}
+
+/**
+ * One session = one git worktree + (while running) one ACP agent process.
+ *
+ * The daemon is the ACP *client*: it answers permission and fs requests and mirrors everything the
+ * agent says into an append-only event log. Both the session row and the log live in SQLite, so a
+ * session outlives the daemon and the agent process: after a restart it comes back `suspended`,
+ * and `resume()` restarts the agent and restores its context with `session/resume`.
+ */
+export class Session {
+  /** Supplies the MCP servers (our coordination tools) for a session; set once by the daemon. */
+  static mcpServersFor?: (sessionId: string) => McpServerConfig[];
+  /** Decides whether a permission request is one of our own coordination tools (their real gate is the human handoff approval). */
+  static isOwnTool?: (params: acp.RequestPermissionRequest) => boolean;
+
+  readonly id: string;
+  readonly createdAt: number;
+  readonly createdBy?: string;
+  state: SessionState;
+  title: string;
+  events: SessionEvent[];
+  readonly mounts: Mount[];
+  /** Where the agent runs: the worktree (one repo) or a folder with one worktree per repo. */
+  readonly cwd: string;
+  taskId?: string;
+
+  private listeners = new Set<(e: SessionEvent) => void>();
+  private stateListeners = new Set<() => void>();
+  private pending = new Map<string, PendingPermission>();
+  private child?: ChildProcess;
+  private conn?: acp.ClientConnection;
+  private acpSessionId?: string;
+  private agentCaps?: acp.AgentCapabilities;
+  private expectedExit = false;
+  private replaying = false; // true while `session/load` re-sends history we already have
+  private deleted = false;
+  private resuming?: Promise<void>;
+
+  private constructor(
+    private store: Store,
+    init: { row: SessionRow; events: SessionEvent[] },
+  ) {
+    const { row } = init;
+    this.id = row.id;
+    this.createdAt = row.created_at;
+    if (row.created_by) this.createdBy = row.created_by;
+    this.state = row.state;
+    this.title = row.title;
+    this.acpSessionId = row.acp_session_id ?? undefined;
+    this.events = init.events;
+    this.taskId = row.task_id ?? undefined;
+    const repoPath = new Map(store.listRepos().map((r) => [r.id, r.path]));
+    this.mounts = store.listMounts(row.id).map((m) => ({
+      name: m.name, repoId: m.repo_id, repoRoot: repoPath.get(m.repo_id) ?? row.repo_root, dir: m.worktree_dir, branch: m.branch, base: m.base,
+    }));
+    this.cwd = row.cwd ?? row.worktree_dir;
+  }
+
+  /**
+   * New session over one or several registered repositories: one worktree + branch per repo, then the agent.
+   * One repo: the agent runs inside its worktree. Several: in a folder holding one worktree per repo
+   * (`<data>/sessions/<id>/<repoName>`), so paths are `<repoName>/<path>`.
+   */
+  static async create(repos: RepoInfo[], store: Store, taskId?: string, createdBy?: string): Promise<Session> {
+    if (!repos.length) throw new Error("a session needs at least one repository");
+    const id = randomUUID().slice(0, 8);
+    const multi = repos.length > 1;
+    const sessionDir = path.join(store.dataDir, "sessions", id);
+    const made: Mount[] = [];
+    try {
+      for (const r of repos) {
+        const wt = await createWorktree(r.path, id, multi ? path.join(sessionDir, r.name) : undefined);
+        made.push({ ...wt, name: r.name, repoId: r.id });
+      }
+    } catch (err) {
+      for (const m of made) await removeWorktree(m).catch(() => {});
+      await rmdir(sessionDir).catch(() => {});
+      throw err;
+    }
+    const first = made[0]!;
+    const now = Date.now();
+    const row: SessionRow = {
+      id,
+      repo_root: first.repoRoot,
+      worktree_dir: first.dir,
+      branch: first.branch,
+      base: first.base,
+      title: "",
+      state: "starting",
+      acp_session_id: null,
+      mode: null,
+      created_at: now,
+      updated_at: now,
+      cwd: multi ? sessionDir : first.dir,
+      task_id: taskId ?? null,
+      created_by: createdBy ?? null,
+    };
+    store.insertSession(row);
+    for (const m of made) store.insertMount(id, { name: m.name, repo_id: m.repoId, worktree_dir: m.dir, branch: m.branch, base: m.base });
+    const s = new Session(store, { row, events: [] });
+    s.emit("worktree", { cwd: s.cwd, mounts: s.mounts.map((m) => ({ name: m.name, dir: m.dir, branch: m.branch, base: m.base })) });
+    try {
+      await s.launch();
+      await s.openAgentSession();
+      s.setState("idle");
+    } catch (err) {
+      s.kill();
+      s.emit("error", { message: errMsg(err) });
+      s.setState("failed");
+    }
+    return s;
+  }
+
+  /** After a daemon restart: rebuild the session from SQLite. No agent is running yet. */
+  static restore(row: SessionRow, store: Store): Session {
+    const s = new Session(store, { row, events: store.loadEvents(row.id) });
+    if (row.state === "closed") return s;
+
+    // Approvals that were pending can never be answered now: the agent process is gone.
+    const answered = new Set<string>();
+    const asked: string[] = [];
+    for (const e of s.events) {
+      const d = e.data as { id?: string };
+      if (e.kind === "permission" && d.id) asked.push(d.id);
+      if (e.kind === "permission_resolved" && d.id) answered.add(d.id);
+    }
+    for (const id of asked.filter((i) => !answered.has(i))) {
+      s.emit("permission_resolved", { id, optionId: null, reason: "daemon restarted" });
+    }
+    if (row.state === "working" || row.state === "waiting-approval" || row.state === "starting") {
+      s.emit("interrupted", { reason: "daemon restarted during a turn" });
+    }
+    s.setState("suspended");
+    return s;
+  }
+
+  onEvent(fn: (e: SessionEvent) => void): () => void {
+    this.listeners.add(fn);
+    return () => this.listeners.delete(fn);
+  }
+  onState(fn: () => void): () => void {
+    this.stateListeners.add(fn);
+    return () => this.stateListeners.delete(fn);
+  }
+
+  private emit(kind: string, data: unknown): SessionEvent {
+    const e: SessionEvent = { seq: this.events.length + 1, ts: Date.now(), kind, data };
+    this.events.push(e);
+    if (!this.deleted) {
+      try {
+        this.store.insertEvent(this.id, e);
+      } catch (err) {
+        console.error(`[${this.id}] could not persist event ${e.seq} (${kind}):`, errMsg(err));
+      }
+    }
+    for (const l of this.listeners) l(e);
+    return e;
+  }
+
+  private setState(s: SessionState): void {
+    if (this.state === s) return;
+    this.state = s;
+    if (!this.deleted) this.store.updateSession(this.id, { state: s });
+    this.emit("state", { state: s });
+    for (const l of this.stateListeners) l();
+  }
+
+  summary(): SessionSummary {
+    return {
+      id: this.id,
+      state: this.state,
+      title: this.title || "(sans titre)",
+      taskId: this.taskId,
+      mounts: this.mountInfos(),
+      cwd: this.cwd,
+      createdAt: this.createdAt,
+      ...(this.createdBy ? { createdBy: this.createdBy } : {}),
+      pendingApprovals: this.pending.size,
+      inboxPending: this.store.pendingInbox(this.id).length,
+      lastSeq: this.events.length,
+      resumable: (this.state === "suspended" || this.state === "failed") && this.mounts.every((m) => existsSync(m.dir)),
+    };
+  }
+
+  private mountInfos(): MountInfo[] {
+    return this.mounts.map((m) => ({ name: m.name, repoId: m.repoId, repo: m.repoRoot, worktree: m.dir, branch: m.branch }));
+  }
+
+  setTask(taskId: string | undefined): void {
+    this.taskId = taskId;
+    this.store.setSessionTask(this.id, taskId ?? null);
+  }
+
+  // ---------- ACP client side ----------
+
+  /** Spawn the adapter and run `initialize`. */
+  private async launch(): Promise<void> {
+    this.expectedExit = false;
+    // The adapter is a Node program; run it with Node even if the daemon runs on Bun.
+    const child = spawn("node", [ADAPTER_ENTRY], {
+      cwd: this.cwd,
+      stdio: ["pipe", "pipe", "pipe"],
+      env: process.env,
+    });
+    this.child = child;
+    child.stderr.setEncoding("utf8");
+    child.stderr.on("data", (chunk: string) => this.emit("agent_log", { text: chunk }));
+    child.on("exit", (code, signal) => {
+      if (this.child !== child) return; // a newer process replaced this one
+      this.child = undefined;
+      this.conn = undefined;
+      this.emit("agent_exit", { code, signal });
+      this.dropPending("agent exited");
+      if (!this.expectedExit && this.state !== "closed" && this.state !== "suspended") this.setState("failed");
+    });
+
+    const app = acp
+      .client({ name: "maalem" })
+      .onNotification(acp.methods.client.session.update, ({ params }) => {
+        if (this.replaying) return; // history we already stored
+        this.emit("update", params.update);
+      })
+      .onRequest(acp.methods.client.session.requestPermission, ({ params }) => this.askPermission(params))
+      .onRequest(acp.methods.client.fs.readTextFile, async ({ params }) => {
+        const p = this.scoped(params.path);
+        let content = await readFile(p, "utf8");
+        if (params.line || params.limit) {
+          const lines = content.split("\n");
+          const start = Math.max(0, (params.line ?? 1) - 1);
+          content = lines.slice(start, params.limit ? start + params.limit : undefined).join("\n");
+        }
+        return { content };
+      })
+      .onRequest(acp.methods.client.fs.writeTextFile, async ({ params }) => {
+        const p = this.scoped(params.path);
+        await mkdir(path.dirname(p), { recursive: true });
+        await writeFile(p, params.content, "utf8");
+        this.emit("fs_write", { path: p });
+        return {};
+      });
+
+    const stream = acp.ndJsonStream(
+      Writable.toWeb(child.stdin) as unknown as WritableStream<Uint8Array>,
+      Readable.toWeb(child.stdout) as unknown as ReadableStream<Uint8Array>,
+    );
+    this.conn = app.connect(stream);
+
+    const init = await this.conn.agent.request(acp.methods.agent.initialize, {
+      protocolVersion: acp.PROTOCOL_VERSION,
+      clientCapabilities: { fs: { readTextFile: true, writeTextFile: true } },
+      clientInfo: { name: "maalem", version: "0.0.0" },
+    });
+    this.agentCaps = init.agentCapabilities ?? undefined;
+    this.emit("initialized", { agentInfo: init.agentInfo, agentCapabilities: init.agentCapabilities, authMethods: init.authMethods });
+  }
+
+  /** Attach to the agent-side session: restore it if we know it, otherwise create it. */
+  private async openAgentSession(): Promise<void> {
+    const agent = this.conn!.agent;
+    const cwd = this.cwd;
+    let modes: acp.SessionModeState | null | undefined;
+
+    if (this.acpSessionId) {
+      try {
+        if (this.agentCaps?.sessionCapabilities?.resume) {
+          // Restores the agent's context without replaying the conversation to us.
+          modes = (await agent.request(acp.methods.agent.session.resume, { sessionId: this.acpSessionId, cwd, mcpServers: this.mcpServers() })).modes;
+          this.emit("session_resumed", { acpSessionId: this.acpSessionId, via: "resume" });
+        } else if (this.agentCaps?.loadSession) {
+          this.replaying = true;
+          try {
+            modes = (await agent.request(acp.methods.agent.session.load, { sessionId: this.acpSessionId, cwd, mcpServers: this.mcpServers() }))?.modes;
+          } finally {
+            this.replaying = false;
+          }
+          this.emit("session_resumed", { acpSessionId: this.acpSessionId, via: "load" });
+        } else {
+          throw new Error("agent cannot resume sessions");
+        }
+        await this.applyMode(modes);
+        return;
+      } catch (err) {
+        // e.g. the agent's own transcript was purged. Keep the worktree, start a fresh agent session.
+        this.emit("context_lost", { message: errMsg(err), previous: this.acpSessionId });
+      }
+    }
+
+    const created = await agent.request(acp.methods.agent.session.new, { cwd, mcpServers: this.mcpServers() });
+    this.acpSessionId = created.sessionId;
+    this.store.updateSession(this.id, { acp_session_id: created.sessionId });
+    this.emit("session_created", { acpSessionId: created.sessionId, modes: created.modes ?? null });
+    await this.applyMode(created.modes);
+  }
+
+  /** Our coordination tools, offered only when the agent can reach HTTP MCP servers and the session belongs to a task. */
+  private mcpServers(): McpServerConfig[] {
+    if (!Session.mcpServersFor || !this.agentCaps?.mcpCapabilities?.http) return [];
+    return Session.mcpServersFor(this.id);
+  }
+
+  /** The adapter may start permissive (Claude's is "auto"). Maalem is about control: default to manual. */
+  private async applyMode(modes: acp.SessionModeState | null | undefined): Promise<void> {
+    const wanted = process.env.MAALEM_MODE ?? "default";
+    const available = modes?.availableModes?.map((m) => m.id) ?? [];
+    let mode = modes?.currentModeId;
+    if (mode !== wanted && available.includes(wanted)) {
+      await this.conn!.agent.request(acp.methods.agent.session.setMode, { sessionId: this.acpSessionId!, modeId: wanted });
+      mode = wanted;
+    }
+    if (mode) this.store.updateSession(this.id, { mode });
+    this.emit("mode", { mode });
+  }
+
+  /** Reads/writes requested by the agent are confined to this session's worktrees. */
+  private scoped(p: string): string {
+    const abs = path.resolve(this.cwd, p);
+    if (!this.mounts.some((m) => abs === m.dir || abs.startsWith(m.dir + path.sep))) throw new Error(`path outside worktree: ${p}`);
+    return abs;
+  }
+
+  /** `back/src/a.ts` -> the mount `back` and its absolute path. With a single repo, paths are not qualified. */
+  private locate(rel: string): { mount: Mount; abs: string } {
+    if (this.mounts.length === 1) {
+      const mount = this.mounts[0]!;
+      return { mount, abs: this.scopedIn(mount, rel) };
+    }
+    const [first, ...rest] = rel.split("/");
+    const mount = this.mounts.find((m) => m.name === first);
+    if (!mount || !rest.length) throw new Error(`unknown repository in path: ${rel}`);
+    return { mount, abs: this.scopedIn(mount, rest.join("/")) };
+  }
+
+  private scopedIn(mount: Mount, rel: string): string {
+    const abs = path.resolve(mount.dir, rel);
+    if (abs !== mount.dir && !abs.startsWith(mount.dir + path.sep)) throw new Error(`path outside worktree: ${rel}`);
+    return abs;
+  }
+
+  private askPermission(params: acp.RequestPermissionRequest): Promise<acp.RequestPermissionResponse> {
+    const id = randomUUID().slice(0, 8);
+    if (Session.isOwnTool?.(params)) {
+      // Calling our own proposal tools is harmless: nothing happens until a human approves the handoff itself.
+      const allow = params.options.find((o) => o.kind === "allow_once") ?? params.options.find((o) => o.kind === "allow_always");
+      if (allow) {
+        this.emit("auto_approved", { toolCall: params.toolCall, optionId: allow.optionId });
+        return Promise.resolve({ outcome: { outcome: "selected", optionId: allow.optionId } });
+      }
+    }
+    return new Promise((resolve) => {
+      this.pending.set(id, { resolve });
+      this.setState("waiting-approval");
+      this.emit("permission", { id, toolCall: params.toolCall, options: params.options });
+    });
+  }
+
+  resolvePermission(id: string, optionId: string | null): boolean {
+    const p = this.pending.get(id);
+    if (!p) return false;
+    this.pending.delete(id);
+    p.resolve(
+      optionId
+        ? { outcome: { outcome: "selected", optionId } }
+        : { outcome: { outcome: "cancelled" } },
+    );
+    this.emit("permission_resolved", { id, optionId });
+    if (this.pending.size === 0 && this.state === "waiting-approval") this.setState("working");
+    return true;
+  }
+
+  /** Answer every open approval with "cancelled" (used once the agent is gone or going away). */
+  private dropPending(reason: string): void {
+    for (const [id, p] of [...this.pending]) {
+      this.pending.delete(id);
+      p.resolve({ outcome: { outcome: "cancelled" } });
+      this.emit("permission_resolved", { id, optionId: null, reason });
+    }
+  }
+
+  // ---------- lifecycle ----------
+
+  private kill(): void {
+    this.expectedExit = true;
+    this.conn?.close();
+    this.child?.kill("SIGTERM");
+  }
+
+  /** Restart the agent and restore its context. No-op if it is already running. */
+  resume(): Promise<void> {
+    if (this.state === "closed") return Promise.reject(new Error("session is closed"));
+    if (this.conn) return Promise.resolve();
+    this.resuming ??= (async () => {
+      try {
+        for (const m of this.mounts) if (!existsSync(m.dir)) throw new Error(`worktree is missing: ${m.dir}`);
+        this.setState("starting");
+        await this.launch();
+        await this.openAgentSession();
+        this.setState("idle");
+      } catch (err) {
+        this.kill();
+        this.emit("error", { message: errMsg(err) });
+        this.setState("failed");
+        throw err;
+      } finally {
+        this.resuming = undefined;
+      }
+    })();
+    return this.resuming;
+  }
+
+  /** Stop the agent process but keep everything: the session can be resumed later. */
+  async suspend(): Promise<void> {
+    if (this.state === "closed") return;
+    if (this.state === "working" || this.state === "waiting-approval") {
+      this.emit("interrupted", { reason: "daemon shutdown during a turn" });
+    }
+    this.kill();
+    this.dropPending("session suspended");
+    this.setState("suspended");
+  }
+
+  /** End the session for good (history stays readable). With `removeTree`, delete everything. */
+  async close(removeTree: boolean): Promise<void> {
+    this.kill();
+    this.dropPending("session closed");
+    this.setState("closed");
+    if (removeTree) {
+      for (const m of this.mounts) await removeWorktree(m);
+      if (this.cwd !== this.mounts[0]?.dir) await rmdir(this.cwd).catch(() => {}); // multi-repo folder; only if empty
+      this.deleted = true;
+      this.store.deleteSession(this.id);
+    }
+  }
+
+  // ---------- human -> agent ----------
+
+  /** `onAccepted` runs once the prompt is really on its way (agent ready, turn about to start). */
+  async prompt(text: string, onAccepted?: () => void, by?: string): Promise<void> {
+    if (this.state === "working" || this.state === "waiting-approval") throw new Error("a turn is already running");
+    await this.resume(); // transparently restarts a suspended/failed session
+    if (!this.conn || !this.acpSessionId) throw new Error("agent not ready");
+    if (!this.title) {
+      this.title = text.slice(0, 80);
+      this.store.updateSession(this.id, { title: this.title });
+    }
+    this.emit("user_prompt", by ? { text, by } : { text });
+    onAccepted?.();
+    this.setState("working");
+    try {
+      const res = await this.conn.agent.request(acp.methods.agent.session.prompt, {
+        sessionId: this.acpSessionId,
+        prompt: [{ type: "text", text }],
+      });
+      this.emit("turn_end", { stopReason: res.stopReason });
+      this.setState("idle");
+    } catch (err) {
+      if (this.expectedExit) return; // we stopped the agent on purpose (suspend / close)
+      this.emit("error", { message: errMsg(err) });
+      this.setState("failed");
+    }
+  }
+
+  async cancel(): Promise<void> {
+    if (!this.conn || !this.acpSessionId) return;
+    for (const id of [...this.pending.keys()]) this.resolvePermission(id, null);
+    await this.conn.agent.notify(acp.methods.agent.session.cancel, { sessionId: this.acpSessionId });
+  }
+
+  /** Tracked + untracked (not ignored) files of every worktree. Qualified `<repo>/<path>` when there are several. */
+  async listFiles(): Promise<{ files: string[]; changed: Record<string, "A" | "M"> }> {
+    const multi = this.mounts.length > 1;
+    const changed: Record<string, "A" | "M"> = {};
+    const lists = await Promise.all(
+      this.mounts.map(async (m) => {
+        const q = (f: string) => (multi ? `${m.name}/${f}` : f);
+        const [all, tracked, untracked] = await Promise.all([
+          git(m.dir, ["ls-files", "-co", "--exclude-standard", "-z"]),
+          // working tree vs the commit the session started from: committed and uncommitted edits alike
+          git(m.dir, ["diff", "--name-status", "-z", "--no-renames", m.base]).catch(() => ""),
+          git(m.dir, ["ls-files", "-o", "--exclude-standard", "-z"]),
+        ]);
+        const parts = tracked.split("\0");
+        for (let i = 0; i + 1 < parts.length; i += 2) {
+          const st = parts[i]!;
+          if (st === "A" || st === "M") changed[q(parts[i + 1]!)] = st;
+        }
+        for (const f of untracked.split("\0")) if (f) changed[q(f)] = "A";
+        return all
+          .split("\0")
+          .filter((f) => f && existsSync(path.join(m.dir, f)))
+          .map(q);
+      }),
+    );
+    const files = [...new Set(lists.flat())].sort();
+    for (const k of Object.keys(changed)) if (!files.includes(k)) delete changed[k];
+    return { files, changed };
+  }
+
+  /** Read-only file access for the UI. Refuses anything that resolves outside the worktree (symlinks included). */
+  async readWorktreeFile(rel: string): Promise<{ content: string; truncated: boolean; binary: boolean }> {
+    const MAX_BYTES = 1_000_000;
+    const { mount, abs } = this.locate(rel);
+    const real = await realpath(abs);
+    const root = await realpath(mount.dir);
+    if (real !== root && !real.startsWith(root + path.sep)) throw new Error(`path outside worktree: ${rel}`);
+    const st = await stat(real);
+    if (!st.isFile()) throw new Error(`not a file: ${rel}`);
+    const fh = await open(real, "r");
+    try {
+      const buf = Buffer.alloc(Math.min(st.size, MAX_BYTES));
+      await fh.read(buf, 0, buf.length, 0);
+      if (buf.subarray(0, 8000).includes(0)) return { content: "", truncated: false, binary: true };
+      return { content: buf.toString("utf8"), truncated: st.size > MAX_BYTES, binary: false };
+    } finally {
+      await fh.close();
+    }
+  }
+
+  /** One diff per repository, each against the commit its branch started from. */
+  async diff(): Promise<{ mount: string; diff: string; status: string }[]> {
+    return Promise.all(
+      this.mounts.map(async (m) => {
+        const [diff, status] = await Promise.all([diffAgainstBase(m), statusShort(m)]);
+        return { mount: m.name, diff, status };
+      }),
+    );
+  }
+}
+
+function errMsg(err: unknown): string {
+  return String(err instanceof Error ? err.message : err);
+}

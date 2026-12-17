@@ -1,0 +1,27 @@
+{
+  "name": "maalem",
+  "private": true,
+  "type": "module",
+  "version": "0.0.0",
+  "description": "Maalem — supervise coding agents (ACP), one worktree per session",
+  "workspaces": ["packages/*"],
+  "scripts": {
+    "daemon": "bun packages/daemon/src/main.ts",
+    "dev:ui": "bun run --cwd packages/ui dev",
+    "build:ui": "bun run --cwd packages/ui build",
+    "typecheck": "tsc --noEmit -p . && bun run --cwd packages/ui typecheck",
+    "e2e:auth": "bun scripts/auth-e2e.ts",
+    "e2e:delivery": "bun scripts/delivery-e2e.ts",
+    "e2e:coordination": "bun scripts/coordination-e2e.ts",
+    "e2e:multirepo": "bun scripts/multirepo-e2e.ts",
+    "e2e:review": "bun scripts/review-e2e.ts",
+    "e2e:resume": "bun scripts/resume-e2e.ts",
+    "e2e": "bun scripts/spike-e2e.ts"
+  },
+  "devDependencies": {
+    "@types/bun": "latest",
+    "@types/node": "^25.0.0",
+    "@types/ws": "^8.18.0",
+    "typescript": "^6.0.3"
+  }
+}

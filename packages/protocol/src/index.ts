@@ -1,0 +1,299 @@
+// Contract between the Maalem daemon and any client (web UI, tests, future CLI).
+// Client -> server messages are validated at runtime (zod); server -> client messages are typed.
+import { z } from "zod";
+
+export const SESSION_STATES = ["starting", "idle", "working", "waiting-approval", "suspended", "failed", "closed"] as const;
+export type SessionState = (typeof SESSION_STATES)[number];
+
+const sessionId = z.string().min(1);
+
+export const ClientMessage = z.discriminatedUnion("t", [
+  /** On (re)connect: replay every event after the given per-session cursor. */
+  z.object({ t: z.literal("hello"), cursors: z.record(z.string(), z.number()).default({}) }),
+  /**
+   * New session. `repoIds` = registered repositories to mount (one worktree each); `repo` = a path, registered on the fly
+   * (convenience / single repo). `taskId` attaches the session to a task.
+   */
+  z.object({
+    t: z.literal("create"),
+    repo: z.string().optional(),
+    repoIds: z.array(z.string()).max(20).optional(),
+    taskId: z.string().optional(),
+    prompt: z.string().optional(),
+  }),
+  /** Repository registry. A repo is registered once and reused by any number of sessions and tasks. */
+  z.object({ t: z.literal("repo_add"), path: z.string().min(1) }),
+  z.object({ t: z.literal("repo_remove"), id: z.string() }),
+  /** Tasks: a unit of work that can span several repositories and several sessions. */
+  z.object({
+    t: z.literal("task_create"),
+    title: z.string().trim().min(1).max(200),
+    description: z.string().max(20_000).optional(),
+    repoIds: z.array(z.string()).max(50).default([]),
+  }),
+  z.object({
+    t: z.literal("task_update"),
+    id: z.string(),
+    title: z.string().trim().min(1).max(200).optional(),
+    description: z.string().max(20_000).optional(),
+    status: z.enum(["open", "done"]).optional(),
+    repoIds: z.array(z.string()).max(50).optional(),
+  }),
+  z.object({ t: z.literal("task_delete"), id: z.string() }),
+  /**
+   * Coordination: the human decides what crosses from one session to another.
+   * `text` replaces the proposed text (the human may edit before approving).
+   */
+  z.object({
+    t: z.literal("handoff_decide"),
+    id: z.string(),
+    decision: z.enum(["approve", "reject"]),
+    text: z.string().max(50_000).optional(),
+    reason: z.string().max(2000).optional(),
+  }),
+  /** The human writes the task's shared contract (a new version). `notify`: tell the task's sessions. */
+  z.object({ t: z.literal("contract_save"), taskId: z.string(), content: z.string().max(200_000), summary: z.string().max(500).optional(), notify: z.boolean().default(true) }),
+  /**
+   * Delivery of a task: the order in which its sessions must land, then, per repository of a session (a "mount"),
+   * commit -> push -> pull request or local merge. Every one of these is an explicit human action.
+   */
+  z.object({ t: z.literal("task_order"), taskId: z.string(), order: z.array(z.string()).max(200) }),
+  z.object({ t: z.literal("delivery_inspect"), taskId: z.string() }),
+  z.object({ t: z.literal("delivery_commit"), session: sessionId, mount: z.string(), message: z.string().trim().min(1).max(5000) }),
+  z.object({ t: z.literal("delivery_push"), session: sessionId, mount: z.string(), remote: z.string().max(100).optional() }),
+  z.object({
+    t: z.literal("delivery_pr"),
+    session: sessionId,
+    mount: z.string(),
+    title: z.string().trim().min(1).max(300),
+    body: z.string().max(60_000).default(""),
+    /** Open the PR even though an earlier session of the task has not been delivered yet. */
+    ignoreOrder: z.boolean().optional(),
+  }),
+  z.object({
+    t: z.literal("delivery_merge"),
+    session: sessionId,
+    mount: z.string(),
+    message: z.string().trim().min(1).max(5000),
+    ignoreOrder: z.boolean().optional(),
+  }),
+  /** Attach an existing session to a task (or detach with null). */
+  z.object({ t: z.literal("session_task"), session: sessionId, taskId: z.string().nullable() }),
+  z.object({ t: z.literal("prompt"), session: sessionId, text: z.string().min(1) }),
+  /** optionId = null/absent means "refuse / cancel". */
+  z.object({ t: z.literal("permission"), session: sessionId, id: z.string(), optionId: z.string().nullish() }),
+  z.object({ t: z.literal("cancel"), session: sessionId }),
+  /** Restart the agent of a suspended/failed session and restore its context. */
+  z.object({ t: z.literal("resume"), session: sessionId }),
+  z.object({ t: z.literal("diff"), session: sessionId }),
+  /** Read-only code browsing, always scoped to the session's worktree. */
+  z.object({ t: z.literal("files"), session: sessionId }),
+  z.object({ t: z.literal("file"), session: sessionId, path: z.string().min(1) }),
+  /** Review comments anchored on diff lines. Stored by the daemon, shared by every client. */
+  z.object({
+    t: z.literal("comment_add"),
+    session: sessionId,
+    path: z.string().min(1).max(1000),
+    side: z.enum(["old", "new"]),
+    line: z.number().int().positive(),
+    lineText: z.string().max(2000),
+    text: z.string().trim().min(1).max(10_000),
+  }),
+  z.object({ t: z.literal("comment_delete"), session: sessionId, id: z.string() }),
+  /** Mark a comment resolved (human decision) or reopen it. */
+  z.object({ t: z.literal("comment_status"), session: sessionId, id: z.string(), status: z.enum(["open", "resolved"]) }),
+  /** Send every open comment (plus an optional general remark) to the agent as one prompt. */
+  z.object({ t: z.literal("review_send"), session: sessionId, general: z.string().max(10_000).optional() }),
+  z.object({ t: z.literal("close"), session: sessionId, remove: z.boolean().optional() }),
+  /** Team management (admins only). The new token is shown once, to the admin who asked. */
+  z.object({ t: z.literal("user_create"), name: z.string().trim().min(1).max(60), email: z.string().trim().email().max(200).optional(), role: z.enum(["admin", "member"]).default("member") }),
+  z.object({ t: z.literal("user_update"), id: z.string(), name: z.string().trim().min(1).max(60).optional(), email: z.string().trim().email().max(200).nullable().optional(), role: z.enum(["admin", "member"]).optional() }),
+  z.object({ t: z.literal("user_rotate"), id: z.string() }),
+  z.object({ t: z.literal("user_revoke"), id: z.string() }),
+]);
+export type ClientMessage = z.infer<typeof ClientMessage>;
+
+export const COMMENT_STATUSES = ["open", "sent", "resolved"] as const;
+export type CommentStatus = (typeof COMMENT_STATUSES)[number];
+
+/** `side: "old"` = a deleted line (numbering of the base version); "new" = added/context line in the worktree. */
+export type Role = "admin" | "member";
+
+/** A person of the team. Tokens are never part of this. */
+export interface UserInfo {
+  id: string;
+  name: string;
+  email?: string;
+  role: Role;
+  createdAt: number;
+  revoked: boolean;
+  /** Connected right now (at least one open page). */
+  online: boolean;
+  lastSeen?: number;
+}
+
+export interface ReviewComment {
+  id: string;
+  /** User id of the reviewer (absent on comments written before accounts existed). */
+  author?: string;
+  session: string;
+  path: string;
+  side: "old" | "new";
+  line: number;
+  /** The code line as it was when commented, so the comment can be re-anchored if lines move. */
+  lineText: string;
+  text: string;
+  status: CommentStatus;
+  createdAt: number;
+  sentAt?: number;
+}
+
+export interface RepoInfo {
+  id: string;
+  /** Short unique name, also the directory/prefix of this repo inside a multi-repo session. */
+  name: string;
+  path: string;
+  createdAt: number;
+}
+
+export interface TaskInfo {
+  id: string;
+  title: string;
+  description: string;
+  status: "open" | "done";
+  /** Repositories in scope (may span several workspaces/projects). Sessions of the task mount some of them. */
+  repoIds: string[];
+  createdAt: number;
+}
+
+/** One repository checked out in a session: its own worktree and branch. */
+export interface MountInfo {
+  /** Repo name; paths of a multi-repo session are qualified as `<name>/<path>`. */
+  name: string;
+  repoId: string;
+  repo: string;
+  worktree: string;
+  branch: string;
+}
+
+export type HandoffKind = "message" | "contract";
+export type HandoffStatus = "pending" | "approved" | "rejected";
+
+/** Something one session wants to send across: a message to a peer, or a new version of the task contract. Nothing moves until a human approves. */
+export interface HandoffInfo {
+  id: string;
+  taskId: string;
+  kind: HandoffKind;
+  from: string;
+  /** Recipient session (messages only). */
+  to?: string;
+  /** The message, or the whole proposed contract. */
+  text: string;
+  summary: string;
+  /** Contract proposals: the contract version the proposal was written against. */
+  baseVersion?: number;
+  status: HandoffStatus;
+  reason?: string;
+  createdAt: number;
+  decidedAt?: number;
+  /** User id of the human who approved or rejected it. */
+  decidedBy?: string;
+}
+
+/** One version of a task's shared contract (API shape, types, rules both sides must respect). */
+export interface ContractVersion {
+  version: number;
+  content: string;
+  /** "human", or the id of the session whose proposal was approved. */
+  author: string;
+  summary: string;
+  createdAt: number;
+}
+
+export type DeliveryState = "open" | "pushed" | "pr" | "merged";
+
+/** One repository of one session, as seen by the delivery panel of its task. */
+export interface DeliveryItem {
+  session: string;
+  mount: string;
+  repo: string;
+  branch: string;
+  /** Position in the task's order (0 = lands first). */
+  rank: number;
+  /** Uncommitted changes in the worktree. */
+  dirty: boolean;
+  changedFiles: number;
+  /** Commits on the session branch since it started. */
+  ahead: number;
+  /** Branch of the source repository this would land on (its current branch). */
+  target: string;
+  /** Would merging into `target` conflict right now? "unknown" when it cannot be computed. */
+  mergeable: "clean" | "conflict" | "unknown";
+  remotes: string[];
+  state: DeliveryState;
+  remote?: string;
+  prUrl?: string;
+  mergedInto?: string;
+  /** Earlier items of the task that are not delivered yet (pull request opened or merged). */
+  blockedBy: { session: string; mount: string }[];
+  /** The session is working: committing now would race with the agent. */
+  busy: boolean;
+  /** Local merge needs the source checkout clean and on `target`; says why not, if so. */
+  mergeBlocked?: string;
+}
+
+export interface SessionSummary {
+  /** User id of whoever started the session. */
+  createdBy?: string;
+  id: string;
+  state: SessionState;
+  title: string;
+  taskId?: string;
+  mounts: MountInfo[];
+  /** Directory the agent runs in: the worktree itself (one repo) or a folder holding one worktree per repo. */
+  cwd: string;
+  createdAt: number;
+  pendingApprovals: number;
+  /** Approved messages from other sessions waiting for this one to be free. */
+  inboxPending: number;
+  lastSeq: number;
+  /** The agent process is not running but can be restarted with its context. */
+  resumable: boolean;
+}
+
+/** Append-only log entry. `data` depends on `kind` (see the typed payloads below). */
+export interface SessionEvent {
+  seq: number;
+  ts: number;
+  kind: string;
+  data: unknown;
+}
+
+export interface PermissionOption {
+  optionId: string;
+  name: string;
+  kind: string;
+}
+export interface PermissionEventData {
+  id: string;
+  toolCall?: { toolCallId?: string; title?: string | null; kind?: string | null; rawInput?: unknown };
+  options: PermissionOption[];
+}
+
+export type ServerMessage =
+  | { t: "sessions"; list: SessionSummary[] }
+  | { t: "event"; session: string; ev: SessionEvent; replay?: boolean }
+  | { t: "repos"; list: RepoInfo[] }
+  | { t: "tasks"; list: TaskInfo[] }
+  | { t: "handoffs"; list: HandoffInfo[] }
+  | { t: "me"; user: UserInfo }
+  | { t: "users"; list: UserInfo[] }
+  | { t: "user_token"; userId: string; name: string; token: string }
+  | { t: "delivery"; taskId: string; items: DeliveryItem[] }
+  | { t: "contract"; taskId: string; versions: ContractVersion[] }
+  | { t: "diff"; session: string; parts: { mount: string; diff: string; status: string }[] }
+  /** `changed`: files that differ from where the session started ("A" added or untracked, "M" modified), same path spelling as `files`. */
+  | { t: "files"; session: string; files: string[]; changed?: Record<string, "A" | "M"> }
+  | { t: "file"; session: string; path: string; content: string; truncated: boolean; binary: boolean }
+  | { t: "comments"; session: string; list: ReviewComment[] }
+  | { t: "error"; message: string };

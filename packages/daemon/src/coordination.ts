@@ -1,0 +1,241 @@
+import { randomBytes, randomUUID } from "node:crypto";
+import type { ContractVersion, HandoffInfo } from "@maalem/protocol";
+import { ToolError, safeEqual, type McpHandler, type McpTool } from "./mcp.js";
+import type { Session } from "./session.js";
+import type { Store } from "./store.js";
+
+const MAX_TEXT = 20_000;
+const MAX_PENDING_PER_SESSION = 10;
+
+export interface CoordHost {
+  store: Store;
+  session(id: string): Session | undefined;
+  sessions(): Session[];
+  taskTitle(taskId: string): string;
+  /** Something changed that clients must see. */
+  changed(what: { handoffs?: boolean; contractOf?: string; sessions?: boolean }): void;
+  /** Daemon's loopback URL, e.g. http://127.0.0.1:4317 */
+  baseUrl: string;
+}
+
+const TOOLS: McpTool[] = [
+  {
+    name: "peers",
+    description: "List the other sessions working on the same task as you (id, title, repositories, state). Use the ids with send_message.",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+  },
+  {
+    name: "send_message",
+    description:
+      "Ask the human to forward a message to another session of your task. It is NOT delivered until the human approves it (they may edit it), and the other agent has none of your context: be specific " +
+      "(what changed, what you need from them, file and symbol names). Typical uses: announce an API decision, request a change on their side, report something they depend on.",
+    inputSchema: {
+      type: "object",
+      properties: { to: { type: "string", description: "Session id from peers" }, text: { type: "string", description: "The message" } },
+      required: ["to", "text"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "contract_get",
+    description: "Read the task's shared contract (the agreed API shape, types and rules that all sessions of the task must respect). Returns its current version.",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+  },
+  {
+    name: "contract_propose",
+    description:
+      "Propose a new version of the shared contract: pass the COMPLETE new text, not a patch, and a one-line summary of what changes. It only takes effect if the human approves it; the other sessions are then told. " +
+      "Read the current contract first with contract_get.",
+    inputSchema: {
+      type: "object",
+      properties: { content: { type: "string", description: "Complete new contract text" }, summary: { type: "string", description: "One line: what changes and why" } },
+      required: ["content", "summary"],
+      additionalProperties: false,
+    },
+  },
+];
+
+/**
+ * What crosses between the sessions of a task. Agents can only *propose* (messages, contract versions); a human approves
+ * each one, and only then does it reach another session's inbox or the contract.
+ */
+export class Coordinator implements McpHandler {
+  readonly tools = TOOLS;
+  /** Unpredictable per run: a repository cannot guess it to impersonate our tools. */
+  readonly serverName = `maalem_${randomBytes(4).toString("hex")}`;
+  private tokens = new Map<string, string>();
+  private delivering = new Set<string>();
+
+  constructor(private host: CoordHost) {}
+
+  // ---------- MCP access ----------
+
+  /** The `mcpServers` entry handed to the agent of this session. */
+  mcpServer(sessionId: string) {
+    let token = this.tokens.get(sessionId);
+    if (!token) this.tokens.set(sessionId, (token = randomBytes(24).toString("hex")));
+    return {
+      type: "http" as const,
+      name: this.serverName,
+      url: `${this.host.baseUrl}/mcp/${encodeURIComponent(sessionId)}`,
+      headers: [{ name: "Authorization", value: `Bearer ${token}` }],
+    };
+  }
+
+  authorize(sessionId: string, bearer: string): boolean {
+    const t = this.tokens.get(sessionId);
+    // The session may not be registered yet: its agent connects while the session is still being created.
+    return !!t && safeEqual(t, bearer);
+  }
+
+  /**
+   * Is this permission request a call of one of OUR tools? Decided on the tool's identity (the adapter's tool name, or the
+   * title it derives from it), never on its arguments: an injected prompt could put our server name in another tool's input.
+   */
+  isOwnTool(params: { toolCall: { title?: string | null; _meta?: unknown } }): boolean {
+    const toolName = (params.toolCall._meta as { claudeCode?: { toolName?: unknown } } | undefined)?.claudeCode?.toolName;
+    if (typeof toolName === "string") return toolName.startsWith(`mcp__${this.serverName}__`);
+    return (params.toolCall.title ?? "").startsWith(`${this.serverName}: `);
+  }
+
+  forget(sessionId: string): void {
+    this.tokens.delete(sessionId);
+  }
+
+  private label(s: Session): string {
+    return `${s.title || "(untitled)"} [${s.mounts.map((m) => m.name).join("+")}]`;
+  }
+
+  async call(sessionId: string, tool: string, args: Record<string, unknown>): Promise<string> {
+    const me = this.host.session(sessionId);
+    if (!me) throw new ToolError("unknown session");
+    if (!me.taskId) throw new ToolError("This session is not attached to a task, so it has no peers and no contract. Ask the human to attach it to a task.");
+    const taskId = me.taskId;
+    const str = (k: string, max = MAX_TEXT) => {
+      const v = args[k];
+      if (typeof v !== "string" || !v.trim()) throw new ToolError(`"${k}" is required (non-empty text)`);
+      if (v.length > max) throw new ToolError(`"${k}" is too long (max ${max} characters)`);
+      return v;
+    };
+
+    switch (tool) {
+      case "peers": {
+        const peers = this.host.sessions().filter((s) => s.taskId === taskId && s.id !== me.id && s.state !== "closed");
+        if (!peers.length) return "No other session on this task yet.";
+        return peers.map((s) => `- id: ${s.id} | ${this.label(s)} | state: ${s.state}`).join("\n");
+      }
+      case "send_message": {
+        const to = str("to", 100);
+        const text = str("text");
+        const peer = this.host.session(to);
+        if (!peer || peer.taskId !== taskId || peer.id === me.id || peer.state === "closed") throw new ToolError("Unknown recipient. Use the ids returned by peers (other sessions of your task).");
+        this.guardPending(me.id);
+        this.propose({ taskId, kind: "message", from: me.id, to: peer.id, text, summary: "" });
+        return `Queued: the human must approve this message before ${this.label(peer)} receives it. Do not wait for it; carry on with your work.`;
+      }
+      case "contract_get": {
+        const v = this.host.store.contractVersions(taskId).at(-1);
+        if (!v) return "No contract yet for this task (version 0). You may propose one with contract_propose.";
+        return `Contract version ${v.version} (by ${v.author}${v.summary ? `, ${v.summary}` : ""}):\n\n${v.content}`;
+      }
+      case "contract_propose": {
+        const content = str("content", 100_000);
+        const summary = str("summary", 500);
+        this.guardPending(me.id);
+        const base = this.host.store.contractVersions(taskId).at(-1)?.version ?? 0;
+        this.propose({ taskId, kind: "contract", from: me.id, text: content, summary, baseVersion: base });
+        return `Queued: the human must approve this contract proposal (based on version ${base}). Carry on; the contract changes only if approved.`;
+      }
+      default:
+        throw new ToolError(`unknown tool ${tool}`);
+    }
+  }
+
+  private guardPending(sessionId: string): void {
+    if (this.host.store.pendingHandoffCount(sessionId) >= MAX_PENDING_PER_SESSION) {
+      throw new ToolError("Too many proposals are already waiting for the human. Wait for a decision before sending more.");
+    }
+  }
+
+  private propose(h: Omit<HandoffInfo, "id" | "status" | "createdAt">): void {
+    this.host.store.insertHandoff({ ...h, id: randomUUID().slice(0, 8), status: "pending", createdAt: Date.now() });
+    this.host.changed({ handoffs: true });
+  }
+
+  // ---------- human decisions ----------
+
+  decide(id: string, decision: "approve" | "reject", editedText?: string, reason?: string, by?: string): void {
+    const h = this.host.store.getHandoff(id);
+    if (!h) throw new Error(`unknown handoff ${id}`);
+    if (h.status !== "pending") throw new Error("this proposal was already decided");
+    const text = editedText?.trim() ? editedText : undefined;
+    if (text && text.length > (h.kind === "contract" ? 100_000 : MAX_TEXT)) throw new Error("text too long");
+    const sender = this.host.session(h.from);
+
+    if (decision === "reject") {
+      if (!this.host.store.decideHandoff(id, "rejected", undefined, reason, by)) throw new Error("this proposal was already decided");
+      if (sender) this.tell(sender, `The human rejected your ${h.kind === "contract" ? "contract proposal" : `message to "${this.titleOf(h.to)}"`}${reason ? `: ${reason}` : "."} Nothing was sent.`, "human");
+    } else {
+      if (!this.host.store.decideHandoff(id, "approved", text, undefined, by)) throw new Error("this proposal was already decided");
+      const final = text ?? h.text;
+      if (h.kind === "message") {
+        const to = h.to && this.host.session(h.to);
+        if (to) this.tell(to, `Message from session "${sender ? this.label(sender) : h.from}" (approved by the human):\n\n${final}`, h.from);
+      } else {
+        const v = this.host.store.addContractVersion(h.taskId, final, h.from, h.summary);
+        this.host.changed({ contractOf: h.taskId });
+        this.announceContract(h.taskId, v, h.from);
+        if (sender) this.tell(sender, `Your contract proposal was approved as version ${v.version}.`, "human");
+      }
+    }
+    this.host.changed({ handoffs: true, sessions: true });
+  }
+
+  /** The human edits the contract directly: always a new version, never a rewrite. */
+  saveContract(taskId: string, content: string, summary: string, notify: boolean, by?: string): ContractVersion {
+    const v = this.host.store.addContractVersion(taskId, content, by ? `user:${by}` : "human", summary);
+    this.host.changed({ contractOf: taskId });
+    if (notify) this.announceContract(taskId, v, "human");
+    return v;
+  }
+
+  private announceContract(taskId: string, v: ContractVersion, author: string): void {
+    for (const s of this.host.sessions()) {
+      if (s.taskId !== taskId || s.state === "closed" || s.id === author) continue;
+      this.tell(s, `The shared contract of task "${this.host.taskTitle(taskId)}" is now version ${v.version}${v.summary ? ` (${v.summary})` : ""}. Read it with contract_get and adapt your work if needed.`, "contract");
+    }
+  }
+
+  private titleOf(id?: string): string {
+    const s = id ? this.host.session(id) : undefined;
+    return s ? this.label(s) : (id ?? "?");
+  }
+
+  // ---------- delivery ----------
+
+  /** Queue text for a session (persisted) and deliver it as soon as the session can take a prompt. */
+  private tell(s: Session, text: string, source: string): void {
+    this.host.store.addInbox(randomUUID().slice(0, 8), s.id, text, source);
+    void this.deliver(s);
+  }
+
+  /** Hand every queued message to the session as one prompt, if it is free. Idle or suspended only (never interrupts a turn). */
+  async deliver(s: Session): Promise<void> {
+    if (this.delivering.has(s.id) || (s.state !== "idle" && s.state !== "suspended")) return;
+    const items = this.host.store.pendingInbox(s.id);
+    if (!items.length) return;
+    this.delivering.add(s.id);
+    try {
+      const text = items.length === 1 ? items[0]!.text : items.map((i, n) => `(${n + 1}/${items.length}) ${i.text}`).join("\n\n---\n\n");
+      await s.prompt(text, () => {
+        this.delivering.delete(s.id); // the turn is running: later messages wait for the next idle
+        this.host.store.markInboxDelivered(items.map((i) => i.id));
+        this.host.changed({ sessions: true });
+      });
+    } catch (err) {
+      console.error(`[${s.id}] could not deliver inbox:`, err instanceof Error ? err.message : err);
+    } finally {
+      this.delivering.delete(s.id);
+    }
+  }
+}

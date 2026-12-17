@@ -1,0 +1,64 @@
+<script setup lang="ts">
+import { Plus } from "@lucide/vue";
+import { computed, ref, watch } from "vue";
+import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
+import { useMaalem } from "@/stores/maalem";
+
+const props = defineProps<{ taskId?: string; compact?: boolean }>();
+const store = useMaalem();
+const chosen = ref<string[]>([]);
+const taskId = ref(props.taskId ?? "");
+const prompt = ref("");
+
+const task = computed(() => store.taskOf(taskId.value || undefined));
+// Picking a task preselects its repository scope.
+watch(
+  [() => store.repos, taskId],
+  () => {
+    const known = new Set(store.repos.map((r) => r.id));
+    chosen.value = chosen.value.filter((id) => known.has(id));
+    if (!chosen.value.length) chosen.value = (task.value?.repoIds ?? (store.repos.length === 1 ? [store.repos[0]!.id] : [])).filter((id) => known.has(id));
+  },
+  { immediate: true, deep: true },
+);
+watch([taskId, () => task.value?.repoIds.join()], () => {
+  if (task.value?.repoIds.length) chosen.value = [...task.value.repoIds];
+});
+
+function toggle(id: string) {
+  chosen.value = chosen.value.includes(id) ? chosen.value.filter((x) => x !== id) : [...chosen.value, id];
+}
+function submit() {
+  if (!chosen.value.length) return;
+  store.createSession({ repoIds: chosen.value, taskId: taskId.value || undefined, prompt: prompt.value.trim() });
+  prompt.value = "";
+}
+</script>
+
+<template>
+  <form class="grid gap-2 border-t p-3" @submit.prevent="submit">
+    <div v-if="!store.repos.length" class="text-xs text-muted-foreground">
+      Aucun dépôt enregistré.
+      <button type="button" class="underline" @click="store.showRepos()">Ajouter un dépôt</button>
+    </div>
+    <fieldset v-else class="grid gap-1">
+      <legend class="mb-1 text-[11px] uppercase tracking-wide text-muted-foreground">Dépôts de la session</legend>
+      <label v-for="r in store.repos" :key="r.id" class="flex cursor-pointer items-center gap-2 text-xs">
+        <input type="checkbox" class="accent-primary" :checked="chosen.includes(r.id)" @change="toggle(r.id)" />
+        <span class="font-mono">{{ r.name }}</span>
+        <span v-if="task && task.repoIds.includes(r.id)" class="text-[10px] text-muted-foreground">(tâche)</span>
+      </label>
+    </fieldset>
+    <select
+      v-if="!compact && store.tasks.some((t) => t.status === 'open')"
+      v-model="taskId"
+      class="h-8 rounded-md border bg-background px-2 text-xs"
+    >
+      <option value="">Sans tâche</option>
+      <option v-for="t in store.tasks.filter((t) => t.status === 'open')" :key="t.id" :value="t.id">{{ t.title }}</option>
+    </select>
+    <Textarea v-model="prompt" rows="3" placeholder="Consigne initiale (optionnelle)" class="text-sm" />
+    <Button type="submit" size="sm" :disabled="!chosen.length"><Plus class="size-4" /> Nouvelle session{{ chosen.length > 1 ? ` (${chosen.length} dépôts)` : "" }}</Button>
+  </form>
+</template>
