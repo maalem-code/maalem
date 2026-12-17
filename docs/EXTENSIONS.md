@@ -12,6 +12,9 @@ extensions/
   acp-custom/   agents: any ACP-speaking CLI, declared in config.json
   android/      Preview tab: adb + emulator (daemon half and UI half)
   git/          Preview tab: commit graph of the workspace repositories, messages, diffs, blame
+  forge/        shared library (not an extension): pull request model, daemon handlers, the panel
+  github/       Preview tab: pull requests through the `gh` CLI
+  gitlab/       Preview tab: merge requests through the GitLab REST API
 ```
 
 An extension has up to two halves:
@@ -32,6 +35,16 @@ An extension has up to two halves:
 The UI never talks to an extension other than through the generic `{ t: "ext", ext, type, data }` message, so the
 protocol does not change when an extension is added. An agent must speak ACP over stdio; nothing else is assumed.
 Sessions remember their agent (`sessions.agent`); sessions from before extensions are Claude Code.
+
+## GitHub and GitLab
+
+Both are thin adapters (`ForgeAdapter`, `extensions/forge/src/model.ts`) behind the same daemon handlers and the same panel.
+- **GitHub** uses `gh api` on the daemon's machine: sign in there with `gh auth login`. Nothing is stored by Maalem.
+- **GitLab** uses the REST API with a personal access token (scope `api`) in the daemon's environment: `GITLAB_TOKEN=... bun run start`.
+  Self-hosted instances must be listed: `"extensions": { "config": { "gitlab": { "hosts": ["git.example.org"] } } }`.
+  GitLab has no "request changes" verdict (the button is hidden) and no rebase merge.
+- Everyone signed in can read, comment (also on diff lines) and approve; merging and closing are admin-only. All of it acts with the
+  machine's account, so comments are signed with the person's name ("Posté depuis Maalem par ...").
 
 ## Enabling and disabling
 

@@ -28,7 +28,7 @@ First steps in the interface:
 1. **Create a workspace** (welcome screen): it groups the repositories of one project, for example the back end and the front end.
 2. **Add one or more committed repositories** to it: "Choose a folder…" browses the folders of the daemon's machine (git repositories are recognised), or type a path.
 3. **Create a session** (the "+" of the SESSIONS block in the sidebar: tick the workspace's repositories and write an instruction): the agent works in its own worktree for each repository.
-4. Session views (tabs, which you can split side by side or stacked): **Transcript**, **Review** (review comments, "Send the review to the agent"), **Preview** (servers, Docker, web, API client, Git graph with diffs and blame, Android emulator). Files open in tabs from the REPOSITORIES tree. `Ctrl/⌘ B` hides the left bar; it slides back over the page when the mouse touches the left edge.
+4. Session views (tabs, which you can split side by side or stacked): **Transcript**, **Review** (review comments, "Send the review to the agent"), **Preview** (servers, Docker, web, API client, Git graph with diffs and blame, GitHub pull requests, GitLab merge requests, Android emulator). Files open in tabs from the REPOSITORIES tree. `Ctrl/⌘ B` hides the left bar; it slides back over the page when the mouse touches the left edge.
 5. **Tasks** (per workspace): group several sessions and repositories, validate their messages and the shared contract, then **Delivery** (commit, push, PR, merge).
 6. **Team**: invite someone (they receive a token). Only administrators create workspaces and add repositories to them.
 

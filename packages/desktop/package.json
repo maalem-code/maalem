@@ -65,7 +65,8 @@
       "target": [
         "AppImage",
         "deb"
-      ]
+      ],
+      "executableName": "maalem"
     },
     "win": {
       "target": [

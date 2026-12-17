@@ -1,0 +1,16 @@
+{
+  "name": "@maalem/ext-gitlab",
+  "private": true,
+  "type": "module",
+  "version": "0.0.0",
+  "description": "GitLab merge requests: follow, comment, review, approve, merge",
+  "exports": {
+    "./daemon": "./src/daemon.ts",
+    "./ui": "./src/ui/index.ts"
+  },
+  "dependencies": {
+    "@maalem/ext-api": "workspace:*",
+    "@maalem/ext-forge": "workspace:*"
+  },
+  "license": "MIT"
+}

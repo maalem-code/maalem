@@ -50,6 +50,22 @@
         "@maalem/ext-api": "workspace:*",
       },
     },
+    "extensions/forge": {
+      "name": "@maalem/ext-forge",
+      "version": "0.0.0",
+      "dependencies": {
+        "@maalem/ext-api": "workspace:*",
+        "zod": "^4.6.7",
+      },
+      "devDependencies": {
+        "@lucide/vue": "^1.93.0",
+        "vue": "^3.5.44",
+      },
+      "peerDependencies": {
+        "@lucide/vue": "^1.93.0",
+        "vue": "^3.5.44",
+      },
+    },
     "extensions/git": {
       "name": "@maalem/ext-git",
       "version": "0.0.0",
@@ -66,6 +82,22 @@
         "vue": "^3.5.44",
       },
     },
+    "extensions/github": {
+      "name": "@maalem/ext-github",
+      "version": "0.0.0",
+      "dependencies": {
+        "@maalem/ext-api": "workspace:*",
+        "@maalem/ext-forge": "workspace:*",
+      },
+    },
+    "extensions/gitlab": {
+      "name": "@maalem/ext-gitlab",
+      "version": "0.0.0",
+      "dependencies": {
+        "@maalem/ext-api": "workspace:*",
+        "@maalem/ext-forge": "workspace:*",
+      },
+    },
     "packages/daemon": {
       "name": "@maalem/daemon",
       "version": "0.0.0",
@@ -76,6 +108,8 @@
         "@maalem/ext-api": "workspace:*",
         "@maalem/ext-claude-code": "workspace:*",
         "@maalem/ext-git": "workspace:*",
+        "@maalem/ext-github": "workspace:*",
+        "@maalem/ext-gitlab": "workspace:*",
         "@maalem/protocol": "workspace:*",
         "ws": "^8.23.2",
         "zod": "^4.6.7",
@@ -105,7 +139,10 @@
         "@lucide/vue": "^1.93.0",
         "@maalem/ext-android": "workspace:*",
         "@maalem/ext-api": "workspace:*",
+        "@maalem/ext-forge": "workspace:*",
         "@maalem/ext-git": "workspace:*",
+        "@maalem/ext-github": "workspace:*",
+        "@maalem/ext-gitlab": "workspace:*",
         "@maalem/protocol": "workspace:*",
         "@vueuse/core": "^15.1.0",
         "class-variance-authority": "^0.7.1",
@@ -232,7 +269,13 @@
 
     "@maalem/ext-claude-code": ["@maalem/ext-claude-code@workspace:extensions/claude-code"],
 
+    "@maalem/ext-forge": ["@maalem/ext-forge@workspace:extensions/forge"],
+
     "@maalem/ext-git": ["@maalem/ext-git@workspace:extensions/git"],
+
+    "@maalem/ext-github": ["@maalem/ext-github@workspace:extensions/github"],
+
+    "@maalem/ext-gitlab": ["@maalem/ext-gitlab@workspace:extensions/gitlab"],
 
     "@maalem/protocol": ["@maalem/protocol@workspace:packages/protocol"],
 
