@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { ArrowLeft, FolderGit2 } from "@lucide/vue";
 import { computed } from "vue";
-import FileExplorer from "./FileExplorer.vue";
 import FileViewer from "./FileViewer.vue";
 import { Button } from "@/components/ui/button";
 import { useMaalem } from "@/stores/maalem";
@@ -29,7 +28,6 @@ const badge = computed(() => {
     <p v-if="!listing" class="p-6 text-sm text-muted-foreground">Lecture du dépôt…</p>
     <p v-else-if="!listing.files.length" class="p-6 text-sm text-muted-foreground">Ce dépôt ne contient aucun fichier suivi ni non suivi (dépôt vide ?). Ajoutez-y des fichiers puis rafraîchissez.</p>
     <div v-if="listing" class="flex min-h-0 flex-1">
-      <FileExplorer :paths="listing.files" :changed="listing.changed" :current="file?.path" :scope="`repo:${id}`" @open="(p) => store.openRepoFile(id, p)" @refresh="store.refreshRepo(id)" />
       <FileViewer :file="file" :badge="badge" />
     </div>
   </div>

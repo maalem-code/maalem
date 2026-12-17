@@ -5,6 +5,7 @@ import Markdown from "./Markdown.vue";
 import PermissionCard from "./PermissionCard.vue";
 import ToolGroup from "./ToolGroup.vue";
 import { cn } from "@/lib/utils";
+import { copyText, openMenu } from "@/lib/contextmenu";
 import { ago } from "@/lib/sessionmeta";
 import { groupTools } from "@/lib/toolview";
 import { useMaalem } from "@/stores/maalem";
@@ -20,6 +21,14 @@ watch(dkey, () => (dismissed.value = new Set(JSON.parse(localStorage.getItem(dke
 function dismiss(k: string) {
   dismissed.value = new Set(dismissed.value).add(k);
   localStorage.setItem(dkey.value, JSON.stringify([...dismissed.value]));
+}
+// right click on a message: copy it (the selection if there is one)
+function textMenu(e: MouseEvent, text: string, what: string) {
+  const sel = getSelection()?.toString().trim();
+  openMenu(e, [
+    !!sel && { label: "Copier la sélection", action: () => copyText(sel) },
+    { label: `Copier ${what}`, action: () => copyText(text) },
+  ]);
 }
 // a slow clock: "il y a 5 min" stays right while the page is open
 const now = ref(Date.now());
@@ -54,11 +63,11 @@ const planIcon = (s: string) => (s === "completed" ? CheckCircle2 : s === "in_pr
       <template v-for="b in blocks" :key="b.kind === 'item' ? b.item.key : b.key">
         <ToolGroup v-if="b.kind === 'tools'" :tools="b.tools" :roots="roots" :live="working && b.key === lastKey || (working && b.tools.some((t) => t.key === lastKey))" />
         <template v-else>
-          <div v-if="b.item.kind === 'user'" class="flex flex-col items-end gap-1 self-end" style="max-width: 85%">
+          <div v-if="b.item.kind === 'user'" class="flex flex-col items-end gap-1 self-end" @contextmenu="textMenu($event, (b.item as { text: string }).text, 'le message')" style="max-width: 85%">
             <span v-if="b.item.by" class="text-[11px] text-muted-foreground">{{ store.userName(b.item.by) }}</span>
             <div class="rounded-xl bg-muted px-3 py-1.5 text-[13px] leading-relaxed whitespace-pre-wrap break-words">{{ b.item.text }}</div>
           </div>
-          <div v-else-if="b.item.kind === 'agent'">
+          <div v-else-if="b.item.kind === 'agent'" @contextmenu="textMenu($event, (b.item as { text: string }).text, 'la réponse')">
             <Markdown :text="b.item.text" />
             <p v-if="!(working && b.item.key === lastKey) && ago(b.item.ts, now)" class="mt-0.5 text-[11px] text-muted-foreground/70" :title="new Date(b.item.ts).toLocaleString('fr-FR')">{{ ago(b.item.ts, now) }}</p>
           </div>

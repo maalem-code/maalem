@@ -6,6 +6,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useMaalem } from "@/stores/maalem";
 
 const props = defineProps<{ taskId?: string; compact?: boolean }>();
+const emit = defineEmits<{ created: [] }>();
 const store = useMaalem();
 const chosen = ref<string[]>([]);
 const taskId = ref(props.taskId ?? "");
@@ -33,6 +34,7 @@ function submit() {
   if (!chosen.value.length) return;
   store.createSession({ repoIds: chosen.value, taskId: taskId.value || undefined, prompt: prompt.value.trim() });
   prompt.value = "";
+  emit("created");
 }
 </script>
 

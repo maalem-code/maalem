@@ -1,0 +1,158 @@
+<script setup lang="ts">
+import { ChevronsDownUp, ChevronRight, Copy, ExternalLink, FolderGit2, FolderMinus, Plus, RefreshCw, Sparkles } from "@lucide/vue";
+import { computed, ref } from "vue";
+import { copyText, openMenu } from "@/lib/contextmenu";
+import { reposOpen } from "@/lib/layout";
+import { fileIcon } from "@/lib/fileicon";
+import { buildTree, flatten, type Row } from "@/lib/filetree";
+import { cn } from "@/lib/utils";
+import { useMaalem } from "@/stores/maalem";
+
+/** The workspace's repositories as an explorer: chevrons, indent guides, coloured files, keyboard navigation. */
+const store = useMaalem();
+const openRepos = ref(new Set<string>());
+const openDirs = ref<Record<string, Set<string>>>({});
+/** The row with the keyboard cursor, as `repo\0path`. */
+const cursor = ref("");
+
+function toggleRepo(id: string) {
+  const s = new Set(openRepos.value);
+  if (s.has(id)) s.delete(id);
+  else {
+    s.add(id);
+    if (!store.repoFiles[id]) store.refreshRepo(id); // the tree is read when first opened
+  }
+  openRepos.value = s;
+}
+const rowsOf = (id: string): Row[] => {
+  const l = store.repoFiles[id];
+  return l ? flatten(buildTree(l.files, l.changed), openDirs.value[id] ?? new Set()) : [];
+};
+const rows = computed(() => Object.fromEntries(store.wsRepos.map((r) => [r.id, rowsOf(r.id)])));
+function setDir(id: string, path: string, open: boolean) {
+  const s = new Set(openDirs.value[id] ?? []);
+  if (open) s.add(path);
+  else s.delete(path);
+  openDirs.value = { ...openDirs.value, [id]: s };
+}
+function open(id: string, path: string) {
+  store.browseRepo(id);
+  store.openRepoFile(id, path);
+}
+const key = (id: string, path: string) => `${id}\0${path}`;
+function activate(id: string, row: Row) {
+  cursor.value = key(id, row.node.path);
+  if (row.node.dir) setDir(id, row.node.path, !row.open);
+  else open(id, row.node.path);
+}
+/** Arrow keys like the editor's explorer: up/down move, right opens or enters a folder, left closes or goes to the parent, Enter opens. */
+function onKey(e: KeyboardEvent, id: string) {
+  const list = rows.value[id] ?? [];
+  if (!list.length) return;
+  let i = list.findIndex((r) => key(id, r.node.path) === cursor.value);
+  const cur = list[i];
+  const go = (n: number) => {
+    i = Math.max(0, Math.min(list.length - 1, n));
+    cursor.value = key(id, list[i]!.node.path);
+    document.getElementById(`row-${CSS.escape(cursor.value)}`)?.scrollIntoView({ block: "nearest" });
+  };
+  if (e.key === "ArrowDown") go(i + 1);
+  else if (e.key === "ArrowUp") go(i < 0 ? 0 : i - 1);
+  else if (e.key === "ArrowRight" && cur?.node.dir) {
+    if (!cur.open) setDir(id, cur.node.path, true);
+    else go(i + 1);
+  } else if (e.key === "ArrowLeft" && cur) {
+    if (cur.node.dir && cur.open) setDir(id, cur.node.path, false);
+    else {
+      const parent = [...list.slice(0, i)].reverse().find((r) => r.depth < cur.depth);
+      if (parent) go(list.indexOf(parent));
+    }
+  } else if ((e.key === "Enter" || e.key === " ") && cur) activate(id, cur);
+  else return;
+  e.preventDefault();
+}
+const repo = (id: string) => store.repos.find((r) => r.id === id);
+const absolute = (id: string, p: string) => `${repo(id)?.path ?? ""}/${p}`;
+function rowMenu(e: MouseEvent, id: string, row: Row) {
+  cursor.value = key(id, row.node.path);
+  const p = row.node.path;
+  openMenu(e, [
+    row.node.dir
+      ? { label: row.open ? "Replier" : "Déplier", icon: ChevronRight, action: () => setDir(id, p, !row.open) }
+      : { label: "Ouvrir", icon: ExternalLink, action: () => open(id, p) },
+    row.node.dir && { label: "Tout replier dans ce dépôt", icon: ChevronsDownUp, action: () => (openDirs.value = { ...openDirs.value, [id]: new Set() }) },
+    { separator: true },
+    { label: "Copier le chemin", icon: Copy, action: () => copyText(absolute(id, p), "Chemin copié"), hint: "absolu" },
+    { label: "Copier le chemin relatif", icon: Copy, action: () => copyText(p, "Chemin copié") },
+    { separator: true },
+    { label: "Rafraîchir le dépôt", icon: RefreshCw, action: () => store.refreshRepo(id) },
+  ]);
+}
+function repoMenu(e: MouseEvent, id: string) {
+  const r = repo(id);
+  openMenu(e, [
+    { label: openRepos.value.has(id) ? "Replier" : "Déplier", icon: ChevronRight, action: () => toggleRepo(id) },
+    { label: "Ouvrir dans l'explorateur", icon: ExternalLink, action: () => store.browseRepo(id) },
+    { label: "Rafraîchir", icon: RefreshCw, action: () => store.refreshRepo(id) },
+    { separator: true },
+    { label: "Nouvelle session sur ce dépôt", icon: Sparkles, action: () => store.createSession({ repoIds: [id], prompt: "" }) },
+    { separator: true },
+    { label: "Copier le chemin", icon: Copy, action: () => r && copyText(r.path, "Chemin copié") },
+    store.isAdmin && store.workspace && { label: "Retirer du workspace", icon: FolderMinus, danger: true, action: () => store.removeWorkspaceRepo(store.workspace!.id, id) },
+  ]);
+}
+const changes = (id: string) => Object.keys(store.repoFiles[id]?.changed ?? {}).length;
+const isCurrent = (id: string, path: string) => store.view.kind === "repo" && store.view.id === id && store.repoCurrent(id)?.path === path;
+</script>
+
+<template>
+  <section :class="cn('flex flex-col', reposOpen ? 'min-h-0 flex-1' : 'shrink-0')">
+    <div class="flex items-center gap-1 px-2 pb-1 pt-2 text-[11px] uppercase tracking-wide text-muted-foreground">
+      <button type="button" class="flex items-center gap-1.5 rounded px-1 uppercase tracking-wide hover:bg-accent/50" :aria-expanded="reposOpen" @click="reposOpen = !reposOpen">
+        <ChevronRight :class="cn('size-3 transition-transform', reposOpen && 'rotate-90')" /><FolderGit2 class="size-3.5" /> Dépôts
+        <span class="tabular-nums">{{ store.wsRepos.length }}</span>
+      </button>
+      <button type="button" class="ml-auto rounded p-0.5 hover:bg-accent" title="Gérer les dépôts du workspace" @click="store.showWorkspace()"><Plus class="size-3.5" /></button>
+    </div>
+    <p v-if="reposOpen && !store.wsRepos.length" class="px-3 pb-2 text-xs text-muted-foreground">Aucun dépôt. <button type="button" class="underline" @click="store.showWorkspace()">En ajouter</button></p>
+    <div v-show="reposOpen" class="min-h-0 flex-1 overflow-y-auto pb-1">
+      <div v-for="r in store.wsRepos" :key="r.id">
+        <div class="group flex h-[22px] items-center hover:bg-accent/40" @contextmenu="repoMenu($event, r.id)">
+          <button type="button" class="flex min-w-0 flex-1 items-center gap-0.5 pl-1.5 text-left text-[11px] font-semibold uppercase tracking-wide" @click="toggleRepo(r.id)">
+            <ChevronRight :class="cn('size-3.5 shrink-0 transition-transform', openRepos.has(r.id) && 'rotate-90')" />
+            <span class="truncate">{{ r.name }}</span>
+          </button>
+          <button type="button" class="mr-1 hidden rounded p-0.5 text-muted-foreground hover:bg-accent group-hover:block" title="Rafraîchir" @click="store.refreshRepo(r.id)"><RefreshCw class="size-3" /></button>
+          <span v-if="changes(r.id)" class="mr-2 grid h-4 min-w-4 place-items-center rounded-full bg-amber-500/25 px-1 text-[10px] text-amber-200" :title="`${changes(r.id)} fichier(s) modifié(s) non commités`">{{ changes(r.id) }}</span>
+        </div>
+        <div v-if="openRepos.has(r.id)" class="outline-none" tabindex="0" role="tree" @keydown="onKey($event, r.id)">
+          <p v-if="!store.repoFiles[r.id]" class="px-7 py-0.5 text-xs text-muted-foreground">Lecture…</p>
+          <p v-else-if="!store.repoFiles[r.id]!.files.length" class="px-7 py-0.5 text-xs text-muted-foreground">Dépôt vide.</p>
+          <button
+            v-for="row in rows[r.id]"
+            :id="`row-${key(r.id, row.node.path)}`"
+            :key="row.node.path"
+            type="button"
+            tabindex="-1"
+            role="treeitem"
+            :aria-expanded="row.node.dir ? row.open : undefined"
+            :title="row.node.path"
+            :class="cn('relative flex h-[22px] w-full items-center gap-1 pr-2 text-left text-[13px] hover:bg-accent/40', isCurrent(r.id, row.node.path) && 'bg-accent', cursor === key(r.id, row.node.path) && 'ring-1 ring-inset ring-ring/60')"
+            :style="{ paddingLeft: `${row.depth * 12 + 8}px` }"
+            @click="activate(r.id, row)"
+            @contextmenu="rowMenu($event, r.id, row)"
+          >
+            <!-- one faint guide per level, as in the editor -->
+            <span v-for="d in row.depth" :key="d" class="pointer-events-none absolute inset-y-0 w-px bg-border/60" :style="{ left: `${(d - 1) * 12 + 14}px` }" />
+            <ChevronRight v-if="row.node.dir" :class="cn('size-3.5 shrink-0 transition-transform', row.open && 'rotate-90')" />
+            <span v-else class="size-3.5 shrink-0" />
+            <component :is="fileIcon(row.node.name).icon" v-if="!row.node.dir" :class="cn('size-3.5 shrink-0', fileIcon(row.node.name).color)" />
+            <span :class="cn('truncate', (row.node.change === 'M' || (row.node.dir && row.node.changes)) && 'text-amber-300', row.node.change === 'A' && 'text-emerald-300')">{{ row.node.name }}</span>
+            <span v-if="row.node.change" :class="cn('ml-auto shrink-0 text-[11px] font-medium', row.node.change === 'A' ? 'text-emerald-300' : 'text-amber-300')">{{ row.node.change === "A" ? "U" : "M" }}</span>
+            <span v-else-if="row.node.dir && row.node.changes" class="ml-auto size-1.5 shrink-0 rounded-full bg-amber-300" />
+          </button>
+        </div>
+      </div>
+    </div>
+  </section>
+</template>

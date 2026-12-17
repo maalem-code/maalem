@@ -18,12 +18,16 @@ export const useMaalem = defineStore("maalem", () => {
   const tasks = ref<TaskInfo[]>([]);
   // workspaces: a named set of repositories; the sidebar, tasks and new sessions are scoped to the current one
   const workspaces = ref<WorkspaceInfo[]>([]);
-  const workspaceId = ref<string | null>(localStorage.getItem("maalem.workspace"));
+  // The workspace belongs to the window, as in VS Code: the address (?w=) wins, then this tab's own choice,
+  // then the last one used anywhere (which only seeds a new window).
+  const workspaceId = ref<string | null>(new URLSearchParams(location.search).get("w") ?? sessionStorage.getItem("maalem.workspace") ?? localStorage.getItem("maalem.workspace"));
   const workspace = computed(() => workspaces.value.find((w) => w.id === workspaceId.value) ?? workspaces.value[0]);
   const wsRepos = computed(() => (workspace.value?.repoIds ?? []).map((id) => repos.value.find((r) => r.id === id)).filter((r): r is RepoInfo => !!r));
   const wsSessions = computed(() => sessions.value.filter((s) => s.workspaceId === workspace.value?.id));
   const wsTasks = computed(() => tasks.value.filter((t) => t.workspaceId === workspace.value?.id));
   let wantedName: string | null = null;
+  watch(workspace, (w) => (document.title = w ? `${w.name} — Maalem` : "Maalem"), { immediate: true });
+
   // keep a selected session that belongs to the current workspace
   watch([workspace, sessions], () => {
     const mine = wsSessions.value;
@@ -69,7 +73,7 @@ export const useMaalem = defineStore("maalem", () => {
   const fetchQuota = () => selectedId.value && send({ t: "quota_status", session: selectedId.value });
   const setConfig = (configId: string, value: string | boolean) => selectedId.value && send({ t: "session_config", session: selectedId.value, configId, value });
   const transcript = computed(() => buildTranscript(events.value[selectedId.value ?? ""] ?? []));
-  const pendingTotal = computed(() => sessions.value.reduce((n, s) => n + s.pendingApprovals, 0));
+  const pendingTotal = computed(() => wsSessions.value.reduce((n, s) => n + s.pendingApprovals, 0));
 
   function send(msg: ClientMessage) {
     if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg));
@@ -291,10 +295,16 @@ export const useMaalem = defineStore("maalem", () => {
     send({ t: "create", workspaceId: workspace.value?.id, repoIds: o.repoIds?.length ? o.repoIds : undefined, taskId: o.taskId, repo: o.repo || undefined, prompt: o.prompt || undefined });
   }
   const showTask = (id: string) => (view.value = { kind: "task", id });
+  /** Another workspace needs another window. */
+  const openWorkspaceWindow = (id: string) => window.open(`${location.origin}/?w=${encodeURIComponent(id)}`, "_blank");
   const showWorkspace = () => (view.value = { kind: "workspace" });
   function openWorkspace(id: string) {
     workspaceId.value = id;
+    sessionStorage.setItem("maalem.workspace", id);
     localStorage.setItem("maalem.workspace", id);
+    const url = new URL(location.href);
+    url.searchParams.set("w", id);
+    history.replaceState(null, "", url);
     if (selectedId.value && sessions.value.find((s) => s.id === selectedId.value)?.workspaceId !== id) selectedId.value = null;
     if (view.value.kind === "task" || view.value.kind === "repo") view.value = { kind: "session" };
   }
@@ -376,5 +386,5 @@ export const useMaalem = defineStore("maalem", () => {
     if (selectedId.value) send({ t: "cancel", session: selectedId.value });
   }
 
-  return { meta, quota, fetchQuota, setConfig, workspaces, workspace, wsRepos, wsSessions, wsTasks, showWorkspace, openWorkspace, createWorkspace, renameWorkspace, deleteWorkspace, addWorkspaceRepo, removeWorkspaceRepo, dirListing, listDirs, repoFiles, browseRepo, refreshRepo, openRepoFile, repoCurrent, previews, containerLogs, apiSpecs, apiResponses, scanPreview, dockerLogs, dockerAction, loadApi, apiRequest, changedFiles, auth, loginError, me, users, issued, login, logout, userName, isAdmin, showTeam, teamAction, dismissIssued, delivery, inspectDelivery, setTaskOrder, deliver, handoffs, contracts, pendingHandoffs, decideHandoff, saveContract, sessionLabel, repos, tasks, view, showTask, addRepo, removeRepo, createTask, updateTask, deleteTask, setSessionTask, taskOf, connected, sessions, selectedId, selected, events, diffs, defaultRepo, files, openPath, sessionComments, openComments, addComment, removeComment, setCommentStatus, sendReview, currentFile, loadFiles, openFile, transcript, pendingTotal, init, select, refreshDiff, createSession, prompt, decide, cancel, resume };
+  return { openWorkspaceWindow, meta, quota, fetchQuota, setConfig, workspaces, workspace, wsRepos, wsSessions, wsTasks, showWorkspace, openWorkspace, createWorkspace, renameWorkspace, deleteWorkspace, addWorkspaceRepo, removeWorkspaceRepo, dirListing, listDirs, repoFiles, browseRepo, refreshRepo, openRepoFile, repoCurrent, previews, containerLogs, apiSpecs, apiResponses, scanPreview, dockerLogs, dockerAction, loadApi, apiRequest, changedFiles, auth, loginError, me, users, issued, login, logout, userName, isAdmin, showTeam, teamAction, dismissIssued, delivery, inspectDelivery, setTaskOrder, deliver, handoffs, contracts, pendingHandoffs, decideHandoff, saveContract, sessionLabel, repos, tasks, view, showTask, addRepo, removeRepo, createTask, updateTask, deleteTask, setSessionTask, taskOf, connected, sessions, selectedId, selected, events, diffs, defaultRepo, files, openPath, sessionComments, openComments, addComment, removeComment, setCommentStatus, sendReview, currentFile, loadFiles, openFile, transcript, pendingTotal, init, select, refreshDiff, createSession, prompt, decide, cancel, resume };
 });

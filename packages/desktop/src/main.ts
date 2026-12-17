@@ -91,16 +91,22 @@ function createWindow(base: string) {
     webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true },
   });
   // Links leave the app (system browser); the window never navigates away from the daemon.
-  win.webContents.setWindowOpenHandler(({ url }) => {
-    if (/^https?:/.test(url)) void shell.openExternal(url);
-    return { action: "deny" };
-  });
-  win.webContents.on("will-navigate", (e, url) => {
-    if (new URL(url).origin !== origin) {
-      e.preventDefault();
+  // Same rules for every window of the app: its own pages may open a window (one per workspace), anything else goes to the system browser.
+  const harden = (wc: Electron.WebContents) => {
+    wc.setWindowOpenHandler(({ url }) => {
+      if (new URL(url).origin === origin) return { action: "allow", overrideBrowserWindowOptions: { width: 1400, height: 900, title: "Maalem", backgroundColor: "#0a0a0a", webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true } } };
       if (/^https?:/.test(url)) void shell.openExternal(url);
-    }
-  });
+      return { action: "deny" };
+    });
+    wc.on("will-navigate", (e, url) => {
+      if (new URL(url).origin !== origin) {
+        e.preventDefault();
+        if (/^https?:/.test(url)) void shell.openExternal(url);
+      }
+    });
+  };
+  harden(win.webContents);
+  app.on("web-contents-created", (_e, wc) => wc !== win?.webContents && wc.getType() === "window" && harden(wc));
   session.defaultSession.setPermissionRequestHandler((_wc, _perm, cb) => cb(false));
   win.on("closed", () => (win = undefined));
   void win.loadURL(base);

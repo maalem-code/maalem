@@ -16,6 +16,7 @@ import StateBadge from "@/components/StateBadge.vue";
 import TranscriptView from "@/components/TranscriptView.vue";
 import { Button } from "@/components/ui/button";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
+import ContextMenu from "@/components/ContextMenu.vue";
 import { Toaster } from "@/components/ui/sonner";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useMaalem } from "@/stores/maalem";
@@ -34,6 +35,7 @@ watch(tab, (t) => {
 <template>
   <div class="h-screen bg-background text-foreground">
     <Toaster position="top-right" />
+    <ContextMenu />
     <div v-if="store.auth === 'checking'" class="grid h-full place-items-center text-sm text-muted-foreground">…</div>
     <LoginView v-else-if="store.auth === 'anonymous'" />
     <ResizablePanelGroup v-else direction="horizontal">
