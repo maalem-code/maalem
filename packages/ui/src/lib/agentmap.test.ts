@@ -32,3 +32,10 @@ describe("agent map", () => {
     expect(fmtDuration(120)).toBe("2 min");
   });
 });
+
+describe("runtime notices", () => {
+  it("turns the Remote Control message into a notice, not agent text", () => {
+    const items = buildTranscript([ev(1, 0, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "\n\n> **Remote Control connected:** go to https://claude.ai/code/session_x\n> Run /remote-control off.\n" } })]);
+    expect(items).toMatchObject([{ kind: "notice", title: "Remote Control connecté", url: "https://claude.ai/code/session_x" }]);
+  });
+});

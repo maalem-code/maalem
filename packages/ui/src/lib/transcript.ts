@@ -39,7 +39,9 @@ export type TranscriptItem =
       reason?: string;
     }
   | { kind: "plan"; key: string; entries: { content: string; status: string }[] }
-  | { kind: "note"; key: string; text: string; tone?: "error" };
+  | { kind: "note"; key: string; text: string; tone?: "error" }
+  /** Something the agent runtime says about itself (not the model): shown small and dismissible. */
+  | { kind: "notice"; key: string; title: string; url?: string };
 
 interface ToolContent {
   type?: string;
@@ -108,6 +110,13 @@ export function buildTranscript(events: SessionEvent[]): TranscriptItem[] {
       case "update": {
         const u = ev.data as Update;
         // what a subagent says or thinks belongs to its own run, not to the conversation
+        // "Remote Control connected: …" is the runtime talking, not the model
+        const chunk = Array.isArray(u.content) ? undefined : u.content?.text;
+        if (u.sessionUpdate === "agent_message_chunk" && chunk && /Remote Control connected/.test(chunk)) {
+          streaming = null;
+          out.push({ kind: "notice", key, title: "Remote Control connecté", url: chunk.match(/https?:\/\/\S+/)?.[0] });
+          break;
+        }
         if (u._meta?.claudeCode?.parentToolUseId && /^agent_(message|thought)_chunk$/.test(u.sessionUpdate ?? "")) break;
         if (u.sessionUpdate === "agent_message_chunk" || u.sessionUpdate === "agent_thought_chunk") {
           const kind = u.sessionUpdate === "agent_thought_chunk" ? "thought" : "agent";

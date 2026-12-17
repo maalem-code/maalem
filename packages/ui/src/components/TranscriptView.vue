@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Brain, CheckCircle2, Circle, CircleDot, Loader2 } from "@lucide/vue";
+import { Brain, CheckCircle2, Circle, CircleDot, Info, Loader2, X } from "@lucide/vue";
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import Markdown from "./Markdown.vue";
 import PermissionCard from "./PermissionCard.vue";
@@ -13,6 +13,14 @@ const store = useMaalem();
 const box = ref<HTMLElement>();
 const blocks = computed(() => groupTools(store.transcript));
 const roots = computed(() => [store.selected?.cwd ?? "", ...(store.selected?.mounts.map((m) => m.worktree) ?? [])]);
+// notices the reader closed, remembered per session
+const dismissed = ref(new Set<string>());
+const dkey = computed(() => `maalem.dismissed.${store.selectedId}`);
+watch(dkey, () => (dismissed.value = new Set(JSON.parse(localStorage.getItem(dkey.value) ?? "[]"))), { immediate: true });
+function dismiss(k: string) {
+  dismissed.value = new Set(dismissed.value).add(k);
+  localStorage.setItem(dkey.value, JSON.stringify([...dismissed.value]));
+}
 // a slow clock: "il y a 5 min" stays right while the page is open
 const now = ref(Date.now());
 const clock = setInterval(() => (now.value = Date.now()), 30_000);
@@ -68,6 +76,14 @@ const planIcon = (s: string) => (s === "completed" ? CheckCircle2 : s === "in_pr
               {{ e.content }}
             </li>
           </ul>
+          <div v-else-if="b.item.kind === 'notice'" v-show="!dismissed.has(b.item.key)" class="flex">
+            <span class="inline-flex max-w-full items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] text-muted-foreground">
+              <Info class="size-3 shrink-0" />
+              <span>{{ b.item.title }}</span>
+              <a v-if="b.item.url" :href="b.item.url" target="_blank" rel="noopener noreferrer" class="underline-offset-2 hover:text-foreground hover:underline" title="Continuer cette session depuis claude.ai/code ou l'app mobile">ouvrir</a>
+              <button type="button" class="grid size-4 place-items-center rounded-full hover:bg-accent" aria-label="Masquer" title="Masquer" @click="dismiss(b.item.key)"><X class="size-3" /></button>
+            </span>
+          </div>
           <div v-else-if="b.item.kind === 'note'" :class="cn('text-center text-xs text-muted-foreground', b.item.tone === 'error' && 'text-red-400')">{{ b.item.text }}</div>
         </template>
       </template>

@@ -46,28 +46,26 @@ watch(tab, (t) => {
         <WorkspaceView v-else-if="store.view.kind === 'workspace'" />
         <TaskView v-else-if="store.view.kind === 'task'" />
         <main v-else-if="store.selected" class="flex h-full min-h-0 flex-col">
-          <header class="flex items-center gap-4 border-b px-4 py-2">
-            <Tabs v-model="tab">
-              <TabsList>
+          <header class="flex min-w-0 items-center gap-3 border-b px-3 py-1.5">
+            <Tabs v-model="tab" class="shrink-0">
+              <TabsList class="h-8">
                 <TabsTrigger value="transcript">Transcript</TabsTrigger>
-                <TabsTrigger value="review">Review (diff)</TabsTrigger>
+                <TabsTrigger value="review">Review</TabsTrigger>
                 <TabsTrigger value="code">Code</TabsTrigger>
                 <TabsTrigger value="preview">Aperçu</TabsTrigger>
               </TabsList>
             </Tabs>
-            <Button v-if="store.selected.resumable" size="sm" variant="outline" class="ml-auto" @click="store.resume()">
-              <Play class="size-3.5" /> Reprendre
-            </Button>
-            <div :class="['min-w-0 text-right', !store.selected.resumable && 'ml-auto']">
-              <div class="flex items-center justify-end gap-2">
-                <span v-if="store.selected.createdBy" class="text-xs text-muted-foreground">par {{ store.userName(store.selected.createdBy) }}</span>
-                <StateBadge :state="store.selected.state" />
-                <span class="flex items-center gap-1 font-mono text-xs">
-                  <GitBranch class="size-3" />{{ store.selected.mounts[0]?.branch }}
-                  <template v-if="store.selected.mounts.length > 1"> · {{ store.selected.mounts.map((m) => m.name).join(" + ") }}</template>
-                </span>
-              </div>
-              <div class="truncate font-mono text-[11px] text-muted-foreground" :title="store.selected.cwd">{{ store.selected.cwd }}</div>
+            <!-- everything on the right gives way before it can overlap the tabs -->
+            <div class="ml-auto flex min-w-0 items-center justify-end gap-2 overflow-hidden">
+              <span v-if="store.selected.createdBy" class="hidden truncate text-xs text-muted-foreground xl:inline">par {{ store.userName(store.selected.createdBy) }}</span>
+              <StateBadge :state="store.selected.state" class="shrink-0" />
+              <span class="flex min-w-0 items-center gap-1 font-mono text-xs" :title="store.selected.cwd">
+                <GitBranch class="size-3 shrink-0" /><span class="truncate">{{ store.selected.mounts[0]?.branch }}</span>
+                <span v-if="store.selected.mounts.length > 1" class="hidden truncate 2xl:inline"> · {{ store.selected.mounts.map((m) => m.name).join(" + ") }}</span>
+              </span>
+              <Button v-if="store.selected.resumable" size="sm" variant="outline" class="h-7 shrink-0" @click="store.resume()">
+                <Play class="size-3.5" /> Reprendre
+              </Button>
             </div>
           </header>
           <div class="min-h-0 flex-1">
