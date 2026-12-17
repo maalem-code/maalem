@@ -14,11 +14,11 @@ const prompt = ref("");
 const task = computed(() => store.taskOf(taskId.value || undefined));
 // Picking a task preselects its repository scope.
 watch(
-  [() => store.repos, taskId],
+  [() => store.wsRepos, taskId],
   () => {
-    const known = new Set(store.repos.map((r) => r.id));
+    const known = new Set(store.wsRepos.map((r) => r.id));
     chosen.value = chosen.value.filter((id) => known.has(id));
-    if (!chosen.value.length) chosen.value = (task.value?.repoIds ?? (store.repos.length === 1 ? [store.repos[0]!.id] : [])).filter((id) => known.has(id));
+    if (!chosen.value.length) chosen.value = (task.value?.repoIds?.length ? task.value.repoIds : store.wsRepos.map((r) => r.id)).filter((id) => known.has(id));
   },
   { immediate: true, deep: true },
 );
@@ -38,25 +38,25 @@ function submit() {
 
 <template>
   <form class="grid gap-2 border-t p-3" @submit.prevent="submit">
-    <div v-if="!store.repos.length" class="text-xs text-muted-foreground">
-      Aucun dépôt enregistré.
-      <button type="button" class="underline" @click="store.showRepos()">Ajouter un dépôt</button>
+    <div v-if="!store.wsRepos.length" class="text-xs text-muted-foreground">
+      Ce workspace n'a aucun dépôt.
+      <button type="button" class="underline" @click="store.showWorkspace()">Ajouter un dépôt</button>
     </div>
     <fieldset v-else class="grid gap-1">
       <legend class="mb-1 text-[11px] uppercase tracking-wide text-muted-foreground">Dépôts de la session</legend>
-      <label v-for="r in store.repos" :key="r.id" class="flex cursor-pointer items-center gap-2 text-xs">
+      <label v-for="r in store.wsRepos" :key="r.id" class="flex cursor-pointer items-center gap-2 text-xs">
         <input type="checkbox" class="accent-primary" :checked="chosen.includes(r.id)" @change="toggle(r.id)" />
         <span class="font-mono">{{ r.name }}</span>
         <span v-if="task && task.repoIds.includes(r.id)" class="text-[10px] text-muted-foreground">(tâche)</span>
       </label>
     </fieldset>
     <select
-      v-if="!compact && store.tasks.some((t) => t.status === 'open')"
+      v-if="!compact && store.wsTasks.some((t) => t.status === 'open')"
       v-model="taskId"
       class="h-8 rounded-md border bg-background px-2 text-xs"
     >
       <option value="">Sans tâche</option>
-      <option v-for="t in store.tasks.filter((t) => t.status === 'open')" :key="t.id" :value="t.id">{{ t.title }}</option>
+      <option v-for="t in store.wsTasks.filter((t) => t.status === 'open')" :key="t.id" :value="t.id">{{ t.title }}</option>
     </select>
     <Textarea v-model="prompt" rows="3" placeholder="Consigne initiale (optionnelle)" class="text-sm" />
     <Button type="submit" size="sm" :disabled="!chosen.length"><Plus class="size-4" /> Nouvelle session{{ chosen.length > 1 ? ` (${chosen.length} dépôts)` : "" }}</Button>

@@ -6,7 +6,10 @@ import CodeView from "@/components/CodeView.vue";
 import DiffView from "@/components/DiffView.vue";
 import LoginView from "@/components/LoginView.vue";
 import TeamView from "@/components/TeamView.vue";
-import ReposView from "@/components/ReposView.vue";
+import PreviewView from "@/components/PreviewView.vue";
+import RepoBrowser from "@/components/RepoBrowser.vue";
+import WorkspaceView from "@/components/WorkspaceView.vue";
+import WorkspaceWelcome from "@/components/WorkspaceWelcome.vue";
 import SessionSidebar from "@/components/SessionSidebar.vue";
 import TaskView from "@/components/TaskView.vue";
 import StateBadge from "@/components/StateBadge.vue";
@@ -18,7 +21,7 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useMaalem } from "@/stores/maalem";
 
 const store = useMaalem();
-const tab = ref<"transcript" | "review" | "code">("transcript");
+const tab = ref<"transcript" | "review" | "code" | "preview">("transcript");
 
 onMounted(() => store.init());
 // The Review tab follows the agent: refresh on open and whenever the session changes.
@@ -38,7 +41,9 @@ watch(tab, (t) => {
       <ResizableHandle with-handle />
       <ResizablePanel :default-size="76">
         <TeamView v-if="store.view.kind === 'team'" />
-        <ReposView v-else-if="store.view.kind === 'repos'" />
+        <WorkspaceWelcome v-else-if="!store.workspaces.length" />
+        <RepoBrowser v-else-if="store.view.kind === 'repo'" :key="store.view.id" :id="store.view.id" />
+        <WorkspaceView v-else-if="store.view.kind === 'workspace'" />
         <TaskView v-else-if="store.view.kind === 'task'" />
         <main v-else-if="store.selected" class="flex h-full min-h-0 flex-col">
           <header class="flex items-center gap-4 border-b px-4 py-2">
@@ -47,6 +52,7 @@ watch(tab, (t) => {
                 <TabsTrigger value="transcript">Transcript</TabsTrigger>
                 <TabsTrigger value="review">Review (diff)</TabsTrigger>
                 <TabsTrigger value="code">Code</TabsTrigger>
+                <TabsTrigger value="preview">Aperçu</TabsTrigger>
               </TabsList>
             </Tabs>
             <Button v-if="store.selected.resumable" size="sm" variant="outline" class="ml-auto" @click="store.resume()">
@@ -68,6 +74,7 @@ watch(tab, (t) => {
             <TranscriptView v-show="tab === 'transcript'" />
             <DiffView v-show="tab === 'review'" />
             <CodeView v-if="tab === 'code'" />
+            <PreviewView v-if="tab === 'preview'" :key="store.selectedId ?? undefined" />
           </div>
           <Composer />
         </main>

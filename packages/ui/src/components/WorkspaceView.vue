@@ -1,0 +1,109 @@
+<script setup lang="ts">
+import { FolderGit2, FolderOpen, Plus, Trash2, X } from "@lucide/vue";
+import { computed, ref, watch } from "vue";
+import FolderPicker from "./FolderPicker.vue";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { useMaalem } from "@/stores/maalem";
+
+const store = useMaalem();
+const ws = computed(() => store.workspace);
+const name = ref("");
+const picking = ref(false);
+const path = ref("");
+const confirmDelete = ref(false);
+watch(ws, (w) => (name.value = w?.name ?? ""), { immediate: true });
+
+const available = computed(() => store.repos.filter((r) => !ws.value?.repoIds.includes(r.id)));
+const sessionsOf = (repoId: string) => store.wsSessions.filter((s) => s.mounts.some((m) => m.repoId === repoId)).length;
+const usage = computed(() => store.wsSessions.length + store.wsTasks.length);
+
+function rename() {
+  const n = name.value.trim();
+  if (ws.value && n && n !== ws.value.name) store.renameWorkspace(ws.value.id, n);
+}
+function addPath() {
+  if (!ws.value || !path.value.trim()) return;
+  store.addWorkspaceRepo(ws.value.id, { path: path.value.trim() });
+  path.value = "";
+}
+function picked(p: string) {
+  picking.value = false;
+  if (ws.value) store.addWorkspaceRepo(ws.value.id, { path: p });
+}
+</script>
+
+<template>
+  <div v-if="ws" class="h-full overflow-y-auto p-6">
+    <FolderPicker v-if="picking" @pick="picked" @close="picking = false" />
+    <div class="mx-auto flex max-w-3xl flex-col gap-5">
+      <div class="flex items-center gap-2">
+        <Input v-model="name" class="h-9 text-lg font-semibold" :disabled="!store.isAdmin" @blur="rename" @keydown.enter="($event.target as HTMLInputElement).blur()" />
+      </div>
+      <p class="text-sm text-muted-foreground">
+        Un workspace regroupe les dépôts d'un même projet. Les sessions et les tâches s'y créent ; chaque session reçoit son propre worktree et sa branche par dépôt.
+        Maalem ne modifie pas le dépôt d'origine, mais un agent n'est pas confiné à son worktree : il peut écrire ailleurs sur la machine.
+      </p>
+
+      <section class="flex flex-col gap-3">
+        <h3 class="text-sm font-medium">Dépôts du workspace</h3>
+        <p v-if="!ws.repoIds.length" class="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
+          Aucun dépôt pour l'instant. Ajoutez-en un ou plusieurs (déjà commités) : une session pourra les modifier ensemble.
+        </p>
+        <ul class="flex flex-col gap-2">
+          <li v-for="r in store.wsRepos" :key="r.id" class="flex items-center gap-3 rounded-lg border bg-card p-3">
+            <FolderGit2 class="size-5 shrink-0 text-muted-foreground" />
+            <div class="min-w-0 flex-1">
+              <div class="font-mono text-sm">{{ r.name }}</div>
+              <div class="truncate font-mono text-xs text-muted-foreground" :title="r.path">{{ r.path }}</div>
+            </div>
+            <Button size="sm" variant="outline" @click="store.browseRepo(r.id)"><FolderOpen class="size-4" /> Parcourir</Button>
+            <span class="text-xs text-muted-foreground">{{ sessionsOf(r.id) }} session(s)</span>
+            <Button
+              variant="ghost"
+              size="icon"
+              class="size-8"
+              :disabled="sessionsOf(r.id) > 0 || !store.isAdmin"
+              :title="!store.isAdmin ? 'Réservé aux administrateurs' : sessionsOf(r.id) ? 'Utilisé par une session' : 'Retirer du workspace'"
+              @click="store.removeWorkspaceRepo(ws.id, r.id)"
+            >
+              <X class="size-4" />
+            </Button>
+          </li>
+        </ul>
+
+        <form v-if="store.isAdmin" class="flex gap-2" @submit.prevent="addPath">
+          <Button type="button" size="sm" variant="outline" @click="picking = true"><FolderOpen class="size-4" /> Choisir un dossier…</Button>
+          <Input v-model="path" placeholder="ou le chemin d'un dépôt git sur la machine du daemon" class="font-mono text-xs" />
+          <Button type="submit" size="sm" :disabled="!path.trim()"><Plus class="size-4" /> Ajouter</Button>
+        </form>
+        <p v-else class="text-xs text-muted-foreground">Seuls les administrateurs modifient les dépôts d'un workspace.</p>
+
+        <div v-if="store.isAdmin && available.length" class="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+          Déjà connus de Maalem :
+          <button v-for="r in available" :key="r.id" type="button" class="rounded border px-2 py-0.5 font-mono hover:bg-accent" :title="r.path" @click="store.addWorkspaceRepo(ws.id, { repoId: r.id })">
+            + {{ r.name }}
+          </button>
+        </div>
+      </section>
+
+      <div v-if="ws.repoIds.length" class="rounded-lg border bg-card p-4 text-sm">
+        Prêt : <Button size="sm" class="ml-2" @click="store.view = { kind: 'session' }"><Plus class="size-4" /> Créer une session</Button>
+        <span class="ml-2 text-xs text-muted-foreground">(formulaire en bas de la barre latérale)</span>
+      </div>
+
+      <section v-if="store.isAdmin" class="flex items-center gap-2 border-t pt-4">
+        <template v-if="!confirmDelete">
+          <Button size="sm" variant="ghost" class="text-destructive" :disabled="usage > 0" :title="usage ? 'Ce workspace contient des sessions ou des tâches' : ''" @click="confirmDelete = true">
+            <Trash2 class="size-4" /> Supprimer ce workspace
+          </Button>
+        </template>
+        <template v-else>
+          <span class="text-sm">Supprimer « {{ ws.name }} » ? Les dépôts restent sur le disque.</span>
+          <Button size="sm" variant="destructive" @click="(store.deleteWorkspace(ws.id), (confirmDelete = false))">Supprimer</Button>
+          <Button size="sm" variant="ghost" @click="confirmDelete = false">Annuler</Button>
+        </template>
+      </section>
+    </div>
+  </div>
+</template>

@@ -3,7 +3,7 @@ import { mkdirSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { createHash } from "node:crypto";
-import type { CommentStatus, Role, UserInfo, ContractVersion, DeliveryState, HandoffInfo, HandoffStatus, RepoInfo, ReviewComment, SessionEvent, SessionState, TaskInfo } from "@maalem/protocol";
+import type { CommentStatus, Role, UserInfo, ContractVersion, DeliveryState, HandoffInfo, HandoffStatus, RepoInfo, ReviewComment, SessionEvent, SessionState, TaskInfo, WorkspaceInfo } from "@maalem/protocol";
 
 export interface SessionRow {
   id: string;
@@ -21,6 +21,7 @@ export interface SessionRow {
   cwd: string | null;
   task_id: string | null;
   created_by?: string | null;
+  workspace_id?: string | null;
 }
 
 export interface MountRow {
@@ -196,6 +197,21 @@ export const MIGRATIONS: Migration[] = [
   ALTER TABLE comments ADD COLUMN author TEXT;
   ALTER TABLE handoffs ADD COLUMN decided_by TEXT;
   `,
+  // v7: workspaces = named sets of repositories; sessions and tasks belong to one
+  `
+  CREATE TABLE workspaces (
+    id         TEXT PRIMARY KEY,
+    name       TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+  );
+  CREATE TABLE workspace_repos (
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    repo_id      TEXT NOT NULL REFERENCES repos(id) ON DELETE CASCADE,
+    PRIMARY KEY (workspace_id, repo_id)
+  );
+  ALTER TABLE sessions ADD COLUMN workspace_id TEXT;
+  ALTER TABLE tasks ADD COLUMN workspace_id TEXT;
+  `,
 ];
 
 export const hashToken = (t: string) => createHash("sha256").update(t).digest("hex");
@@ -239,10 +255,10 @@ export class Store {
   insertSession(r: SessionRow): void {
     this.db
       .query(
-        `INSERT INTO sessions (id, repo_root, worktree_dir, branch, base, title, state, acp_session_id, mode, created_at, updated_at, cwd, task_id, created_by)
-         VALUES ($id, $repo_root, $worktree_dir, $branch, $base, $title, $state, $acp_session_id, $mode, $created_at, $updated_at, $cwd, $task_id, $created_by)`,
+        `INSERT INTO sessions (id, repo_root, worktree_dir, branch, base, title, state, acp_session_id, mode, created_at, updated_at, cwd, task_id, created_by, workspace_id)
+         VALUES ($id, $repo_root, $worktree_dir, $branch, $base, $title, $state, $acp_session_id, $mode, $created_at, $updated_at, $cwd, $task_id, $created_by, $workspace_id)`,
       )
-      .run(toParams({ created_by: null, ...r }));
+      .run(toParams({ created_by: null, workspace_id: null, ...r }));
     if (r.task_id) this.setSessionTask(r.id, r.task_id);
   }
 
@@ -304,11 +320,43 @@ export class Store {
     this.db.query("DELETE FROM repos WHERE id = $id").run({ $id: id });
   }
 
+  // ---- workspaces
+  insertWorkspace(w: { id: string; name: string; createdAt: number }): void {
+    this.db.query("INSERT INTO workspaces (id, name, created_at) VALUES ($id, $name, $createdAt)").run(toParams(w));
+  }
+  renameWorkspace(id: string, name: string): void {
+    this.db.query("UPDATE workspaces SET name = $name WHERE id = $id").run({ $name: name, $id: id });
+  }
+  deleteWorkspace(id: string): void {
+    this.db.query("DELETE FROM workspaces WHERE id = $id").run({ $id: id });
+  }
+  addWorkspaceRepo(id: string, repoId: string): void {
+    this.db.query("INSERT OR IGNORE INTO workspace_repos (workspace_id, repo_id) VALUES ($w, $r)").run({ $w: id, $r: repoId });
+  }
+  removeWorkspaceRepo(id: string, repoId: string): void {
+    this.db.query("DELETE FROM workspace_repos WHERE workspace_id = $w AND repo_id = $r").run({ $w: id, $r: repoId });
+  }
+  listWorkspaces(): WorkspaceInfo[] {
+    const rows = this.db.query("SELECT id, name, created_at FROM workspaces ORDER BY created_at").all() as { id: string; name: string; created_at: number }[];
+    const links = this.db.query("SELECT workspace_id, repo_id FROM workspace_repos").all() as { workspace_id: string; repo_id: string }[];
+    const order = new Map(this.listRepos().map((r, i) => [r.id, i]));
+    return rows.map((r) => ({
+      id: r.id, name: r.name, createdAt: r.created_at,
+      repoIds: links.filter((l) => l.workspace_id === r.id).map((l) => l.repo_id).sort((a, b) => (order.get(a) ?? 0) - (order.get(b) ?? 0)),
+    }));
+  }
+  setSessionWorkspace(id: string, workspaceId: string): void {
+    this.db.query("UPDATE sessions SET workspace_id = $w WHERE id = $id").run({ $w: workspaceId, $id: id });
+  }
+  setTaskWorkspace(id: string, workspaceId: string): void {
+    this.db.query("UPDATE tasks SET workspace_id = $w WHERE id = $id").run({ $w: workspaceId, $id: id });
+  }
+
   // ---- tasks
   insertTask(t: TaskInfo): void {
     this.db.transaction(() => {
-      this.db.query("INSERT INTO tasks (id, title, description, status, created_at) VALUES ($id, $title, $description, $status, $createdAt)").run(
-        toParams({ id: t.id, title: t.title, description: t.description, status: t.status, createdAt: t.createdAt }),
+      this.db.query("INSERT INTO tasks (id, title, description, status, created_at, workspace_id) VALUES ($id, $title, $description, $status, $createdAt, $workspaceId)").run(
+        toParams({ id: t.id, title: t.title, description: t.description, status: t.status, createdAt: t.createdAt, workspaceId: t.workspaceId ?? null }),
       );
       this.setTaskRepos(t.id, t.repoIds);
     })();
@@ -329,12 +377,13 @@ export class Store {
     this.db.query("DELETE FROM tasks WHERE id = $id").run({ $id: id }); // sessions keep existing (task_id -> NULL)
   }
   listTasks(): TaskInfo[] {
-    const rows = this.db.query("SELECT id, title, description, status, created_at FROM tasks ORDER BY created_at DESC").all() as {
-      id: string; title: string; description: string; status: "open" | "done"; created_at: number;
+    const rows = this.db.query("SELECT id, title, description, status, created_at, workspace_id FROM tasks ORDER BY created_at DESC").all() as {
+      id: string; title: string; description: string; status: "open" | "done"; created_at: number; workspace_id: string | null;
     }[];
     const links = this.db.query("SELECT task_id, repo_id FROM task_repos").all() as { task_id: string; repo_id: string }[];
     return rows.map((r) => ({
       id: r.id, title: r.title, description: r.description, status: r.status, createdAt: r.created_at,
+      ...(r.workspace_id ? { workspaceId: r.workspace_id } : {}),
       repoIds: links.filter((l) => l.task_id === r.id).map((l) => l.repo_id),
     }));
   }

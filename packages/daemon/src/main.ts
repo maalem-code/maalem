@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
 import os from "node:os";
 import { readFile } from "node:fs/promises";
 import http from "node:http";
@@ -10,6 +11,9 @@ import { COOKIE, LoginLimiter, Team, can, sessionCookie, tokenOf } from "./auth.
 import { Coordinator } from "./coordination.js";
 import { DeliveryService } from "./delivery.js";
 import { serveMcp } from "./mcp.js";
+import { parseSpecText, summarizeOpenApi } from "./openapi.js";
+import { listCheckout, listDirs, readConfined } from "./browse.js";
+import { attributePorts, dockerAct, dockerContainers, httpCall, listeningPorts } from "./preview.js";
 import { formatReview } from "./review.js";
 import { Session } from "./session.js";
 import { repoRootOf } from "./git.js";
@@ -79,6 +83,7 @@ const delivery = new DeliveryService({
 });
 
 const pushRepos = () => broadcast({ t: "repos", list: store.listRepos() });
+const pushWorkspaces = () => broadcast({ t: "workspaces", list: store.listWorkspaces() });
 const pushTasks = () => broadcast({ t: "tasks", list: store.listTasks() });
 
 /** Register a git repository once (by its top-level path); returns the existing entry if already known. */
@@ -97,6 +102,36 @@ async function registerRepo(p: string): Promise<RepoInfo> {
   pushRepos();
   return repo;
 }
+/**
+ * The workspace holding all of these repositories (the tightest one), or a new one named after them.
+ * Keeps callers that predate workspaces (scripts, `--repo`) working, and adopts old data.
+ */
+function workspaceFor(repoIds: string[], fallbackName = "Espace par défaut"): string {
+  const all = store.listWorkspaces();
+  const fits = all.filter((w) => repoIds.every((id) => w.repoIds.includes(id))).sort((a, b) => a.repoIds.length - b.repoIds.length);
+  if (fits[0]) return fits[0].id;
+  const names = repoIds.map((id) => store.listRepos().find((r) => r.id === id)?.name).filter(Boolean);
+  let name = names.join(" + ") || fallbackName;
+  for (let i = 2; all.some((w) => w.name === name); i++) name = `${names.join(" + ") || fallbackName} (${i})`;
+  const id = randomUUID().slice(0, 8);
+  store.insertWorkspace({ id, name, createdAt: Date.now() });
+  for (const r of repoIds) store.addWorkspaceRepo(id, r);
+  pushWorkspaces();
+  return id;
+}
+const workspaceById = (id: string) => {
+  const w = store.listWorkspaces().find((x) => x.id === id);
+  if (!w) throw new Error(`unknown workspace ${id}`);
+  return w;
+};
+const repoById = (id: string): RepoInfo => {
+  const r = store.listRepos().find((x) => x.id === id);
+  if (!r) throw new Error(`unknown repository ${id}`);
+  if (!existsSync(r.path)) throw new Error(`the folder ${r.path} no longer exists`);
+  return r;
+};
+/** Where a session's processes can live: its worktrees and its working folder. */
+const sessionDirs = (s: Session) => [...new Set([s.cwd, ...s.mounts.map((m) => m.dir)])];
 const listSessions = () => [...sessions.values()].map((s) => s.summary());
 
 // Debounced live diff refresh, so the Review tab follows the agent in real time.
@@ -133,7 +168,10 @@ function track(s: Session) {
 
 // Bring back every session that was persisted: they start `suspended` (no agent process yet).
 for (const row of store.listSessions()) track(Session.restore(row, store));
-if (DEFAULT_REPO) await registerRepo(DEFAULT_REPO).catch((e) => console.warn(`default repo ignored: ${e instanceof Error ? e.message : e}`));
+// Data from before workspaces: group each session / task under a workspace made of its repositories.
+for (const sess of sessions.values()) if (!sess.workspaceId) sess.setWorkspace(workspaceFor(sess.mounts.map((m) => m.repoId)));
+for (const t of store.listTasks()) if (!t.workspaceId) store.setTaskWorkspace(t.id, workspaceFor(t.repoIds));
+if (DEFAULT_REPO) await registerRepo(DEFAULT_REPO).then((r) => workspaceFor([r.id], r.name)).catch((e) => console.warn(`default repo ignored: ${e instanceof Error ? e.message : e}`));
 
 const MIME: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -267,6 +305,7 @@ wss.on("connection", (ws, req) => {
   send(ws, { t: "me", user: me0 });
   pushUsers();
   send(ws, { t: "repos", list: store.listRepos() });
+  send(ws, { t: "workspaces", list: store.listWorkspaces() });
   send(ws, { t: "tasks", list: store.listTasks() });
   send(ws, { t: "handoffs", list: store.listHandoffs() });
   for (const t of store.listTasks()) send(ws, { t: "contract", taskId: t.id, versions: store.contractVersions(t.id) });
@@ -301,6 +340,57 @@ wss.on("connection", (ws, req) => {
           }
           break;
         }
+        case "dir_list":
+          if (!can.manageRepos(me)) throw new Error("only an admin can browse folders to register repositories");
+          send(ws, { t: "dir_list", ...(await listDirs(m.path)) });
+          break;
+        case "repo_files": {
+          const r = repoById(m.repo);
+          send(ws, { t: "repo_files", repo: r.id, ...(await listCheckout(r.path)) });
+          break;
+        }
+        case "repo_file": {
+          const r = repoById(m.repo);
+          send(ws, { t: "repo_file", repo: r.id, path: m.path, ...(await readConfined(r.path, m.path)) });
+          break;
+        }
+        case "preview_scan": {
+          const dirs = sessionDirs(s!);
+          const [ports, docker] = await Promise.all([listeningPorts(), dockerContainers(dirs)]);
+          send(ws, { t: "preview", session: s!.id, ...attributePorts(ports, dirs, [PORT]), docker });
+          break;
+        }
+        case "docker_logs":
+          send(ws, { t: "container_logs", session: s!.id, container: m.container, text: await dockerAct(m.container, "logs", sessionDirs(s!)) });
+          break;
+        case "docker_action": {
+          await dockerAct(m.container, m.action, sessionDirs(s!));
+          const dirs = sessionDirs(s!);
+          send(ws, { t: "preview", session: s!.id, ...attributePorts(await listeningPorts(), dirs, [PORT]), docker: await dockerContainers(dirs) });
+          break;
+        }
+        case "api_load": {
+          let text: string;
+          if (/^https?:\/\//i.test(m.source)) {
+            const r = await httpCall({ method: "GET", url: m.source, headers: [{ name: "accept", value: "application/json, application/yaml, */*" }] }, [PORT]);
+            if (r.status >= 400 || r.binary) throw new Error(`could not read the document: HTTP ${r.status}`);
+            text = r.body;
+          } else {
+            const f = await s!.readWorktreeFile(m.source);
+            if (f.binary || f.truncated) throw new Error("not a readable OpenAPI document");
+            text = f.content;
+          }
+          send(ws, { t: "api_spec", session: s!.id, source: m.source, spec: summarizeOpenApi(parseSpecText(text)) });
+          break;
+        }
+        case "api_request":
+          try {
+            const result = await httpCall({ method: m.method, url: m.url, headers: m.headers, ...(m.body !== undefined ? { body: m.body } : {}) }, [PORT]);
+            send(ws, { t: "api_response", session: s!.id, id: m.id, result });
+          } catch (e) {
+            send(ws, { t: "api_response", session: s!.id, id: m.id, error: e instanceof Error ? e.message : String(e) });
+          }
+          break;
         case "user_create": {
           const { user, token } = team.create(me, m);
           pushUsers();
@@ -327,20 +417,27 @@ wss.on("connection", (ws, req) => {
           const task = m.taskId ? store.listTasks().find((t) => t.id === m.taskId) : undefined;
           if (m.taskId && !task) throw new Error(`unknown task ${m.taskId}`);
           const all = store.listRepos();
+          const wsp = m.workspaceId ?? task?.workspaceId;
+          const workspace = wsp ? workspaceById(wsp) : undefined;
+          if (task?.workspaceId && workspace && task.workspaceId !== workspace.id) throw new Error("the task belongs to another workspace");
+          const byId = (id: string) => all.find((r) => r.id === id) ?? (() => { throw new Error(`unknown repository ${id}`); })();
           let repos: RepoInfo[];
           if (m.repoIds?.length) {
-            repos = m.repoIds.map((id) => all.find((r) => r.id === id) ?? (() => { throw new Error(`unknown repository ${id}`); })());
+            repos = m.repoIds.map(byId);
           } else if (m.repo) {
             repos = [await registerRepo(m.repo)];
           } else if (task?.repoIds.length) {
             repos = task.repoIds.map((id) => all.find((r) => r.id === id)).filter((r): r is RepoInfo => !!r);
+          } else if (workspace?.repoIds.length) {
+            repos = workspace.repoIds.map(byId);
           } else if (DEFAULT_REPO) {
             repos = [await registerRepo(DEFAULT_REPO)];
           } else {
-            throw new Error("choose at least one repository");
+            throw new Error(workspace ? "this workspace has no repository yet: add one first" : "choose a workspace and at least one repository");
           }
           if (new Set(repos.map((r) => r.id)).size !== repos.length) throw new Error("a repository can only be mounted once per session");
-          const sess = await Session.create(repos, store, task?.id, me.id);
+          if (workspace && repos.some((r) => !workspace.repoIds.includes(r.id))) throw new Error("a repository of the session is not in the workspace");
+          const sess = await Session.create(repos, store, task?.id, me.id, workspace?.id ?? workspaceFor(repos.map((r) => r.id)));
           track(sess);
           broadcast({ t: "sessions", list: listSessions() });
           for (const ev of sess.events) broadcast({ t: "event", session: sess.id, ev, replay: true });
@@ -383,10 +480,53 @@ wss.on("connection", (ws, req) => {
           pushRepos();
           pushTasks();
           break;
+        case "workspace_create": {
+          if (!can.manageRepos(me)) throw new Error("only an admin can create workspaces");
+          if (store.listWorkspaces().some((w) => w.name === m.name)) throw new Error(`a workspace named "${m.name}" already exists`);
+          store.insertWorkspace({ id: randomUUID().slice(0, 8), name: m.name, createdAt: Date.now() });
+          pushWorkspaces();
+          break;
+        }
+        case "workspace_rename": {
+          if (!can.manageRepos(me)) throw new Error("only an admin can rename workspaces");
+          workspaceById(m.id);
+          if (store.listWorkspaces().some((w) => w.name === m.name && w.id !== m.id)) throw new Error(`a workspace named "${m.name}" already exists`);
+          store.renameWorkspace(m.id, m.name);
+          pushWorkspaces();
+          break;
+        }
+        case "workspace_delete": {
+          if (!can.manageRepos(me)) throw new Error("only an admin can delete workspaces");
+          workspaceById(m.id);
+          if ([...sessions.values()].some((x) => x.workspaceId === m.id) || store.listTasks().some((t) => t.workspaceId === m.id))
+            throw new Error("this workspace still has sessions or tasks: remove them first");
+          store.deleteWorkspace(m.id);
+          pushWorkspaces();
+          break;
+        }
+        case "workspace_add_repo": {
+          if (!can.manageRepos(me)) throw new Error("only an admin can change a workspace's repositories");
+          workspaceById(m.id);
+          const repo = m.path ? await registerRepo(m.path) : store.listRepos().find((r) => r.id === m.repoId);
+          if (!repo) throw new Error("give a repository id or a folder path");
+          store.addWorkspaceRepo(m.id, repo.id);
+          pushWorkspaces();
+          break;
+        }
+        case "workspace_remove_repo": {
+          if (!can.manageRepos(me)) throw new Error("only an admin can change a workspace's repositories");
+          workspaceById(m.id);
+          if ([...sessions.values()].some((x) => x.workspaceId === m.id && x.mounts.some((mt) => mt.repoId === m.repoId)))
+            throw new Error("a session of this workspace uses this repository: remove the session first");
+          store.removeWorkspaceRepo(m.id, m.repoId);
+          pushWorkspaces();
+          break;
+        }
         case "task_create": {
-          const known = new Set(store.listRepos().map((r) => r.id));
-          if (m.repoIds.some((id) => !known.has(id))) throw new Error("unknown repository in task scope");
-          store.insertTask({ id: randomUUID().slice(0, 8), title: m.title, description: m.description ?? "", status: "open", repoIds: m.repoIds, createdAt: Date.now() });
+          const workspace = m.workspaceId ? workspaceById(m.workspaceId) : undefined;
+          const known = new Set((workspace ? workspace.repoIds : store.listRepos().map((r) => r.id)));
+          if (m.repoIds.some((id) => !known.has(id))) throw new Error(workspace ? "a repository of the task is not in the workspace" : "unknown repository in task scope");
+          store.insertTask({ id: randomUUID().slice(0, 8), title: m.title, description: m.description ?? "", status: "open", repoIds: m.repoIds, createdAt: Date.now(), workspaceId: workspace?.id ?? workspaceFor(m.repoIds) });
           pushTasks();
           break;
         }

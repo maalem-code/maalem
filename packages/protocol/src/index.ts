@@ -16,17 +16,32 @@ export const ClientMessage = z.discriminatedUnion("t", [
    */
   z.object({
     t: z.literal("create"),
+    /** The workspace the session belongs to; without `repoIds` it mounts every repository of the workspace. */
+    workspaceId: z.string().optional(),
     repo: z.string().optional(),
     repoIds: z.array(z.string()).max(20).optional(),
     taskId: z.string().optional(),
     prompt: z.string().optional(),
   }),
+  /** Workspaces: a named set of repositories; sessions and tasks live inside one. Managed by admins. */
+  z.object({ t: z.literal("workspace_create"), name: z.string().trim().min(1).max(100) }),
+  z.object({ t: z.literal("workspace_rename"), id: z.string(), name: z.string().trim().min(1).max(100) }),
+  z.object({ t: z.literal("workspace_delete"), id: z.string() }),
+  /** Put a repository in the workspace: an already registered one (`repoId`) or a folder of the daemon machine (`path`, registered on the fly). */
+  z.object({ t: z.literal("workspace_add_repo"), id: z.string(), repoId: z.string().optional(), path: z.string().optional() }),
+  z.object({ t: z.literal("workspace_remove_repo"), id: z.string(), repoId: z.string() }),
   /** Repository registry. A repo is registered once and reused by any number of sessions and tasks. */
+  /** Browse a registered repository as it is on disk (its own checkout), without any session. Read-only. */
+  z.object({ t: z.literal("repo_files"), repo: z.string() }),
+  /** Folder picker for registering a repository (admin): sub-folders of a path on the daemon machine. */
+  z.object({ t: z.literal("dir_list"), path: z.string().optional() }),
+  z.object({ t: z.literal("repo_file"), repo: z.string(), path: z.string().min(1) }),
   z.object({ t: z.literal("repo_add"), path: z.string().min(1) }),
   z.object({ t: z.literal("repo_remove"), id: z.string() }),
   /** Tasks: a unit of work that can span several repositories and several sessions. */
   z.object({
     t: z.literal("task_create"),
+    workspaceId: z.string().optional(),
     title: z.string().trim().min(1).max(200),
     description: z.string().max(20_000).optional(),
     repoIds: z.array(z.string()).max(50).default([]),
@@ -105,6 +120,24 @@ export const ClientMessage = z.discriminatedUnion("t", [
   /** Send every open comment (plus an optional general remark) to the agent as one prompt. */
   z.object({ t: z.literal("review_send"), session: sessionId, general: z.string().max(10_000).optional() }),
   z.object({ t: z.literal("close"), session: sessionId, remove: z.boolean().optional() }),
+  /**
+   * Preview of what a session produces: local servers it started, its docker containers, an API client.
+   * The HTTP client only reaches this machine (loopback), never the network.
+   */
+  z.object({ t: z.literal("preview_scan"), session: sessionId }),
+  z.object({ t: z.literal("docker_logs"), session: sessionId, container: z.string().max(80) }),
+  z.object({ t: z.literal("docker_action"), session: sessionId, container: z.string().max(80), action: z.enum(["start", "stop", "restart"]) }),
+  /** `source`: an http(s) URL on this machine, or a path inside the session's worktrees (JSON or YAML OpenAPI/Swagger). */
+  z.object({ t: z.literal("api_load"), session: sessionId, source: z.string().trim().min(1).max(2000) }),
+  z.object({
+    t: z.literal("api_request"),
+    session: sessionId,
+    id: z.string().max(40),
+    method: z.string().max(10),
+    url: z.string().max(4000),
+    headers: z.array(z.object({ name: z.string().max(200), value: z.string().max(8000) })).max(60).default([]),
+    body: z.string().max(1_000_000).optional(),
+  }),
   /** Team management (admins only). The new token is shown once, to the admin who asked. */
   z.object({ t: z.literal("user_create"), name: z.string().trim().min(1).max(60), email: z.string().trim().email().max(200).optional(), role: z.enum(["admin", "member"]).default("member") }),
   z.object({ t: z.literal("user_update"), id: z.string(), name: z.string().trim().min(1).max(60).optional(), email: z.string().trim().email().max(200).nullable().optional(), role: z.enum(["admin", "member"]).optional() }),
@@ -118,6 +151,56 @@ export type CommentStatus = (typeof COMMENT_STATUSES)[number];
 
 /** `side: "old"` = a deleted line (numbering of the base version); "new" = added/context line in the worktree. */
 export type Role = "admin" | "member";
+
+export interface PreviewPort {
+  port: number;
+  address: string;
+  pid: number;
+  command: string;
+  cwd?: string;
+}
+export interface PreviewContainer {
+  id: string;
+  name: string;
+  image: string;
+  state: string;
+  status: string;
+  ports: string;
+  mine: boolean;
+}
+export interface ApiParam {
+  name: string;
+  in: "path" | "query" | "header";
+  required: boolean;
+  type: string;
+  example?: string;
+}
+export interface ApiOperation {
+  id: string;
+  method: string;
+  path: string;
+  summary: string;
+  tag: string;
+  deprecated: boolean;
+  params: ApiParam[];
+  body?: { contentType: string; example: string };
+}
+export interface ApiSpec {
+  title: string;
+  version: string;
+  servers: string[];
+  operations: ApiOperation[];
+}
+export interface ApiResult {
+  status: number;
+  statusText: string;
+  headers: { name: string; value: string }[];
+  body: string;
+  binary: boolean;
+  truncated: boolean;
+  ms: number;
+  size: number;
+}
 
 /** A person of the team. Tokens are never part of this. */
 export interface UserInfo {
@@ -156,8 +239,16 @@ export interface RepoInfo {
   createdAt: number;
 }
 
+export interface WorkspaceInfo {
+  id: string;
+  name: string;
+  repoIds: string[];
+  createdAt: number;
+}
+
 export interface TaskInfo {
   id: string;
+  workspaceId?: string;
   title: string;
   description: string;
   status: "open" | "done";
@@ -249,6 +340,7 @@ export interface SessionSummary {
   state: SessionState;
   title: string;
   taskId?: string;
+  workspaceId?: string;
   mounts: MountInfo[];
   /** Directory the agent runs in: the worktree itself (one repo) or a folder holding one worktree per repo. */
   cwd: string;
@@ -284,8 +376,13 @@ export type ServerMessage =
   | { t: "sessions"; list: SessionSummary[] }
   | { t: "event"; session: string; ev: SessionEvent; replay?: boolean }
   | { t: "repos"; list: RepoInfo[] }
+  | { t: "workspaces"; list: WorkspaceInfo[] }
   | { t: "tasks"; list: TaskInfo[] }
   | { t: "handoffs"; list: HandoffInfo[] }
+  | { t: "preview"; session: string; mine: PreviewPort[]; others: PreviewPort[]; docker: { ok: true; containers: PreviewContainer[] } | { ok: false; reason: string } }
+  | { t: "container_logs"; session: string; container: string; text: string }
+  | { t: "api_spec"; session: string; source: string; spec: ApiSpec }
+  | { t: "api_response"; session: string; id: string; result?: ApiResult; error?: string }
   | { t: "me"; user: UserInfo }
   | { t: "users"; list: UserInfo[] }
   | { t: "user_token"; userId: string; name: string; token: string }
@@ -294,6 +391,9 @@ export type ServerMessage =
   | { t: "diff"; session: string; parts: { mount: string; diff: string; status: string }[] }
   /** `changed`: files that differ from where the session started ("A" added or untracked, "M" modified), same path spelling as `files`. */
   | { t: "files"; session: string; files: string[]; changed?: Record<string, "A" | "M"> }
+  | { t: "dir_list"; path: string; parent: string | null; home: string; isRepo: boolean; entries: { name: string; isRepo: boolean }[] }
+  | { t: "repo_files"; repo: string; files: string[]; changed: Record<string, "A" | "M"> }
+  | { t: "repo_file"; repo: string; path: string; content: string; truncated: boolean; binary: boolean }
   | { t: "file"; session: string; path: string; content: string; truncated: boolean; binary: boolean }
   | { t: "comments"; session: string; list: ReviewComment[] }
   | { t: "error"; message: string };

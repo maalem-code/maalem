@@ -50,11 +50,11 @@ const confirmDelete = ref(false);
         <h3 class="text-sm font-medium">Dépôts concernés</h3>
         <p class="text-xs text-muted-foreground">Le périmètre de la tâche peut couvrir plusieurs dépôts. Une session en monte tout ou partie.</p>
         <div class="flex flex-wrap gap-3">
-          <label v-for="r in store.repos" :key="r.id" class="flex cursor-pointer items-center gap-1.5 text-xs">
+          <label v-for="r in store.wsRepos" :key="r.id" class="flex cursor-pointer items-center gap-1.5 text-xs">
             <input type="checkbox" class="accent-primary" :checked="task.repoIds.includes(r.id)" @change="toggleRepo(r.id)" />
             <span class="font-mono">{{ r.name }}</span>
           </label>
-          <span v-if="!store.repos.length" class="text-xs text-muted-foreground">Aucun dépôt enregistré.</span>
+          <span v-if="!store.wsRepos.length" class="text-xs text-muted-foreground">Aucun dépôt dans ce workspace.</span>
         </div>
       </section>
 

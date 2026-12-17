@@ -1,6 +1,6 @@
-import type { ClientMessage, ContractVersion, DeliveryItem, UserInfo, HandoffInfo, RepoInfo, ReviewComment, ServerMessage, SessionEvent, SessionSummary, TaskInfo } from "@maalem/protocol";
+import type { ApiResult, ApiSpec, ClientMessage, ContractVersion, DeliveryItem, UserInfo, HandoffInfo, RepoInfo, ReviewComment, ServerMessage, SessionEvent, SessionSummary, TaskInfo, WorkspaceInfo } from "@maalem/protocol";
 import { defineStore } from "pinia";
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import { toast } from "vue-sonner";
 import { buildTranscript } from "@/lib/transcript";
 
@@ -15,8 +15,21 @@ export const useMaalem = defineStore("maalem", () => {
   const delivery = ref<Record<string, DeliveryItem[]>>({});
   const contracts = ref<Record<string, ContractVersion[]>>({});
   const tasks = ref<TaskInfo[]>([]);
+  // workspaces: a named set of repositories; the sidebar, tasks and new sessions are scoped to the current one
+  const workspaces = ref<WorkspaceInfo[]>([]);
+  const workspaceId = ref<string | null>(localStorage.getItem("maalem.workspace"));
+  const workspace = computed(() => workspaces.value.find((w) => w.id === workspaceId.value) ?? workspaces.value[0]);
+  const wsRepos = computed(() => (workspace.value?.repoIds ?? []).map((id) => repos.value.find((r) => r.id === id)).filter((r): r is RepoInfo => !!r));
+  const wsSessions = computed(() => sessions.value.filter((s) => s.workspaceId === workspace.value?.id));
+  const wsTasks = computed(() => tasks.value.filter((t) => t.workspaceId === workspace.value?.id));
+  let wantedName: string | null = null;
+  // keep a selected session that belongs to the current workspace
+  watch([workspace, sessions], () => {
+    const mine = wsSessions.value;
+    if (!selectedId.value || !mine.some((s) => s.id === selectedId.value)) selectedId.value = mine[0]?.id ?? null;
+  });
   /** What the main panel shows: the selected session, a task page, or the repository list. */
-  const view = ref<{ kind: "session" } | { kind: "task"; id: string } | { kind: "repos" } | { kind: "team" }>({ kind: "session" });
+  const view = ref<{ kind: "session" } | { kind: "task"; id: string } | { kind: "workspace" } | { kind: "repo"; id: string } | { kind: "team" }>({ kind: "session" });
   // accounts
   const auth = ref<"checking" | "anonymous" | "ready">("checking");
   const loginError = ref("");
@@ -27,6 +40,16 @@ export const useMaalem = defineStore("maalem", () => {
   const defaultRepo = ref("");
   // Read-only code browsing (per session): file list, which file is open, and its last known content.
   const files = ref<Record<string, string[]>>({});
+  // preview: what the session produced
+  const previews = ref<Record<string, Extract<ServerMessage, { t: "preview" }>>>({});
+  const containerLogs = ref<Record<string, string>>({});
+  const apiSpecs = ref<Record<string, { source: string; spec: ApiSpec }>>({});
+  const apiResponses = ref<Record<string, { result?: ApiResult; error?: string }>>({});
+  // browsing a registered repository (no session needed)
+  const dirListing = ref<Extract<ServerMessage, { t: "dir_list" }> | null>(null);
+  const repoFiles = ref<Record<string, { files: string[]; changed: Record<string, "A" | "M"> }>>({});
+  const repoOpen = ref<Record<string, string | null>>({});
+  const repoContent = ref<Record<string, { content: string; truncated: boolean; binary: boolean }>>({});
   const changedFiles = ref<Record<string, Record<string, "A" | "M">>>({});
   const openPath = ref<Record<string, string | null>>({});
   const fileContent = ref<Record<string, { content: string; truncated: boolean; binary: boolean }>>({});
@@ -50,7 +73,6 @@ export const useMaalem = defineStore("maalem", () => {
     switch (msg.t) {
       case "sessions":
         sessions.value = msg.list;
-        if (!selectedId.value || !msg.list.some((s) => s.id === selectedId.value)) selectedId.value = msg.list[0]?.id ?? null;
         break;
       case "event": {
         const list = (events.value[msg.session] ??= []);
@@ -77,6 +99,27 @@ export const useMaalem = defineStore("maalem", () => {
       case "file":
         fileContent.value[fileKey(msg.session, msg.path)] = { content: msg.content, truncated: msg.truncated, binary: msg.binary };
         break;
+      case "dir_list":
+        dirListing.value = msg;
+        break;
+      case "repo_files":
+        repoFiles.value[msg.repo] = { files: msg.files, changed: msg.changed };
+        break;
+      case "repo_file":
+        repoContent.value[`${msg.repo}\0${msg.path}`] = { content: msg.content, truncated: msg.truncated, binary: msg.binary };
+        break;
+      case "preview":
+        previews.value[msg.session] = msg;
+        break;
+      case "container_logs":
+        containerLogs.value[`${msg.session}/${msg.container}`] = msg.text;
+        break;
+      case "api_spec":
+        apiSpecs.value[msg.session] = { source: msg.source, spec: msg.spec };
+        break;
+      case "api_response":
+        apiResponses.value[msg.id] = { ...(msg.result ? { result: msg.result } : {}), ...(msg.error ? { error: msg.error } : {}) };
+        break;
       case "me":
         me.value = msg.user;
         break;
@@ -96,6 +139,17 @@ export const useMaalem = defineStore("maalem", () => {
         break;
       case "contract":
         contracts.value[msg.taskId] = msg.versions;
+        break;
+      case "workspaces":
+        workspaces.value = msg.list;
+        if (wantedName) {
+          const made = msg.list.find((w) => w.name === wantedName);
+          if (made) {
+            wantedName = null;
+            openWorkspace(made.id);
+            view.value = { kind: "workspace" };
+          }
+        }
         break;
       case "repos":
         repos.value = msg.list;
@@ -187,6 +241,8 @@ export const useMaalem = defineStore("maalem", () => {
 
   function select(id: string) {
     selectedId.value = id;
+    const w = sessions.value.find((s) => s.id === id)?.workspaceId;
+    if (w && w !== workspace.value?.id) openWorkspace(w);
     view.value = { kind: "session" };
     refreshDiff();
   }
@@ -223,13 +279,28 @@ export const useMaalem = defineStore("maalem", () => {
   }
   function createSession(o: { repoIds?: string[]; taskId?: string; repo?: string; prompt?: string }) {
     view.value = { kind: "session" };
-    send({ t: "create", repoIds: o.repoIds?.length ? o.repoIds : undefined, taskId: o.taskId, repo: o.repo || undefined, prompt: o.prompt || undefined });
+    send({ t: "create", workspaceId: workspace.value?.id, repoIds: o.repoIds?.length ? o.repoIds : undefined, taskId: o.taskId, repo: o.repo || undefined, prompt: o.prompt || undefined });
   }
   const showTask = (id: string) => (view.value = { kind: "task", id });
-  const showRepos = () => (view.value = { kind: "repos" });
+  const showWorkspace = () => (view.value = { kind: "workspace" });
+  function openWorkspace(id: string) {
+    workspaceId.value = id;
+    localStorage.setItem("maalem.workspace", id);
+    if (selectedId.value && sessions.value.find((s) => s.id === selectedId.value)?.workspaceId !== id) selectedId.value = null;
+    if (view.value.kind === "task" || view.value.kind === "repo") view.value = { kind: "session" };
+  }
+  function createWorkspace(name: string) {
+    wantedName = name;
+    send({ t: "workspace_create", name });
+  }
+  const renameWorkspace = (id: string, name: string) => send({ t: "workspace_rename", id, name });
+  const deleteWorkspace = (id: string) => send({ t: "workspace_delete", id });
+  const addWorkspaceRepo = (id: string, o: { repoId?: string; path?: string }) => send({ t: "workspace_add_repo", id, ...o });
+  const removeWorkspaceRepo = (id: string, repoId: string) => send({ t: "workspace_remove_repo", id, repoId });
+  const listDirs = (path?: string) => send({ t: "dir_list", path });
   const addRepo = (path: string) => send({ t: "repo_add", path });
   const removeRepo = (id: string) => send({ t: "repo_remove", id });
-  const createTask = (title: string, description: string, repoIds: string[]) => send({ t: "task_create", title, description, repoIds });
+  const createTask = (title: string, description: string, repoIds: string[]) => send({ t: "task_create", title, description, repoIds, workspaceId: workspace.value?.id });
   const updateTask = (id: string, patch: { title?: string; description?: string; status?: "open" | "done"; repoIds?: string[] }) => send({ t: "task_update", id, ...patch });
   const deleteTask = (id: string) => send({ t: "task_delete", id });
   const setSessionTask = (session: string, taskId: string | null) => send({ t: "session_task", session, taskId });
@@ -241,6 +312,44 @@ export const useMaalem = defineStore("maalem", () => {
     const s = sessions.value.find((x) => x.id === id);
     return s ? `${s.title} [${s.mounts.map((m) => m.name).join("+")}]` : (id ?? "?");
   };
+  const browseRepo = (id: string) => {
+    view.value = { kind: "repo", id };
+    send({ t: "repo_files", repo: id });
+  };
+  const refreshRepo = (id: string) => send({ t: "repo_files", repo: id });
+  function openRepoFile(id: string, path: string) {
+    repoOpen.value[id] = path;
+    send({ t: "repo_file", repo: id, path });
+  }
+  const repoCurrent = (id: string) => {
+    const path = repoOpen.value[id];
+    return path ? { path, ...(repoContent.value[`${id}\0${path}`] ?? {}) } : null;
+  };
+  const scanPreview = () => selectedId.value && send({ t: "preview_scan", session: selectedId.value });
+  const dockerLogs = (container: string) => selectedId.value && send({ t: "docker_logs", session: selectedId.value, container });
+  const dockerAction = (container: string, action: "start" | "stop" | "restart") => selectedId.value && send({ t: "docker_action", session: selectedId.value, container, action });
+  const loadApi = (source: string) => selectedId.value && send({ t: "api_load", session: selectedId.value, source });
+  let reqSeq = 0;
+  /** Send one HTTP request through the daemon; resolves with its answer. */
+  function apiRequest(call: { method: string; url: string; headers: { name: string; value: string }[]; body?: string }): Promise<{ result?: ApiResult; error?: string }> {
+    const session = selectedId.value;
+    if (!session) return Promise.resolve({ error: "no session" });
+    const id = `q${Date.now().toString(36)}${++reqSeq}`;
+    delete apiResponses.value[id];
+    send({ t: "api_request", session, id, ...call });
+    return new Promise((resolve) => {
+      const stop = watch(
+        () => apiResponses.value[id],
+        (r) => {
+          if (!r) return;
+          stop();
+          clearTimeout(timer);
+          resolve(r);
+        },
+      );
+      const timer = setTimeout(() => (stop(), resolve({ error: "no answer from the daemon" })), 30_000);
+    });
+  }
   const inspectDelivery = (taskId: string) => send({ t: "delivery_inspect", taskId });
   const setTaskOrder = (taskId: string, order: string[]) => send({ t: "task_order", taskId, order });
   const deliver = (m: Extract<ClientMessage, { t: `delivery_${string}` }>) => send(m);
@@ -258,5 +367,5 @@ export const useMaalem = defineStore("maalem", () => {
     if (selectedId.value) send({ t: "cancel", session: selectedId.value });
   }
 
-  return { changedFiles, auth, loginError, me, users, issued, login, logout, userName, isAdmin, showTeam, teamAction, dismissIssued, delivery, inspectDelivery, setTaskOrder, deliver, handoffs, contracts, pendingHandoffs, decideHandoff, saveContract, sessionLabel, repos, tasks, view, showTask, showRepos, addRepo, removeRepo, createTask, updateTask, deleteTask, setSessionTask, taskOf, connected, sessions, selectedId, selected, events, diffs, defaultRepo, files, openPath, sessionComments, openComments, addComment, removeComment, setCommentStatus, sendReview, currentFile, loadFiles, openFile, transcript, pendingTotal, init, select, refreshDiff, createSession, prompt, decide, cancel, resume };
+  return { workspaces, workspace, wsRepos, wsSessions, wsTasks, showWorkspace, openWorkspace, createWorkspace, renameWorkspace, deleteWorkspace, addWorkspaceRepo, removeWorkspaceRepo, dirListing, listDirs, repoFiles, browseRepo, refreshRepo, openRepoFile, repoCurrent, previews, containerLogs, apiSpecs, apiResponses, scanPreview, dockerLogs, dockerAction, loadApi, apiRequest, changedFiles, auth, loginError, me, users, issued, login, logout, userName, isAdmin, showTeam, teamAction, dismissIssued, delivery, inspectDelivery, setTaskOrder, deliver, handoffs, contracts, pendingHandoffs, decideHandoff, saveContract, sessionLabel, repos, tasks, view, showTask, addRepo, removeRepo, createTask, updateTask, deleteTask, setSessionTask, taskOf, connected, sessions, selectedId, selected, events, diffs, defaultRepo, files, openPath, sessionComments, openComments, addComment, removeComment, setCommentStatus, sendReview, currentFile, loadFiles, openFile, transcript, pendingTotal, init, select, refreshDiff, createSession, prompt, decide, cancel, resume };
 });

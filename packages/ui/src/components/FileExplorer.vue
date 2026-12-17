@@ -4,12 +4,20 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import { Button } from "@/components/ui/button";
 import { ancestors, buildTree, dirsWithChanges, flatten, highlightRuns, search, type Row } from "@/lib/filetree";
 import { cn } from "@/lib/utils";
-import { useMaalem } from "@/stores/maalem";
 
-const store = useMaalem();
-const sid = computed(() => store.selectedId ?? "");
-const paths = computed(() => store.files[sid.value] ?? []);
-const changed = computed(() => store.changedFiles[sid.value] ?? {});
+const props = defineProps<{
+  paths: string[];
+  changed: Record<string, "A" | "M">;
+  /** The file currently shown by the viewer. */
+  current?: string;
+  /** Identifies what is browsed (session or repository id): open folders are remembered per scope. */
+  scope: string;
+  changedLabel?: string;
+}>();
+const emit = defineEmits<{ open: [path: string]; refresh: [] }>();
+const sid = computed(() => props.scope);
+const paths = computed(() => props.paths);
+const changed = computed(() => props.changed);
 const nChanged = computed(() => Object.keys(changed.value).length);
 const tree = computed(() => buildTree(paths.value, changed.value));
 
@@ -30,14 +38,14 @@ watch(
     if (!t.length || seeded.has(sid.value)) return;
     seeded.add(sid.value);
     const set = new Set(dirsWithChanges(t));
-    for (const a of store.openPath[sid.value] ? ancestors(t, store.openPath[sid.value]!) : []) set.add(a);
+    for (const a of props.current ? ancestors(t, props.current) : []) set.add(a);
     openDirs.value[sid.value] = set;
   },
   { immediate: true },
 );
 // Opening a file from elsewhere (or a search result) reveals it in the tree.
 watch(
-  () => store.openPath[sid.value],
+  () => props.current,
   (p) => {
     if (!p) return;
     for (const a of ancestors(tree.value, p)) expanded.value.add(a);
@@ -51,7 +59,7 @@ const searching = computed(() => !!query.value.trim());
 const count = computed(() => (searching.value ? results.value.length : rows.value.length));
 watch([query, onlyChanged, sid], () => (cursor.value = 0));
 
-const current = computed(() => store.currentFile?.path);
+const current = computed(() => props.current);
 
 function toggle(path: string) {
   const s = expanded.value;
@@ -70,12 +78,12 @@ function expandAll() {
 function activate(i: number) {
   if (searching.value) {
     const m = results.value[i];
-    if (m) store.openFile(m.path);
+    if (m) emit('open', m.path);
     return;
   }
   const r = rows.value[i];
   if (!r) return;
-  r.node.dir ? toggle(r.node.path) : store.openFile(r.node.path);
+  r.node.dir ? toggle(r.node.path) : emit('open', r.node.path);
 }
 async function move(to: number) {
   cursor.value = Math.max(0, Math.min(count.value - 1, to));
@@ -135,10 +143,10 @@ const BADGE = { A: "text-emerald-400", M: "text-amber-400" } as const;
       </div>
       <Button variant="ghost" size="icon" class="size-8 shrink-0" title="Tout replier" @click="collapseAll"><ChevronsDownUp class="size-4" /></Button>
       <Button variant="ghost" size="icon" class="size-8 shrink-0" title="Tout déplier" @click="expandAll"><ChevronsUpDown class="size-4" /></Button>
-      <Button variant="ghost" size="icon" class="size-8 shrink-0" title="Relire les fichiers" @click="store.loadFiles()"><RefreshCw class="size-4" /></Button>
+      <Button variant="ghost" size="icon" class="size-8 shrink-0" title="Relire les fichiers" @click="emit('refresh')"><RefreshCw class="size-4" /></Button>
     </div>
     <div class="flex items-center gap-2 px-3 py-1.5 text-[11px] text-muted-foreground">
-      <label :class="cn('flex cursor-pointer items-center gap-1.5', !nChanged && 'opacity-50')" title="Fichiers ajoutés ou modifiés depuis le début de la session">
+      <label :class="cn('flex cursor-pointer items-center gap-1.5', !nChanged && 'opacity-50')" title="Fichiers ajoutés ou modifiés (depuis le début de la session, ou depuis le dernier commit pour un dépôt)">
         <input v-model="onlyChanged" type="checkbox" class="accent-primary" :disabled="!nChanged" /> modifiés ({{ nChanged }})
       </label>
       <span class="ml-auto">{{ searching ? `${results.length} résultat(s)` : `${paths.length} fichier(s)` }} · lecture seule</span>
@@ -153,7 +161,7 @@ const BADGE = { A: "text-emerald-400", M: "text-amber-400" } as const;
           :data-i="i"
           :class="cn('flex w-full items-center gap-2 px-3 py-1 text-left font-mono text-xs hover:bg-accent/50', m.path === current && 'bg-accent', i === cursor && 'ring-1 ring-inset ring-ring')"
           :title="m.path"
-          @click="((cursor = i), store.openFile(m.path))"
+          @click="((cursor = i), emit('open', m.path))"
         >
           <File :class="cn('size-3.5 shrink-0', changed[m.path] ? BADGE[changed[m.path]!] : 'text-muted-foreground')" />
           <span class="truncate"><template v-for="(r, k) in highlightRuns(m.path, m.hits)" :key="k"><mark v-if="r.hit" class="bg-transparent font-semibold text-primary underline">{{ r.text }}</mark><template v-else>{{ r.text }}</template></template></span>

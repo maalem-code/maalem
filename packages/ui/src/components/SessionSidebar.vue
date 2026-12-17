@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { FolderGit2, ListChecks, LogOut, Plus, ShieldQuestion, Users } from "@lucide/vue";
+import { Boxes, FolderGit2, ListChecks, LogOut, Plus, ShieldQuestion, Users } from "@lucide/vue";
 import { ref } from "vue";
 import StateBadge from "./StateBadge.vue";
 import NewSessionForm from "./NewSessionForm.vue";
@@ -8,6 +8,14 @@ import { useMaalem } from "@/stores/maalem";
 
 const store = useMaalem();
 const newTask = ref("");
+const newWorkspace = ref("");
+const creatingWorkspace = ref(false);
+function addWorkspace() {
+  if (!newWorkspace.value.trim()) return;
+  store.createWorkspace(newWorkspace.value.trim());
+  newWorkspace.value = "";
+  creatingWorkspace.value = false;
+}
 const adding = ref(false);
 function addTask() {
   if (!newTask.value.trim()) return;
@@ -29,6 +37,24 @@ const pendingOf = (id: string) => store.pendingHandoffs.filter((h) => h.taskId =
       </span>
     </div>
 
+    <div v-if="store.workspaces.length" class="border-b px-3 py-2">
+      <div class="flex items-center gap-1.5">
+        <Boxes class="size-3.5 shrink-0 text-muted-foreground" />
+        <select
+          class="h-7 min-w-0 flex-1 rounded-md border bg-background px-2 text-xs font-medium"
+          :value="store.workspace?.id"
+          aria-label="Workspace"
+          @change="store.openWorkspace(($event.target as HTMLSelectElement).value)"
+        >
+          <option v-for="w in store.workspaces" :key="w.id" :value="w.id">{{ w.name }}</option>
+        </select>
+        <button v-if="store.isAdmin" type="button" class="rounded p-1 hover:bg-accent" title="Nouveau workspace" @click="creatingWorkspace = !creatingWorkspace"><Plus class="size-3.5" /></button>
+      </div>
+      <form v-if="creatingWorkspace" class="pt-1.5" @submit.prevent="addWorkspace">
+        <input v-model="newWorkspace" autofocus placeholder="Nom du workspace, Entrée pour créer" class="h-7 w-full rounded-md border bg-background px-2 text-xs" @keydown.esc="creatingWorkspace = false" />
+      </form>
+    </div>
+
     <div v-if="store.pendingTotal" class="flex items-center gap-2 border-b bg-amber-500/10 px-4 py-2 text-xs text-amber-300">
       <ShieldQuestion class="size-4" />
       {{ store.pendingTotal }} approbation(s) en attente
@@ -38,7 +64,7 @@ const pendingOf = (id: string) => store.pendingHandoffs.filter((h) => h.taskId =
       {{ store.pendingHandoffs.length }} proposition(s) entre sessions à valider
     </div>
 
-    <div class="border-b">
+    <div v-if="store.workspace" class="border-b">
       <div class="flex items-center gap-2 px-4 pt-2 text-[11px] uppercase tracking-wide text-muted-foreground">
         <ListChecks class="size-3.5" /> Tâches
         <button type="button" class="ml-auto rounded p-0.5 hover:bg-accent" title="Nouvelle tâche" @click="adding = !adding"><Plus class="size-3.5" /></button>
@@ -47,9 +73,9 @@ const pendingOf = (id: string) => store.pendingHandoffs.filter((h) => h.taskId =
         <input v-model="newTask" autofocus placeholder="Titre de la tâche, Entrée pour créer" class="h-7 w-full rounded-md border bg-background px-2 text-xs" @keydown.esc="adding = false" />
       </form>
       <div class="max-h-32 overflow-y-auto py-1">
-        <p v-if="!store.tasks.length" class="px-4 py-1 text-xs text-muted-foreground">Aucune tâche.</p>
+        <p v-if="!store.wsTasks.length" class="px-4 py-1 text-xs text-muted-foreground">Aucune tâche.</p>
         <button
-          v-for="t in store.tasks"
+          v-for="t in store.wsTasks"
           :key="t.id"
           type="button"
           :class="cn('flex w-full items-center gap-2 px-4 py-1 text-left text-xs hover:bg-accent/50', store.view.kind === 'task' && store.view.id === t.id && 'bg-accent')"
@@ -62,10 +88,10 @@ const pendingOf = (id: string) => store.pendingHandoffs.filter((h) => h.taskId =
       </div>
       <button
         type="button"
-        :class="cn('flex w-full items-center gap-2 border-t px-4 py-1.5 text-left text-xs hover:bg-accent/50', store.view.kind === 'repos' && 'bg-accent')"
-        @click="store.showRepos()"
+        :class="cn('flex w-full items-center gap-2 border-t px-4 py-1.5 text-left text-xs hover:bg-accent/50', (store.view.kind === 'workspace' || store.view.kind === 'repo') && 'bg-accent')"
+        @click="store.showWorkspace()"
       >
-        <FolderGit2 class="size-3.5" /> Dépôts <span class="ml-auto text-muted-foreground">{{ store.repos.length }}</span>
+        <FolderGit2 class="size-3.5" /> Dépôts du workspace <span class="ml-auto text-muted-foreground">{{ store.wsRepos.length }}</span>
       </button>
       <button
         type="button"
@@ -83,9 +109,9 @@ const pendingOf = (id: string) => store.pendingHandoffs.filter((h) => h.taskId =
     </div>
 
     <nav class="min-h-0 flex-1 overflow-y-auto">
-      <p v-if="!store.sessions.length" class="p-4 text-sm text-muted-foreground">Aucune session. Créez-en une ci-dessous.</p>
+      <p v-if="!store.wsSessions.length" class="p-4 text-sm text-muted-foreground">Aucune session. Créez-en une ci-dessous.</p>
       <button
-        v-for="s in store.sessions"
+        v-for="s in store.wsSessions"
         :key="s.id"
         type="button"
         :class="cn('block w-full border-b px-4 py-3 text-left transition-colors hover:bg-accent/50', s.id === store.selectedId && store.view.kind === 'session' && 'bg-accent')"
@@ -105,6 +131,6 @@ const pendingOf = (id: string) => store.pendingHandoffs.filter((h) => h.taskId =
       </button>
     </nav>
 
-    <NewSessionForm />
+    <NewSessionForm v-if="store.workspace" />
   </aside>
 </template>

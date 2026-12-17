@@ -6,10 +6,13 @@
   "description": "Maalem — supervise coding agents (ACP), one worktree per session",
   "workspaces": ["packages/*"],
   "scripts": {
+    "start": "bun run build:ui && bun packages/daemon/src/main.ts",
     "daemon": "bun packages/daemon/src/main.ts",
+    "login-link": "bun scripts/login-link.ts",
     "dev:ui": "bun run --cwd packages/ui dev",
     "build:ui": "bun run --cwd packages/ui build",
     "typecheck": "tsc --noEmit -p . && bun run --cwd packages/ui typecheck",
+    "e2e:preview": "bun scripts/preview-e2e.ts",
     "e2e:auth": "bun scripts/auth-e2e.ts",
     "e2e:delivery": "bun scripts/delivery-e2e.ts",
     "e2e:coordination": "bun scripts/coordination-e2e.ts",

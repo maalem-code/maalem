@@ -1,0 +1,78 @@
+import { existsSync } from "node:fs";
+import os from "node:os";
+import { open, readdir, realpath, stat } from "node:fs/promises";
+import path from "node:path";
+import { git } from "./git.js";
+
+export interface CheckoutFiles {
+  files: string[];
+  changed: Record<string, "A" | "M">;
+}
+
+/**
+ * Tracked + untracked (not ignored) files of a checkout. `changed` = what differs from `base` (default HEAD):
+ * "A" added or untracked, "M" modified. A repository without any commit has no base: everything is then "A".
+ */
+export async function listCheckout(dir: string, base = "HEAD", qualify: (f: string) => string = (f) => f): Promise<CheckoutFiles> {
+  const [all, tracked, untracked] = await Promise.all([
+    git(dir, ["ls-files", "-co", "--exclude-standard", "-z"]),
+    git(dir, ["diff", "--name-status", "-z", "--no-renames", base]).catch(() => ""),
+    git(dir, ["ls-files", "-o", "--exclude-standard", "-z"]),
+  ]);
+  const changed: Record<string, "A" | "M"> = {};
+  const parts = tracked.split("\0");
+  for (let i = 0; i + 1 < parts.length; i += 2) {
+    const st = parts[i]!;
+    if (st === "A" || st === "M") changed[qualify(parts[i + 1]!)] = st;
+  }
+  for (const f of untracked.split("\0")) if (f) changed[qualify(f)] = "A";
+  const files = [...new Set(all.split("\0").filter((f) => f && existsSync(path.join(dir, f))).map(qualify))].sort();
+  for (const k of Object.keys(changed)) if (!files.includes(k)) delete changed[k];
+  return { files, changed };
+}
+
+/** Read-only file access. Refuses anything that resolves outside `dir` (symlinks included) and anything that is not a regular file. */
+export async function readConfined(dir: string, rel: string): Promise<{ content: string; truncated: boolean; binary: boolean }> {
+  const MAX_BYTES = 1_000_000;
+  const abs = path.resolve(dir, rel);
+  if (abs !== dir && !abs.startsWith(dir + path.sep)) throw new Error(`path outside worktree: ${rel}`);
+  const real = await realpath(abs);
+  const root = await realpath(dir);
+  if (real !== root && !real.startsWith(root + path.sep)) throw new Error(`path outside worktree: ${rel}`);
+  const st = await stat(real);
+  if (!st.isFile()) throw new Error(`not a file: ${rel}`);
+  const fh = await open(real, "r");
+  try {
+    const buf = Buffer.alloc(Math.min(st.size, MAX_BYTES));
+    await fh.read(buf, 0, buf.length, 0);
+    if (buf.subarray(0, 8000).includes(0)) return { content: "", truncated: false, binary: true };
+    return { content: buf.toString("utf8"), truncated: st.size > MAX_BYTES, binary: false };
+  } finally {
+    await fh.close();
+  }
+}
+
+export interface DirListing {
+  path: string;
+  parent: string | null;
+  home: string;
+  /** The folder itself is the root of a git checkout. */
+  isRepo: boolean;
+  entries: { name: string; isRepo: boolean }[];
+}
+
+/** Sub-folders of a directory of the daemon's machine, to pick a repository to register. Folder names only, never file contents. */
+export async function listDirs(dir: string | undefined, home = os.homedir()): Promise<DirListing> {
+  const abs = path.resolve(dir?.trim() ? dir.replace(/^~(?=$|\/)/, home) : home);
+  const names = await readdir(abs, { withFileTypes: true });
+  const entries: DirListing["entries"] = [];
+  for (const e of names) {
+    if (e.name.startsWith(".") || e.name === "node_modules") continue;
+    const full = path.join(abs, e.name);
+    const isDir = e.isDirectory() || (e.isSymbolicLink() && (await stat(full).then((s) => s.isDirectory(), () => false)));
+    if (isDir) entries.push({ name: e.name, isRepo: existsSync(path.join(full, ".git")) });
+  }
+  entries.sort((a, b) => Number(b.isRepo) - Number(a.isRepo) || a.name.localeCompare(b.name));
+  const parent = path.dirname(abs);
+  return { path: abs, parent: parent === abs ? null : parent, home, isRepo: existsSync(path.join(abs, ".git")), entries };
+}

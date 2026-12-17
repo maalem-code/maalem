@@ -7,6 +7,7 @@ import { Readable, Writable } from "node:stream";
 import { fileURLToPath } from "node:url";
 import * as acp from "@agentclientprotocol/sdk";
 import type { MountInfo, RepoInfo, SessionEvent, SessionState, SessionSummary } from "@maalem/protocol";
+import { listCheckout, readConfined, type CheckoutFiles } from "./browse.js";
 import { createWorktree, diffAgainstBase, git, removeWorktree, statusShort, type Worktree } from "./git.js";
 import type { SessionRow, Store } from "./store.js";
 
@@ -49,6 +50,7 @@ export class Session {
   /** Where the agent runs: the worktree (one repo) or a folder with one worktree per repo. */
   readonly cwd: string;
   taskId?: string;
+  workspaceId?: string;
 
   private listeners = new Set<(e: SessionEvent) => void>();
   private stateListeners = new Set<() => void>();
@@ -75,6 +77,7 @@ export class Session {
     this.acpSessionId = row.acp_session_id ?? undefined;
     this.events = init.events;
     this.taskId = row.task_id ?? undefined;
+    this.workspaceId = row.workspace_id ?? undefined;
     const repoPath = new Map(store.listRepos().map((r) => [r.id, r.path]));
     this.mounts = store.listMounts(row.id).map((m) => ({
       name: m.name, repoId: m.repo_id, repoRoot: repoPath.get(m.repo_id) ?? row.repo_root, dir: m.worktree_dir, branch: m.branch, base: m.base,
@@ -87,7 +90,7 @@ export class Session {
    * One repo: the agent runs inside its worktree. Several: in a folder holding one worktree per repo
    * (`<data>/sessions/<id>/<repoName>`), so paths are `<repoName>/<path>`.
    */
-  static async create(repos: RepoInfo[], store: Store, taskId?: string, createdBy?: string): Promise<Session> {
+  static async create(repos: RepoInfo[], store: Store, taskId?: string, createdBy?: string, workspaceId?: string): Promise<Session> {
     if (!repos.length) throw new Error("a session needs at least one repository");
     const id = randomUUID().slice(0, 8);
     const multi = repos.length > 1;
@@ -120,6 +123,7 @@ export class Session {
       cwd: multi ? sessionDir : first.dir,
       task_id: taskId ?? null,
       created_by: createdBy ?? null,
+      workspace_id: workspaceId ?? null,
     };
     store.insertSession(row);
     for (const m of made) store.insertMount(id, { name: m.name, repo_id: m.repoId, worktree_dir: m.dir, branch: m.branch, base: m.base });
@@ -197,6 +201,7 @@ export class Session {
       state: this.state,
       title: this.title || "(sans titre)",
       taskId: this.taskId,
+      ...(this.workspaceId ? { workspaceId: this.workspaceId } : {}),
       mounts: this.mountInfos(),
       cwd: this.cwd,
       createdAt: this.createdAt,
@@ -212,6 +217,10 @@ export class Session {
     return this.mounts.map((m) => ({ name: m.name, repoId: m.repoId, repo: m.repoRoot, worktree: m.dir, branch: m.branch }));
   }
 
+  setWorkspace(workspaceId: string): void {
+    this.workspaceId = workspaceId;
+    this.store.setSessionWorkspace(this.id, workspaceId);
+  }
   setTask(taskId: string | undefined): void {
     this.taskId = taskId;
     this.store.setSessionTask(this.id, taskId ?? null);
@@ -492,53 +501,17 @@ export class Session {
   }
 
   /** Tracked + untracked (not ignored) files of every worktree. Qualified `<repo>/<path>` when there are several. */
-  async listFiles(): Promise<{ files: string[]; changed: Record<string, "A" | "M"> }> {
+  async listFiles(): Promise<CheckoutFiles> {
     const multi = this.mounts.length > 1;
-    const changed: Record<string, "A" | "M"> = {};
-    const lists = await Promise.all(
-      this.mounts.map(async (m) => {
-        const q = (f: string) => (multi ? `${m.name}/${f}` : f);
-        const [all, tracked, untracked] = await Promise.all([
-          git(m.dir, ["ls-files", "-co", "--exclude-standard", "-z"]),
-          // working tree vs the commit the session started from: committed and uncommitted edits alike
-          git(m.dir, ["diff", "--name-status", "-z", "--no-renames", m.base]).catch(() => ""),
-          git(m.dir, ["ls-files", "-o", "--exclude-standard", "-z"]),
-        ]);
-        const parts = tracked.split("\0");
-        for (let i = 0; i + 1 < parts.length; i += 2) {
-          const st = parts[i]!;
-          if (st === "A" || st === "M") changed[q(parts[i + 1]!)] = st;
-        }
-        for (const f of untracked.split("\0")) if (f) changed[q(f)] = "A";
-        return all
-          .split("\0")
-          .filter((f) => f && existsSync(path.join(m.dir, f)))
-          .map(q);
-      }),
-    );
-    const files = [...new Set(lists.flat())].sort();
-    for (const k of Object.keys(changed)) if (!files.includes(k)) delete changed[k];
-    return { files, changed };
+    const lists = await Promise.all(this.mounts.map((m) => listCheckout(m.dir, m.base, (f) => (multi ? `${m.name}/${f}` : f))));
+    // working tree vs the commit the session started from: committed and uncommitted edits alike
+    return { files: lists.flatMap((l) => l.files).sort(), changed: Object.assign({}, ...lists.map((l) => l.changed)) };
   }
 
   /** Read-only file access for the UI. Refuses anything that resolves outside the worktree (symlinks included). */
   async readWorktreeFile(rel: string): Promise<{ content: string; truncated: boolean; binary: boolean }> {
-    const MAX_BYTES = 1_000_000;
-    const { mount, abs } = this.locate(rel);
-    const real = await realpath(abs);
-    const root = await realpath(mount.dir);
-    if (real !== root && !real.startsWith(root + path.sep)) throw new Error(`path outside worktree: ${rel}`);
-    const st = await stat(real);
-    if (!st.isFile()) throw new Error(`not a file: ${rel}`);
-    const fh = await open(real, "r");
-    try {
-      const buf = Buffer.alloc(Math.min(st.size, MAX_BYTES));
-      await fh.read(buf, 0, buf.length, 0);
-      if (buf.subarray(0, 8000).includes(0)) return { content: "", truncated: false, binary: true };
-      return { content: buf.toString("utf8"), truncated: st.size > MAX_BYTES, binary: false };
-    } finally {
-      await fh.close();
-    }
+    const { mount } = this.locate(rel);
+    return readConfined(mount.dir, this.mounts.length === 1 ? rel : rel.split("/").slice(1).join("/"));
   }
 
   /** One diff per repository, each against the commit its branch started from. */

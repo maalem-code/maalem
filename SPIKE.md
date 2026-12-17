@@ -198,6 +198,38 @@ only and rejects cross-origin WebSocket connections (`MAALEM_ALLOWED_ORIGINS` ad
 - Tests: `filetree.test.ts` (tree building, merging, change counts, flatten/ancestors, scoring and ranking, highlight runs) and one more check in `multirepo-e2e.ts` for the A/M report with qualified paths.
 - Not done: file-content search (grep), opening a file at a diff line from the Review tab, a "previous/next changed file" shortcut, virtualised rendering for trees of tens of thousands of files.
 
+## Preview panel (Aperçu tab)
+
+Three sub-tabs, all per session.
+- **Services**: the local servers the session started (listening TCP sockets whose process working directory is inside the session's worktrees, read with `lsof`, refreshed every 5 s;
+  Maalem's own port is hidden, other local ports are listed apart) and **Docker containers** (through the user's own `docker` CLI). A container is attributed to the session when its compose
+  project folder, or a bind mount, lies in the session's worktrees. Only those can have their logs read or be started/stopped/restarted from here (container id validated, re-checked server-side);
+  the machine's other containers are shown read-only.
+- **Web**: an iframe on the chosen server. It is only ever loaded from the *browser* (so remote use needs a port forward, `ssh -L`), only for loopback addresses, and **never for Maalem's own origin**:
+  a framed page on our origin could talk to the daemon with the user's cookie, so the UI refuses it (the framed servers have another port, hence another origin). Sandboxed, no referrer.
+- **API**: an OpenAPI 3 / Swagger 2 explorer (file of the worktree, JSON or YAML, or a local URL; `$ref` resolved locally only, remote references never fetched; example bodies generated from schemas, recursion-safe)
+  and a Postman-like client: operations grouped by tag with filter, path/query/header parameters, body, response with status, time, size, headers and pretty JSON; per-session history in the browser's
+  localStorage with credential headers blanked.
+- **The HTTP client runs in the daemon and is fenced to this machine**: `localhost`, `127.x.x.x`, `::1` only (so no cloud metadata, no internal network), http(s) only, no credentials in the URL, never Maalem's own
+  port, `Cookie`/`Host`/`Content-Length` stripped from what the user sends, redirects shown but not followed, 20 s timeout, 1 MB request and 2 MB response caps, binary bodies not displayed.
+- Verified: `bun scripts/preview-e2e.ts` (real daemon, no LLM: a server started from the worktree is attributed, a stranger is not, Maalem's port hidden, 121 real containers listed none attributed, logs/stop of foreign
+  containers refused, malformed ids refused, fence cases 169.254.169.254 / example.com / own port / file://, closed port message, YAML from the worktree, JSON from the app, path traversal refused) and
+  `preview.test.ts` (lsof parsing and attribution with a real child process, docker attribution rules, fence matrix, HTTP client behaviour incl. redirect/binary/truncation, OpenAPI summaries incl. Swagger 2, recursion, remote $ref) and
+  `apirequest.test.ts`. Checked by hand in the browser: services, web iframe, spec loading, request/response.
+- Not done: **Android emulator and native webviews** (they need a screen-streaming layer, e.g. scrcpy/WebRTC, a project of its own), a reverse proxy on a separate origin so previews work remotely without a port forward,
+  WebSocket/SSE in the API client, collections shared between members, environments/variables, importing Postman collections, `docker compose up` from the UI, container shells, non-Linux/macOS hosts without `lsof`.
+
+## Workspaces
+
+A **workspace** is a named set of repositories (migration v7: `workspaces`, `workspace_repos`, `workspace_id` on sessions and tasks). The UI opens on "create a workspace", then
+"add one or more committed repositories" (folder picker over the daemon machine's directories, or a path, or one already known to Maalem), then "create a session". The sidebar, tasks and new-session
+form are scoped to the current workspace; a session mounts all of the workspace's repositories by default, or a subset, never a repository outside it.
+- Admin only: create / rename / delete a workspace, add / remove its repositories, browse folders. Deleting needs the workspace to hold no sessions or tasks; removing a repository needs no session of the workspace to mount it.
+- Repositories stay registered once, globally (the registry), and can be shared by several workspaces.
+- Old data and callers that predate workspaces (`--repo`, e2e scripts sending `repo`/`repoIds`) are adopted automatically: the daemon finds a workspace containing those repositories or creates one named after them.
+- Verified by `scripts/preview-e2e.ts` (creation, duplicate name refused, add by path without duplicating the registry entry, empty workspace cannot start a session, rename, delete) and in the browser
+  (first-run welcome, creation, adding a repository, existing sessions adopted into a workspace).
+
 ## Findings that change the design
 
 1. **The adapter starts in `auto` mode** (Claude decides permissions itself). Maalem must force
