@@ -230,6 +230,16 @@ form are scoped to the current workspace; a session mounts all of the workspace'
 - Verified by `scripts/preview-e2e.ts` (creation, duplicate name refused, add by path without duplicating the registry entry, empty workspace cannot start a session, rename, delete) and in the browser
   (first-run welcome, creation, adding a repository, existing sessions adopted into a workspace).
 
+## Desktop shell (Electron)
+
+`packages/desktop`: a thin Electron window on a daemon, not a re-implementation. The daemon needs Bun (`bun:sqlite`), which Electron's Node cannot run, so the shell **spawns the daemon as a Bun child process**
+(or attaches to one already listening on the port, or to `MAALEM_URL` for a remote one). Same UI, same WebSocket, same auth: nothing in the UI knows it is in Electron.
+Page hardening: `contextIsolation`, `sandbox`, no `nodeIntegration`, no preload, permission requests denied, window-open/navigation outside the daemon's origin goes to the system browser.
+The owner token is written as an HttpOnly SameSite=Strict cookie (never in a URL). Verified by launching it against a scratch daemon and driving it over the Chromium debugging port: signed in at once,
+`require`/`process` undefined in the page, closing the window stops the daemon it started and leaves another daemon alone.
+Not done: packaging (electron-builder + compiling the daemon with `bun build --compile` so no Bun install is needed; code signing/notarization), auto-update, native menus/notifications, window-state memory,
+a native folder picker (the daemon may be remote, so the in-app picker stays).
+
 ## Findings that change the design
 
 1. **The adapter starts in `auto` mode** (Claude decides permissions itself). Maalem must force

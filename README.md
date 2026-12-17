@@ -31,6 +31,17 @@ Le sélecteur en haut de la barre latérale change de workspace ; « Dépôts du
 Données : `~/.maalem/` (SQLite, token du propriétaire, worktrees des sessions multi-dépôts). Autre dossier : `MAALEM_DATA=/chemin bun run start`. Autre port : `PORT=4400`.
 Pour un essai jetable : `MAALEM_DATA=$(mktemp -d) bun run start`.
 
+## Version bureau (Electron)
+
+```bash
+bun run desktop                              # fenêtre sur le daemon local (démarré ou réutilisé), déjà connecté
+MAALEM_URL=https://hote:4317 bun run desktop # fenêtre sur un daemon distant (connexion avec votre jeton)
+MAALEM_DEBUG_PORT=9333 bun run desktop       # débogage Chromium sur 127.0.0.1:9333 (DevTools, scripts)
+```
+
+La fenêtre est une simple coque : aucune API Node dans la page, pas de preload, navigation limitée à l'origine du daemon (les liens s'ouvrent dans le navigateur système). Le jeton du propriétaire devient un cookie HttpOnly, il n'apparaît dans aucune URL.
+Menu View → Toggle Developer Tools pour déboguer l'interface. Le daemon n'est arrêté à la fermeture que s'il a été démarré par la fenêtre.
+
 ## Vérifier
 
 ```bash
