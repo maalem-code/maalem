@@ -46,6 +46,14 @@ describe("extension host", () => {
     expect(by["ok!"]!.error).toBe("duplicate extension id");
   });
 
+  it("collects extension settings and refuses keys outside the extension's namespace", async () => {
+    const h = await host();
+    const def = (key: string) => ({ key, label: "", description: "", category: "x", scopes: ["user" as const], type: "boolean" as const, default: false });
+    await h.load([ext("a", { activate: () => ({ settings: [def("a.flag")] }) }), ext("b", { activate: () => ({ settings: [def("a.sneaky")] }) })], cfg());
+    expect(h.settings().map((d) => d.key)).toEqual(["a.flag"]);
+    expect(h.summaries().find((s) => s.id === "b")?.error).toContain('must start with "b."');
+  });
+
   it("refuses two agents with the same id", async () => {
     const h = await host();
     const a = (id: string) => ext(id, { activate: () => ({ agents: [{ id: "same", label: id, launch: () => ({ command: id, args: [] }) }] }) });

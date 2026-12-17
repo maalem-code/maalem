@@ -13,6 +13,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { app, BrowserWindow, dialog, Menu, session, shell } from "electron";
+import { setupUpdates } from "./updater.js";
 
 const COOKIE = "maalem_token";
 const dataDir = process.env.MAALEM_DATA ?? path.join(os.homedir(), ".maalem");
@@ -26,6 +27,8 @@ if (!app.requestSingleInstanceLock()) app.quit();
 
 let daemon: ChildProcess | undefined;
 let win: BrowserWindow | undefined;
+let appBase: string | undefined;
+const updates = { check: (_manual: boolean): Promise<void> | void => {} };
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -130,6 +133,7 @@ function menu() {
       { role: "editMenu" },
       { label: "View", submenu: [{ role: "reload" }, { role: "forceReload" }, { role: "toggleDevTools" }, { type: "separator" }, { role: "resetZoom" }, { role: "zoomIn" }, { role: "zoomOut" }, { type: "separator" }, { role: "togglefullscreen" }] },
       { role: "windowMenu" },
+      { label: "Aide", submenu: [{ label: "Rechercher les mises à jour…", click: () => void updates.check(true) }, { label: "Notes de version", click: () => void shell.openExternal("https://github.com/maalem-code/maalem/releases") }] },
     ]),
   );
 }
@@ -140,7 +144,9 @@ app.whenReady().then(async () => {
     const remote = process.env.MAALEM_URL;
     const base = remote ? remote.replace(/\/+$/, "") : await localBase();
     if (!remote) await signInLocally(base);
+    appBase = base;
     createWindow(base);
+    updates.check = setupUpdates({ base: () => appBase, window: () => win }).check;
   } catch (e) {
     console.error("maalem: startup failed:", e);
     dialog.showErrorBox("Maalem", e instanceof Error ? e.message : String(e));

@@ -14,7 +14,10 @@ const prompt = ref("");
 // which agent runs the session: only asked when an extension offers more than one
 const agent = ref("");
 const usable = computed(() => store.agents.filter((a) => a.available));
-watch(usable, (list) => { if (!list.some((a) => a.id === agent.value)) agent.value = list.find((a) => a.id === "claude-code")?.id ?? list[0]?.id ?? ""; }, { immediate: true });
+const preferred = (list: { id: string }[]) => list.find((a) => a.id === store.setting<string>("sessions.defaultAgent"))?.id ?? list.find((a) => a.id === "claude-code")?.id ?? list[0]?.id ?? "";
+// follow the default (user or workspace setting), unless the person picked another one that is still usable
+watch(usable, (list) => { if (!list.some((a) => a.id === agent.value)) agent.value = preferred(list); }, { immediate: true });
+watch(() => store.setting<string>("sessions.defaultAgent"), () => { agent.value = preferred(usable.value); });
 
 const task = computed(() => store.taskOf(taskId.value || undefined));
 // Picking a task preselects its repository scope.

@@ -1,0 +1,76 @@
+/**
+ * Settings, VS Code style: a registry of typed settings, each set at up to three scopes.
+ *
+ *   default  <  application (the daemon, set by admins)  <  user (each person)  <  workspace (the project, set by admins)
+ *
+ * A setting only takes values from the scopes it declares (`scopes`): the zoom is personal, an update channel
+ * belongs to the installation, and so on. Extensions add their own settings, prefixed with their id.
+ */
+
+export type SettingScope = "application" | "user" | "workspace";
+export const SETTING_SCOPES: SettingScope[] = ["application", "user", "workspace"];
+export type SettingValue = boolean | number | string;
+export type SettingValues = Record<string, SettingValue>;
+
+interface Base {
+  /** `<area>.<name>`; an extension's settings start with its id. */
+  key: string;
+  label: string;
+  description: string;
+  /** Groups settings in the page. */
+  category: string;
+  scopes: SettingScope[];
+}
+export type SettingDef = Base &
+  (
+    | { type: "boolean"; default: boolean }
+    | { type: "number"; default: number; min: number; max: number; step?: number }
+    | { type: "string"; default: string; maxLength?: number }
+    | { type: "enum"; default: string; options: { value: string; label: string }[] }
+  );
+
+/** The settings of the core. Extensions declare theirs in their daemon half (`settings`). */
+export const CORE_SETTINGS: SettingDef[] = [
+  { key: "ui.zoom", label: "Zoom de l'interface", description: "Échelle de tout le texte et des espacements, en pourcentage.", category: "Apparence", scopes: ["user"], type: "number", default: 100, min: 70, max: 160, step: 5 },
+  { key: "ui.codeFontFamily", label: "Police du code", description: "Police à chasse fixe du code et des diffs (par exemple « JetBrains Mono »). Vide : Geist Mono. Elle doit être installée sur votre machine.", category: "Apparence", scopes: ["user"], type: "string", default: "", maxLength: 100 },
+  { key: "sessions.defaultAgent", label: "Agent par défaut", description: "L'agent présélectionné quand on crée une session (identifiant fourni par une extension, par exemple claude-code).", category: "Sessions", scopes: ["application", "user", "workspace"], type: "string", default: "claude-code", maxLength: 60 },
+  { key: "update.autoCheck", label: "Rechercher les mises à jour", description: "L'application de bureau cherche une nouvelle version sur GitHub au démarrage, puis toutes les six heures.", category: "Mises à jour", scopes: ["application"], type: "boolean", default: true },
+  { key: "update.prerelease", label: "Versions préliminaires", description: "Proposer aussi les versions marquées « pre-release » sur GitHub.", category: "Mises à jour", scopes: ["application"], type: "boolean", default: false },
+];
+
+/** Throws a readable error when `value` is not acceptable for `def`; returns the value to store. */
+export function validateSetting(def: SettingDef, value: unknown): SettingValue {
+  switch (def.type) {
+    case "boolean":
+      if (typeof value !== "boolean") throw new Error(`${def.key}: true ou false attendu`);
+      return value;
+    case "number":
+      if (typeof value !== "number" || !Number.isFinite(value)) throw new Error(`${def.key}: un nombre est attendu`);
+      if (value < def.min || value > def.max) throw new Error(`${def.key}: entre ${def.min} et ${def.max}`);
+      return value;
+    case "string":
+      if (typeof value !== "string") throw new Error(`${def.key}: du texte est attendu`);
+      if (value.length > (def.maxLength ?? 500)) throw new Error(`${def.key}: ${def.maxLength ?? 500} caractères au plus`);
+      if (/[\u0000-\u001f]/.test(value)) throw new Error(`${def.key}: caractères de contrôle interdits`);
+      return value;
+    case "enum":
+      if (typeof value !== "string" || !def.options.some((o) => o.value === value)) throw new Error(`${def.key}: valeur inconnue`);
+      return value;
+  }
+}
+
+export interface SettingLayers {
+  application?: SettingValues;
+  user?: SettingValues;
+  workspace?: SettingValues;
+}
+
+/** The value in force, and the scope it comes from (`default` when nobody set it). */
+export function resolveSetting(def: SettingDef, layers: SettingLayers): { value: SettingValue; from: SettingScope | "default" } {
+  for (const scope of ["workspace", "user", "application"] as const) {
+    if (!def.scopes.includes(scope)) continue;
+    const v = layers[scope]?.[def.key];
+    if (v !== undefined) return { value: v, from: scope };
+  }
+  return { value: def.default, from: "default" };
+}

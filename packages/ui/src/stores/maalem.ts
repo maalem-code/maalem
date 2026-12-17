@@ -1,3 +1,4 @@
+import { resolveSetting, type SettingDef, type SettingScope, type SettingValue, type SettingValues } from "@maalem/protocol";
 import type { AgentSummary, ExtensionSummary, ApiResult, ApiSpec, ClientMessage, ContractVersion, DeliveryItem, UserInfo, HandoffInfo, RepoInfo, ReviewComment, ServerMessage, SessionEvent, QuotaPoolInfo, SessionSummary, TaskInfo, WorkspaceInfo } from "@maalem/protocol";
 import { defineStore } from "pinia";
 import { computed, ref, watch } from "vue";
@@ -35,7 +36,7 @@ export const useMaalem = defineStore("maalem", () => {
     if (!selectedId.value || !mine.some((s) => s.id === selectedId.value)) selectedId.value = mine[0]?.id ?? null;
   });
   /** What the main panel shows: the selected session, a task page, or the repository list. */
-  const view = ref<{ kind: "session" } | { kind: "task"; id: string } | { kind: "workspace" } | { kind: "team" }>({ kind: "session" });
+  const view = ref<{ kind: "session" } | { kind: "task"; id: string } | { kind: "workspace" } | { kind: "team" } | { kind: "settings" }>({ kind: "session" });
   // accounts
   const auth = ref<"checking" | "anonymous" | "ready">("checking");
   const loginError = ref("");
@@ -47,10 +48,25 @@ export const useMaalem = defineStore("maalem", () => {
   // Read-only code browsing (per session): file list, which file is open, and its last known content.
   const files = ref<Record<string, string[]>>({});
   // preview: what the session produced
+  // settings: the registry and what is set at each scope (see @maalem/protocol settings.ts)
+  const settingSchema = ref<SettingDef[]>([]);
+  const settingsApp = ref<SettingValues>({});
+  const settingsUser = ref<SettingValues>({});
+  const settingsWs = ref<Record<string, SettingValues>>({});
+  /** The value in force for the current user and workspace; undefined for an unknown key. */
+  function setting<T extends SettingValue>(key: string): T | undefined {
+    const def = settingSchema.value.find((d) => d.key === key);
+    if (!def) return undefined;
+    return resolveSetting(def, { application: settingsApp.value, user: settingsUser.value, workspace: workspace.value ? settingsWs.value[workspace.value.id] : undefined }).value as T;
+  }
+  /** `value: null` resets. */
+  const setSetting = (scope: SettingScope, key: string, value: SettingValue | null) =>
+    send({ t: "setting_set", scope, key, value, ...(scope === "workspace" && workspace.value ? { workspaceId: workspace.value.id } : {}) });
+
   // extensions loaded by the daemon, and the agents they provide
   const extensions = ref<ExtensionSummary[]>([]);
   const agents = ref<AgentSummary[]>([]);
-  extensionHost.connect({ send: (ext, type, data) => send({ t: "ext", ext, type, data }), selectedSessionId: () => selectedId.value, workspaceRepos: () => wsRepos.value.map((r) => ({ id: r.id, name: r.name })) });
+  extensionHost.connect({ send: (ext, type, data) => send({ t: "ext", ext, type, data }), selectedSessionId: () => selectedId.value, setting: (key) => setting(key), workspaceRepos: () => wsRepos.value.map((r) => ({ id: r.id, name: r.name })) });
   const previews = ref<Record<string, Extract<ServerMessage, { t: "preview" }>>>({});
   const containerLogs = ref<Record<string, string>>({});
   const apiSpecs = ref<Record<string, { source: string; spec: ApiSpec }>>({});
@@ -124,6 +140,12 @@ export const useMaalem = defineStore("maalem", () => {
         break;
       case "ext":
         extensionHost.dispatch(msg.ext, msg.type, msg.data);
+        break;
+      case "settings":
+        settingSchema.value = msg.schema;
+        settingsApp.value = msg.application;
+        settingsUser.value = msg.user;
+        settingsWs.value = msg.workspaces;
         break;
       case "extensions":
         extensions.value = msg.list;
@@ -261,6 +283,7 @@ export const useMaalem = defineStore("maalem", () => {
   };
   const isAdmin = computed(() => me.value?.role === "admin");
   const showTeam = () => (view.value = { kind: "team" });
+  const showSettings = () => (view.value = { kind: "settings" });
   const teamAction = (m: Extract<ClientMessage, { t: `user_${string}` }>) => send(m);
   const dismissIssued = () => (issued.value = undefined);
 
@@ -391,5 +414,5 @@ export const useMaalem = defineStore("maalem", () => {
     if (selectedId.value) send({ t: "cancel", session: selectedId.value });
   }
 
-  return { extensions, agents, openWorkspaceWindow, meta, quota, fetchQuota, setConfig, workspaces, workspace, wsRepos, wsSessions, wsTasks, showWorkspace, openWorkspace, createWorkspace, renameWorkspace, deleteWorkspace, addWorkspaceRepo, removeWorkspaceRepo, dirListing, listDirs, repoFiles, refreshRepo, loadRepoFile, repoFile, loadSessionFile, sessionFile, previews, containerLogs, apiSpecs, apiResponses, scanPreview, dockerLogs, dockerAction, loadApi, apiRequest, changedFiles, auth, loginError, me, users, issued, login, logout, userName, isAdmin, showTeam, teamAction, dismissIssued, delivery, inspectDelivery, setTaskOrder, deliver, handoffs, contracts, pendingHandoffs, decideHandoff, saveContract, sessionLabel, repos, tasks, view, showTask, addRepo, removeRepo, createTask, updateTask, deleteTask, setSessionTask, taskOf, connected, sessions, selectedId, selected, events, diffs, defaultRepo, files, openPath, sessionComments, openComments, addComment, removeComment, setCommentStatus, sendReview, currentFile, loadFiles, openFile, transcript, pendingTotal, init, select, refreshDiff, createSession, prompt, decide, cancel, resume };
+  return { settingSchema, settingsApp, settingsUser, settingsWs, setting, setSetting, showSettings, extensions, agents, openWorkspaceWindow, meta, quota, fetchQuota, setConfig, workspaces, workspace, wsRepos, wsSessions, wsTasks, showWorkspace, openWorkspace, createWorkspace, renameWorkspace, deleteWorkspace, addWorkspaceRepo, removeWorkspaceRepo, dirListing, listDirs, repoFiles, refreshRepo, loadRepoFile, repoFile, loadSessionFile, sessionFile, previews, containerLogs, apiSpecs, apiResponses, scanPreview, dockerLogs, dockerAction, loadApi, apiRequest, changedFiles, auth, loginError, me, users, issued, login, logout, userName, isAdmin, showTeam, teamAction, dismissIssued, delivery, inspectDelivery, setTaskOrder, deliver, handoffs, contracts, pendingHandoffs, decideHandoff, saveContract, sessionLabel, repos, tasks, view, showTask, addRepo, removeRepo, createTask, updateTask, deleteTask, setSessionTask, taskOf, connected, sessions, selectedId, selected, events, diffs, defaultRepo, files, openPath, sessionComments, openComments, addComment, removeComment, setCommentStatus, sendReview, currentFile, loadFiles, openFile, transcript, pendingTotal, init, select, refreshDiff, createSession, prompt, decide, cancel, resume };
 });

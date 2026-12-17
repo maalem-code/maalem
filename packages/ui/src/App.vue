@@ -4,6 +4,7 @@ import { PanelLeftOpen } from "@lucide/vue";
 import { onBeforeUnmount, onMounted, ref, watch } from "vue";
 import LoginView from "@/components/LoginView.vue";
 import TeamView from "@/components/TeamView.vue";
+import SettingsView from "@/components/SettingsView.vue";
 import WorkspaceView from "@/components/WorkspaceView.vue";
 import WorkspaceWelcome from "@/components/WorkspaceWelcome.vue";
 import SessionSidebar from "@/components/SessionSidebar.vue";
@@ -36,11 +37,27 @@ watch(sidebarOpen, (open) => {
   }
 });
 const onKey = (e: KeyboardEvent) => {
+  if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key === ",") {
+    e.preventDefault();
+    store.showSettings();
+    return;
+  }
   if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "b") {
     e.preventDefault();
     sidebarOpen.value = !sidebarOpen.value;
   }
 };
+// Settings that change how the page looks: zoom (rem scale, like VS Code's zoom level) and the code font.
+watch(
+  () => [store.setting<number>("ui.zoom"), store.setting<string>("ui.codeFontFamily")] as const,
+  ([zoom, family]) => {
+    const root = document.documentElement;
+    root.style.fontSize = zoom && zoom !== 100 ? `${zoom}%` : "";
+    if (family) root.style.setProperty("--font-mono", `${JSON.stringify(family)}, "Geist Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace`);
+    else root.style.removeProperty("--font-mono");
+  },
+  { immediate: true },
+);
 onMounted(() => {
   store.init();
   addEventListener("keydown", onKey);
@@ -59,6 +76,7 @@ onBeforeUnmount(() => removeEventListener("keydown", onKey));
       <ResizableHandle with-handle />
       <ResizablePanel :default-size="76">
         <TeamView v-if="store.view.kind === 'team'" />
+        <SettingsView v-else-if="store.view.kind === 'settings'" />
         <WorkspaceWelcome v-else-if="!store.workspaces.length" />
         <WorkspaceView v-else-if="store.view.kind === 'workspace'" />
         <TaskView v-else-if="store.view.kind === 'task'" />

@@ -17,7 +17,9 @@
     "packages/daemon/src/**/*.ts",
     "packages/protocol/src/**/*.ts",
     "extensions/*/src/**/*.ts",
-    "scripts/**/*.ts"
+    "scripts/**/*.ts",
+    "packages/desktop/src/updatecheck.ts",
+    "packages/desktop/src/updatecheck.test.ts"
   ],
   "exclude": [
     "extensions/*/src/ui/**"

@@ -23,7 +23,10 @@
     "url": "git+https://github.com/maalem-code/maalem.git",
     "directory": "packages/desktop"
   },
-  "author": "Maalem contributors",
+  "author": {
+    "name": "Maalem contributors",
+    "email": "maalem-code@users.noreply.github.com"
+  },
   "homepage": "https://github.com/maalem-code/maalem",
   "build": {
     "appId": "org.maalem.app",
@@ -74,6 +77,17 @@
         "zip"
       ]
     },
-    "afterPack": "after-pack.cjs"
+    "afterPack": "after-pack.cjs",
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "maalem-code",
+        "repo": "maalem"
+      }
+    ],
+    "artifactName": "Maalem-${version}-${os}-${arch}.${ext}"
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
   }
 }

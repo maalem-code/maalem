@@ -10,9 +10,9 @@
  * is an extension written against this file.
  */
 import type http from "node:http";
-import type { QuotaPoolInfo, UserInfo } from "@maalem/protocol";
+import type { QuotaPoolInfo, SettingDef, UserInfo } from "@maalem/protocol";
 
-export type { QuotaPoolInfo, UserInfo };
+export type { QuotaPoolInfo, SettingDef, UserInfo };
 
 // ---------------------------------------------------------------------------------------------
 // Daemon half
@@ -70,6 +70,8 @@ export interface ExtRequest {
 
 export interface DaemonContributions {
   agents?: AgentProvider[];
+  /** Settings of this extension, shown in the settings page. Keys must start with `<extension id>.`. */
+  settings?: SettingDef[];
   /**
    * Handlers for `{ t: "ext", ext: <id>, type, data }` messages, keyed by `type`.
    * `data` is untrusted input: validate it (zod is available). Throw to report an error to the user.
@@ -103,6 +105,8 @@ export interface UiApi {
   readonly vue: unknown;
   /** The session shown by the UI. A function so that it stays reactive when called from a component. */
   selectedSessionId(): string | null;
+  /** The value in force of a setting (yours or the core's), for the current user and workspace. A function so that it stays reactive. */
+  setting<T extends boolean | number | string>(key: string): T | undefined;
   /** The repositories of the current workspace. A function so that it stays reactive when called from a component. */
   workspaceRepos(): { id: string; name: string }[];
   /** Add a tab to the Preview view. */

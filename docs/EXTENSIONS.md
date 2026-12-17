@@ -27,6 +27,7 @@ An extension has up to two halves:
 | Where | What | How |
 | --- | --- | --- |
 | daemon | agent | `agents: [AgentProvider]`: id, label, `launch({cwd})` (command + args + env), optional `availability()`, `clientCapabilities`, `quota` |
+| daemon | settings | `settings: [SettingDef]`: typed settings (boolean, number, string, enum) shown in the settings page; keys start with `<id>.`; read in the UI with `api.setting(key)` |
 | daemon | messages | `handlers: { type: (data, req) => … }`, answered with `req.reply(type, data)` |
 | daemon | HTTP | `routes: { name: (req, res, user) => … }` served at `GET /api/ext/<id>/<name>` (authenticated) |
 | UI | Preview tab | `api.previewTab({ id, label, component, order })` |

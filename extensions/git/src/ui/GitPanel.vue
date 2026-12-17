@@ -162,12 +162,13 @@ function setMode(m: "diff" | "blame") {
 }
 const copy = (t: string) => navigator.clipboard?.writeText(t).then(() => api.toast.success("Hash copié"));
 
+watch(() => api.setting<number>("git.pollSeconds"), () => { if (timer) start(); });
 watch(repoId, () => { commits.value = []; selected.value = ""; detail.value = null; hasMore.value = false; if (repoId.value) reload(); });
 
 // ---- polling while the tab is visible, to follow what the agents commit ----
 let timer: ReturnType<typeof setInterval> | undefined;
 const tick = () => { if (!document.hidden && repoId.value) api.send("log", { repo: repoId.value, limit: Math.max(PAGE, Math.min(commits.value.length, 1000)), skip: 0 }); };
-function start() { stop(); if (repoId.value) reload(); timer = setInterval(tick, 4000); }
+function start() { stop(); if (repoId.value) reload(); timer = setInterval(tick, Math.max(2, api.setting<number>("git.pollSeconds") ?? 4) * 1000); }
 function stop() { if (timer) clearInterval(timer); timer = undefined; }
 onMounted(start);
 onActivated(start);

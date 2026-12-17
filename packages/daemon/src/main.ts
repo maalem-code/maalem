@@ -5,7 +5,7 @@ import { readFile, realpath } from "node:fs/promises";
 import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { ClientMessage, type RepoInfo, type ServerMessage, type UserInfo } from "@maalem/protocol";
+import { ClientMessage, CORE_SETTINGS, type RepoInfo, type ServerMessage, type UserInfo, validateSetting } from "@maalem/protocol";
 import { WebSocketServer, type WebSocket } from "ws";
 import { COOKIE, LoginLimiter, Team, can, sessionCookie, tokenOf } from "./auth.js";
 import { Coordinator } from "./coordination.js";
@@ -45,6 +45,12 @@ const usersNow = (): UserInfo[] => {
   return store.listUsers().map((u) => ({ ...u, online: online.has(u.id) }));
 };
 const pushUsers = () => broadcast({ t: "users", list: usersNow() });
+// Settings: the registry is the core's plus the extensions'; the user layer is the receiver's own.
+const settingSchema = () => [...CORE_SETTINGS, ...extHost.settings()];
+const settingsFor = (u: UserInfo): ServerMessage => ({ t: "settings", schema: settingSchema(), application: store.settingsOf("application", ""), user: store.settingsOf("user", u.id), workspaces: store.allWorkspaceSettings() });
+const pushSettings = (only?: { user?: string }) => {
+  for (const [w, u] of who) if (!only?.user || u.id === only.user) send(w, settingsFor(u));
+};
 /** Close the pages of a user whose token just stopped being valid (not the one that asked, if it is them). */
 const dropUser = (id: string, except?: WebSocket) => {
   for (const [w, u] of who) if (u.id === id && w !== except) w.close(4401, "token changed");
@@ -278,6 +284,8 @@ async function serveApi(req: http.IncomingMessage, res: http.ServerResponse) {
   if (!user) return json(res, 401, { error: "authentication required" });
   if (url === "/api/me") return json(res, 200, { user });
   if (url === "/api/config") return json(res, 200, { defaultRepo: DEFAULT_REPO });
+  // read by the desktop shell (update checks); same data as the `settings` message, application layer only
+  if (url === "/api/settings/application") return json(res, 200, { schema: settingSchema().filter((d) => d.scopes.includes("application")), values: store.settingsOf("application", "") });
   const ext = /^\/api\/ext\/([a-z0-9-]+)\/(assets\/.+|[A-Za-z0-9_-]+)$/.exec(url ?? "");
   if (ext && req.method === "GET") {
     const [, id, rest] = ext;
@@ -343,6 +351,7 @@ wss.on("connection", (ws, req) => {
   send(ws, { t: "handoffs", list: store.listHandoffs() });
   for (const t of store.listTasks()) send(ws, { t: "contract", taskId: t.id, versions: store.contractVersions(t.id) });
   send(ws, { t: "sessions", list: listSessions() });
+  send(ws, settingsFor(me0));
   void extHost.agents().then((agents) => send(ws, { t: "extensions", list: extHost.summaries(), agents }));
 
   ws.on("message", async (raw) => {
@@ -401,6 +410,20 @@ wss.on("connection", (ws, req) => {
           await dockerAct(m.container, m.action, sessionDirs(s!));
           const dirs = sessionDirs(s!);
           send(ws, { t: "preview", session: s!.id, ...attributePorts(await listeningPorts(), dirs, [PORT]), docker: await dockerContainers(dirs) });
+          break;
+        }
+        case "setting_set": {
+          const def = settingSchema().find((d) => d.key === m.key);
+          if (!def) throw new Error(`unknown setting ${m.key}`);
+          if (!def.scopes.includes(m.scope)) throw new Error(`${m.key} cannot be set at the ${m.scope} scope`);
+          if (m.scope !== "user" && !can.manageRepos(me)) throw new Error("only an admin can change application and workspace settings");
+          let owner = "";
+          if (m.scope === "user") owner = me.id;
+          if (m.scope === "workspace") {
+            owner = workspaceById(m.workspaceId ?? "").id;
+          }
+          store.setSetting(m.scope, owner, m.key, m.value === null ? null : validateSetting(def, m.value));
+          pushSettings(m.scope === "user" ? { user: me.id } : undefined);
           break;
         }
         case "ext":

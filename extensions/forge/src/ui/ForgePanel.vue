@@ -146,12 +146,13 @@ function sendInline(path: string, side: "old" | "new", line: number) {
   if (inlineText.value.trim()) act("inline", { path, side, line, body: inlineText.value });
 }
 
+watch(() => api.setting<number>(`${api.extensionId}.pollSeconds`), () => { if (timer) start(); });
 watch(repoId, () => { prs.value = []; selected.value = null; pr.value = null; listed.value = false; unavailable.value = ""; loadList(); });
 watch(state, () => { prs.value = []; listed.value = false; loadList(); });
 
 // the list and the open pull request follow the forge, gently (API rate limits)
 let timer: ReturnType<typeof setInterval> | undefined;
-function start() { stop(); loadList(); timer = setInterval(() => { if (document.hidden) return; loadList(); if (selected.value) loadDetail(selected.value); }, 30_000); }
+function start() { stop(); loadList(); timer = setInterval(() => { if (document.hidden) return; loadList(); if (selected.value) loadDetail(selected.value); }, Math.max(10, api.setting<number>(`${api.extensionId}.pollSeconds`) ?? 30) * 1000); }
 function stop() { if (timer) clearInterval(timer); timer = undefined; }
 onMounted(start);
 onActivated(start);

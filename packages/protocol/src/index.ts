@@ -1,6 +1,9 @@
 // Contract between the Maalem daemon and any client (web UI, tests, future CLI).
 // Client -> server messages are validated at runtime (zod); server -> client messages are typed.
 import { z } from "zod";
+import type { SettingDef, SettingValues } from "./settings.js";
+
+export * from "./settings.js";
 
 export const SESSION_STATES = ["starting", "idle", "working", "waiting-approval", "suspended", "failed", "closed"] as const;
 export type SessionState = (typeof SESSION_STATES)[number];
@@ -25,6 +28,8 @@ export const ClientMessage = z.discriminatedUnion("t", [
     /** Which agent runs the session (an id offered by an extension); default: Claude Code. */
     agent: z.string().regex(/^[a-z0-9][a-z0-9-]{0,40}$/).optional(),
   }),
+  /** Set (or, with `value: null`, reset) a setting. `workspaceId` for the workspace scope. User: anyone, for themselves; application and workspace: admins. */
+  z.object({ t: z.literal("setting_set"), scope: z.enum(["application", "user", "workspace"]), key: z.string().min(1).max(100), value: z.union([z.boolean(), z.number(), z.string(), z.null()]), workspaceId: z.string().max(100).optional() }),
   /** Workspaces: a named set of repositories; sessions and tasks live inside one. Managed by admins. */
   z.object({ t: z.literal("workspace_create"), name: z.string().trim().min(1).max(100) }),
   z.object({ t: z.literal("workspace_rename"), id: z.string(), name: z.string().trim().min(1).max(100) }),
@@ -434,6 +439,8 @@ export type ServerMessage =
   | { t: "ext"; ext: string; type: string; data?: unknown }
   /** Extensions loaded by the daemon and the agents they provide. Sent on connection and when it changes. */
   | { t: "extensions"; list: ExtensionSummary[]; agents: AgentSummary[] }
+  /** The registry, and what is set at each scope (the user layer is the receiver's own). */
+  | { t: "settings"; schema: SettingDef[]; application: SettingValues; user: SettingValues; workspaces: Record<string, SettingValues> }
   | { t: "container_logs"; session: string; container: string; text: string }
   | { t: "api_spec"; session: string; source: string; spec: ApiSpec }
   | { t: "api_response"; session: string; id: string; result?: ApiResult; error?: string }

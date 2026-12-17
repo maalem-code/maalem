@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { readFile, realpath } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import type { AgentSummary, ExtensionSummary, UserInfo } from "@maalem/protocol";
+import type { AgentSummary, ExtensionSummary, SettingDef, UserInfo } from "@maalem/protocol";
 import type { AgentProvider, DaemonContributions, DaemonExtension, ExtRequest } from "@maalem/ext-api";
 import { z } from "zod";
 
@@ -108,6 +108,9 @@ export class ExtensionHost {
       if (!ID.test(ext.id)) throw new Error("invalid extension id");
       if (this.loaded.has(ext.id)) throw new Error("duplicate extension id");
       const contrib = await ext.activate({ dataDir: this.opts.dataDir, config, log: (m) => this.log(`[${ext.id}] ${m}`), sessionDirs: this.opts.sessionDirs, repos: this.opts.repos });
+      for (const s of contrib.settings ?? []) {
+        if (!s.key.startsWith(`${ext.id}.`)) throw new Error(`setting "${s.key}" must start with "${ext.id}."`);
+      }
       for (const a of contrib.agents ?? []) {
         if (!ID.test(a.id)) throw new Error(`invalid agent id "${a.id}"`);
         if (this.provider(a.id)) throw new Error(`agent "${a.id}" is already provided by another extension`);
@@ -120,6 +123,11 @@ export class ExtensionHost {
 
   summaries(): ExtensionSummary[] {
     return [...[...this.loaded.values()].map((l) => l.info), ...this.failed];
+  }
+
+  /** The settings contributed by the loaded extensions. */
+  settings(): SettingDef[] {
+    return [...this.loaded.values()].flatMap((l) => l.contrib.settings ?? []);
   }
 
   providers(): AgentProvider[] {

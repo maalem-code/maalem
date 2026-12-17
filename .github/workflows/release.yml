@@ -1,5 +1,6 @@
 name: Release
 
+# The updater of the desktop app reads latest*.yml and the .blockmap files from the release, so they are uploaded too.
 # Pushing a tag like v0.1.0 builds the desktop app on each OS and attaches the installers to a draft GitHub release.
 # "Run workflow" builds the same artifacts without releasing (download them from the run page).
 on:
@@ -17,8 +18,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: macOS arm64, os: macos-latest, args: --mac --arm64 }
-          - { name: macOS x64, os: macos-15-intel, args: --mac --x64 }
+          # one macOS job builds both architectures so that there is a single latest-mac.yml for the updater
+          - { name: macOS, os: macos-latest, args: --mac --arm64 --x64 }
           - { name: Linux x64, os: ubuntu-latest, args: --linux --x64 }
           - { name: Windows x64, os: windows-latest, args: --win --x64 }
     runs-on: ${{ matrix.os }}
@@ -56,6 +57,8 @@ jobs:
             packages/desktop/release/*.AppImage
             packages/desktop/release/*.deb
             packages/desktop/release/*.exe
+            packages/desktop/release/*.blockmap
+            packages/desktop/release/latest*.yml
 
   release:
     name: Draft GitHub release

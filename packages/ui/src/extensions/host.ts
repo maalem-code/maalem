@@ -23,7 +23,7 @@ const contributed = Vue.ref<PreviewTab[]>([]);
 const loadedIds = Vue.ref<Set<string>>(new Set());
 const handlers = new Map<string, Set<(data: unknown) => void>>();
 const activated = new Set<string>();
-let io: { send(ext: string, type: string, data?: unknown): void; selectedSessionId(): string | null; workspaceRepos(): { id: string; name: string }[] } = { send() {}, selectedSessionId: () => null, workspaceRepos: () => [] };
+let io: { send(ext: string, type: string, data?: unknown): void; selectedSessionId(): string | null; workspaceRepos(): { id: string; name: string }[]; setting(key: string): boolean | number | string | undefined } = { send() {}, selectedSessionId: () => null, workspaceRepos: () => [], setting: () => undefined };
 
 /** Preview tabs of the extensions that are loaded right now. */
 export const previewTabs = Vue.computed(() => contributed.value.filter((t) => loadedIds.value.has(t.ext)).sort((a, b) => a.order - b.order || a.label.localeCompare(b.label)));
@@ -43,6 +43,7 @@ function apiFor(ext: string): UiApi {
     vue: Vue,
     selectedSessionId: () => io.selectedSessionId(),
     workspaceRepos: () => io.workspaceRepos(),
+    setting: (key) => io.setting(key) as never,
     previewTab: (t) => {
       contributed.value = [...contributed.value.filter((x) => !(x.ext === ext && x.id === t.id)), { ext, id: t.id, label: t.label, component: Vue.markRaw(t.component as Vue.Component), order: t.order ?? 100, api: apiFor(ext) }];
     },
