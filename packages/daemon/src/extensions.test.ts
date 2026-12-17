@@ -7,7 +7,7 @@ import { ExtensionHost, readConfig } from "./extensions.js";
 
 const cfg = (over: Partial<Awaited<ReturnType<typeof readConfig>>> = {}) => ({ disable: [], external: [], config: {}, ...over });
 const ext = (id: string, over: Partial<DaemonExtension> = {}): DaemonExtension => ({ id, name: id, version: "1", activate: () => ({}), ...over });
-const host = async (dir?: string) => new ExtensionHost({ dataDir: dir ?? (await mkdtemp(path.join(os.tmpdir(), "maalem-ext-"))), sessionDirs: (id) => (id === "s1" ? ["/work/s1"] : []) });
+const host = async (dir?: string) => new ExtensionHost({ dataDir: dir ?? (await mkdtemp(path.join(os.tmpdir(), "maalem-ext-"))), sessionDirs: (id) => (id === "s1" ? ["/work/s1"] : []), repos: () => [] });
 
 describe("extension host", () => {
   it("activates extensions, collects agents and routes messages", async () => {

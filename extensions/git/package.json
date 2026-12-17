@@ -1,0 +1,24 @@
+{
+  "name": "@maalem/ext-git",
+  "private": true,
+  "type": "module",
+  "version": "0.0.0",
+  "description": "Commit graph, messages, diffs and blame of the workspace repositories",
+  "exports": {
+    "./daemon": "./src/daemon.ts",
+    "./ui": "./src/ui/index.ts"
+  },
+  "dependencies": {
+    "@maalem/ext-api": "workspace:*",
+    "zod": "^4.6.7"
+  },
+  "peerDependencies": {
+    "@lucide/vue": "^1.93.0",
+    "vue": "^3.5.44"
+  },
+  "devDependencies": {
+    "@lucide/vue": "^1.93.0",
+    "vue": "^3.5.44"
+  },
+  "license": "MIT"
+}

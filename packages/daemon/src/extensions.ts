@@ -57,7 +57,7 @@ export class ExtensionHost {
   private loaded = new Map<string, Loaded>();
   private failed: ExtensionSummary[] = [];
 
-  constructor(private opts: { dataDir: string; sessionDirs: (sessionId: string) => string[]; log?: (m: string) => void }) {}
+  constructor(private opts: { dataDir: string; sessionDirs: (sessionId: string) => string[]; repos: () => { id: string; name: string; path: string }[]; log?: (m: string) => void }) {}
 
   private log = (m: string) => this.opts.log?.(m);
 
@@ -107,7 +107,7 @@ export class ExtensionHost {
     try {
       if (!ID.test(ext.id)) throw new Error("invalid extension id");
       if (this.loaded.has(ext.id)) throw new Error("duplicate extension id");
-      const contrib = await ext.activate({ dataDir: this.opts.dataDir, config, log: (m) => this.log(`[${ext.id}] ${m}`), sessionDirs: this.opts.sessionDirs });
+      const contrib = await ext.activate({ dataDir: this.opts.dataDir, config, log: (m) => this.log(`[${ext.id}] ${m}`), sessionDirs: this.opts.sessionDirs, repos: this.opts.repos });
       for (const a of contrib.agents ?? []) {
         if (!ID.test(a.id)) throw new Error(`invalid agent id "${a.id}"`);
         if (this.provider(a.id)) throw new Error(`agent "${a.id}" is already provided by another extension`);

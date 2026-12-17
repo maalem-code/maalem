@@ -57,6 +57,8 @@ export interface DaemonContext {
   log(message: string): void;
   /** Directories of a session (its worktrees); empty when the session does not exist. */
   sessionDirs(sessionId: string): string[];
+  /** The registered repositories (their main checkouts). Extensions must only touch paths that come from here or from `sessionDirs`. */
+  repos(): { id: string; name: string; path: string }[];
 }
 
 /** One request coming from the UI. */
@@ -101,6 +103,8 @@ export interface UiApi {
   readonly vue: unknown;
   /** The session shown by the UI. A function so that it stays reactive when called from a component. */
   selectedSessionId(): string | null;
+  /** The repositories of the current workspace. A function so that it stays reactive when called from a component. */
+  workspaceRepos(): { id: string; name: string }[];
   /** Add a tab to the Preview view. */
   previewTab(tab: { id: string; label: string; component: UiComponent; order?: number }): void;
   /** Send an `ext` message to this extension's daemon half. */

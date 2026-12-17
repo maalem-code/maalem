@@ -11,6 +11,7 @@ extensions/
   claude-code/  agent: Claude Code through its ACP adapter
   acp-custom/   agents: any ACP-speaking CLI, declared in config.json
   android/      Preview tab: adb + emulator (daemon half and UI half)
+  git/          Preview tab: commit graph of the workspace repositories, messages, diffs, blame
 ```
 
 An extension has up to two halves:

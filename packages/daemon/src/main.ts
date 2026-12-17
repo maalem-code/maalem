@@ -145,6 +145,7 @@ const extHost = new ExtensionHost({
     const s = sessions.get(id);
     return s ? sessionDirs(s) : [];
   },
+  repos: () => store.listRepos().map((r) => ({ id: r.id, name: r.name, path: r.path })),
   log: (m) => console.log(`maalem: ${m}`),
 });
 await extHost.load(BUILTIN, await readConfig(store.dataDir));

@@ -50,7 +50,7 @@ export const useMaalem = defineStore("maalem", () => {
   // extensions loaded by the daemon, and the agents they provide
   const extensions = ref<ExtensionSummary[]>([]);
   const agents = ref<AgentSummary[]>([]);
-  extensionHost.connect({ send: (ext, type, data) => send({ t: "ext", ext, type, data }), selectedSessionId: () => selectedId.value });
+  extensionHost.connect({ send: (ext, type, data) => send({ t: "ext", ext, type, data }), selectedSessionId: () => selectedId.value, workspaceRepos: () => wsRepos.value.map((r) => ({ id: r.id, name: r.name })) });
   const previews = ref<Record<string, Extract<ServerMessage, { t: "preview" }>>>({});
   const containerLogs = ref<Record<string, string>>({});
   const apiSpecs = ref<Record<string, { source: string; spec: ApiSpec }>>({});
