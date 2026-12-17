@@ -1,0 +1,27 @@
+name: CI
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      # --ignore-scripts: no Electron binary download, the type packages are enough
+      - run: bun install --frozen-lockfile --ignore-scripts
+      - run: bun run typecheck
+      - run: bun test
+        working-directory: packages/daemon
+      - run: bunx vitest run
+        working-directory: packages/ui
+      - run: bun run build:ui
+      # end-to-end checks that need no agent
+      - run: git config --global user.email ci@example.invalid && git config --global user.name CI
+      - run: bun run e2e:auth

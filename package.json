@@ -32,5 +32,22 @@
   },
   "trustedDependencies": [
     "electron"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/maalem-code/maalem.git"
+  },
+  "homepage": "https://github.com/maalem-code/maalem#readme",
+  "bugs": {
+    "url": "https://github.com/maalem-code/maalem/issues"
+  },
+  "keywords": [
+    "acp",
+    "agents",
+    "ide",
+    "claude-code",
+    "worktree",
+    "code-review"
   ]
 }

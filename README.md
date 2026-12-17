@@ -1,5 +1,8 @@
 # Maalem
 
+> **Maalem** is an open-source IDE for teams where you *supervise coding agents instead of coding*: one git worktree per session, live diff review, multi-repo workspaces, approvals, and coordination between sessions, built on the [Agent Client Protocol](https://agentclientprotocol.com) (ACP). It runs as a Bun daemon (SQLite) with a Vue web UI and an optional Electron shell.
+> Status: early, pre-1.0. The documentation below is in French; see [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md) and the [MIT license](LICENSE).
+
 Superviser des agents de code (ACP) au lieu de coder : une session = un worktree git, relecture des diffs, coordination entre sessions, livraison par tâche.
 Détails d'architecture, sécurité et limites : [SPIKE.md](SPIKE.md).
 
@@ -53,3 +56,7 @@ bun run e2e:review /chemin/d/un/depot       # avec de vrais agents (les autres e
 ```
 
 Attention : un agent n'est pas confiné à son worktree et hérite de votre configuration Claude (connecteurs, Bash autorisé). Voir SPIKE.md, section « Accounts ».
+
+## Contribuer et licence
+
+Voir [CONTRIBUTING.md](CONTRIBUTING.md), [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) et [SECURITY.md](SECURITY.md). Licence [MIT](LICENSE).
