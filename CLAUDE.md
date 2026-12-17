@@ -1,0 +1,66 @@
+# CLAUDE.md
+
+Guidance for Claude Code (and any coding agent) working in this repository.
+
+## Language rules (read first)
+
+- **All code is in English**: identifiers, comments, log and error messages, test names, commit messages, branch names, PR titles and descriptions, and every new documentation file (`CONTRIBUTING.md`, `SECURITY.md`, `SPIKE.md`, …).
+- **Exception 1: the user interface text is French** for now (labels, tooltips, toasts, empty states). Keep it French and consistent with the existing vocabulary (Dépôts, Sessions, Tâches, Équipe, Aperçu, Livraison…). Do not translate it unless asked.
+- **Exception 2: `README.fr.md`** is the French copy of `README.md`. When you change one, change the other.
+- Do not leave French in identifiers, comments or commit messages, even in code that renders French text.
+- The maintainer talks to you in French; answer them in French, but write the repository in English.
+
+## What Maalem is
+
+An open-source, team-oriented IDE where the human **supervises coding agents instead of coding**. ACP (Agent Client Protocol) is at the core. One session = one agent process = one git worktree per repository. No language servers, no code editing by the user: the human reads, reviews diffs, comments, approves, and decides.
+
+## Stack and layout
+
+TypeScript everywhere. Bun for the daemon. SQLite (`bun:sqlite`, WAL). Vue 3 + Pinia + Tailwind v4 + shadcn-vue (Reka UI) + Shiki. Electron shell. Monorepo with Bun workspaces:
+
+- `packages/protocol`: zod schemas shared by daemon and UI (client/server messages, events). Change the protocol here first.
+- `packages/daemon`: HTTP static UI + WebSocket `/ws` + `/mcp/<sessionId>` + `/api/*`; ACP client (`session.ts`), store (`store.ts`), git (`git.ts`), review, coordination, delivery, preview, auth.
+- `packages/ui`: the web UI (`stores/maalem.ts`, `components/`, `lib/`).
+- `packages/desktop`: thin Electron shell (`dist/main.cjs`).
+- `scripts/`: end-to-end scripts (`*-e2e.ts`) and `login-link.ts`.
+- `SPIKE.md`: architecture, security model, verified behaviour, known limits. Update it when you change those.
+
+## Commands
+
+```bash
+bun install
+bun run start                      # builds the UI, starts the daemon on :4317 (data in ~/.maalem)
+MAALEM_DATA=$(mktemp -d) bun run start   # throwaway data: use this for every experiment
+bun run login-link                 # prints the sign-in link
+bun run typecheck                  # tsc (daemon, protocol), vue-tsc (ui), desktop
+(cd packages/daemon && bun test)
+(cd packages/ui && bunx vitest run)
+bun run build:ui                   # UI changes only need this plus a page reload
+bun run e2e:auth && bun run e2e:preview   # no agent needed; other e2e:* drive real agents
+```
+
+Daemon changes need a daemon restart; UI changes only need `build:ui` and a reload. Run `tsc` from the repository root.
+
+## Architecture decisions to keep
+
+- **Event log is the source of truth.** Everything a session does is an append-only event in the `events` table (ordered by `seq`: the table has no rowid). The UI folds events into state (`lib/transcript.ts`, `lib/sessionmeta.ts`, `lib/agentmap.ts`). Add an event type rather than ad-hoc state.
+- **The daemon is the authority.** Roles, permission modes, path confinement, and workspace scoping are enforced in the daemon, never only in the UI. `auto` and `bypassPermissions` modes are admin-only (`session_config` handler).
+- **Data model:** repos registry → workspaces (named set of repos; sessions and tasks are scoped to one) → tasks → sessions with N mounts (one worktree + branch per repo), review comments, coordination (shared contract, messages between sessions), delivery (commit, push, PR, merge), accounts (hashed `mlm_` tokens, admin/member, cookie `maalem_token`).
+- **ACP specifics** (`@agentclientprotocol/sdk`, adapter `@agentclientprotocol/claude-agent-acp`): one adapter process per session; model/effort/mode come from `configOptions` + `session/set_config_option`; quota via the unstable `quota/status` request and notification (custom handlers use the 3-argument `onNotification`); prompt suggestions need the client capability `session.promptSuggestions`; subagents are ordinary tool calls (`Agent`/`Task`) whose children carry `_meta.claudeCode.parentToolUseId`.
+- **Workspace belongs to the window** (VS Code model): `?w=<id>` in the URL, remembered in `sessionStorage`/`localStorage`. Several workspaces at once means several windows (Electron opens them).
+- **Sidebar order:** workspace selector, REPOSITORIES (VS Code-style explorer), SESSIONS, TASKS, then the team/user/logout footer pinned to the bottom. DÉPÔTS and SESSIONS fold; SESSIONS height is draggable; all of it is remembered in `localStorage` (`lib/layout.ts`).
+- **UI conventions:** Claude Code-like transcript (compact, tool rows grouped, relative age under old answers), VS Code-extension-like compact composer, popup menus for mode/model/effort (`PopupSelect`, `PillSelect`), right-click menus through `lib/contextmenu.ts` + `ContextMenu.vue`. The session "Code" tab keeps its own worktree explorer; the repository view must not draw a second tree.
+- **Preview panel:** previewed pages must not be same-origin with Maalem; the daemon's HTTP client is limited to loopback.
+- **Security reminders:** an agent is not confined to its worktree and inherits the user's Claude configuration. Tokens are stored hashed. Never log or print tokens, and never put them in URLs except the one-time `#token=` fragment sign-in link.
+
+## Working rules
+
+- **Never commit, push or publish unless the user explicitly asks.** After uncommitted work, offer to commit; do not do it. Commit messages: short imperative summary, then the why, and the `Co-Authored-By` trailer required by the session.
+- **Tests never touch real data or real repositories.** Use a scratch `MAALEM_DATA` and throwaway git repositories. Never add the user's own repositories to their Maalem registry as a test. Never touch their Docker containers.
+- Stop only processes you started (by pid or task id). The user's own daemon runs on port 4317 with data in `~/.maalem`.
+- Keep changes focused and typed. Add or update tests with the behaviour (`packages/*/src/*.test.ts`, `scripts/*-e2e.ts`). Before handing work back: `bun run typecheck`, daemon `bun test`, UI `vitest`, `bun run build:ui`, and look at UI changes in a browser at the width they target.
+- Be honest about what was not verified (for example: no real agent run, Electron not exercised, a feature unit-tested only).
+
+## Known gaps (do not claim these work)
+
+Prompt suggestions (Tab) are implemented but no real agent has produced one yet. The agent map is unit-tested only. Electron new-window handling is untested. Workspace tab mode is not built. Not built yet: Android emulator, native webviews, a remote-safe preview proxy, Electron packaging, message queueing while the agent works, SSO.

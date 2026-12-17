@@ -1,62 +1,65 @@
 # Maalem
 
-> **Maalem** is an open-source IDE for teams where you *supervise coding agents instead of coding*: one git worktree per session, live diff review, multi-repo workspaces, approvals, and coordination between sessions, built on the [Agent Client Protocol](https://agentclientprotocol.com) (ACP). It runs as a Bun daemon (SQLite) with a Vue web UI and an optional Electron shell.
-> Status: early, pre-1.0. The documentation below is in French; see [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md) and the [MIT license](LICENSE).
+**English** · [Français](README.fr.md)
 
-Superviser des agents de code (ACP) au lieu de coder : une session = un worktree git, relecture des diffs, coordination entre sessions, livraison par tâche.
-Détails d'architecture, sécurité et limites : [SPIKE.md](SPIKE.md).
+> **Maalem** is an open-source IDE for teams where you *supervise coding agents instead of coding*: one git worktree per session, live diff review, multi-repo workspaces, approvals, and coordination between sessions, built on the [Agent Client Protocol](https://agentclientprotocol.com) (ACP).
+> It runs as a Bun daemon (SQLite) with a Vue web UI and an optional Electron shell.
+> Status: early, pre-1.0.
 
-## Essayer en local
+Supervise coding agents (ACP) instead of coding: a session = a git worktree, diff review, coordination between sessions, delivery per task.
+Architecture, security and limits: [SPIKE.md](SPIKE.md).
 
-Prérequis : [Bun](https://bun.sh), git, et un Claude Code déjà connecté sur cette machine (l'adaptateur ACP réutilise votre connexion). Optionnels : `docker` (onglet Aperçu), `gh` (pull requests).
+## Try it locally
+
+Requirements: [Bun](https://bun.sh), git, and a Claude Code installation that is already signed in on this machine (the ACP adapter reuses your login). Optional: `docker` (Preview tab), `gh` (pull requests).
 
 ```bash
 bun install
 bun run start
 ```
 
-Au **premier lancement**, le terminal affiche un lien de connexion (`http://127.0.0.1:4317/#token=…`) : ouvrez-le une fois, vous êtes administrateur. Plus tard :
+On **first start**, the terminal prints a sign-in link (`http://127.0.0.1:4317/#token=…`): open it once and you are an administrator. Later:
 
 ```bash
-bun run login-link        # réaffiche le lien tant que le jeton d'origine n'a pas été renouvelé
+bun run login-link        # prints the link again as long as the original token has not been rotated
 ```
 
-Premiers pas dans l'interface :
-1. **Créez un workspace** (écran d'accueil) : il regroupe les dépôts d'un même projet, par exemple le back et le front.
-2. **Ajoutez-y un ou plusieurs dépôts** déjà commités : « Choisir un dossier… » parcourt les dossiers de la machine du daemon (les dépôts git sont repérés), ou saisissez un chemin.
-3. **Créez une session** (formulaire en bas de la barre latérale : cases des dépôts du workspace + consigne) : l'agent travaille dans son propre worktree par dépôt.
-4. Onglets de la session : **Transcript**, **Review (diff)** (commentaires de revue, « Envoyer la revue à l'agent »), **Code** (explorateur), **Aperçu** (serveurs, Docker, web, client API).
-5. **Tâches** (propres au workspace) : regrouper plusieurs sessions/dépôts, valider leurs messages et le contrat partagé, puis **Livraison** (commit, push, PR, fusion).
-6. **Équipe** : inviter quelqu'un (il reçoit un jeton). Seuls les administrateurs créent des workspaces et y ajoutent des dépôts.
+First steps in the interface:
+1. **Create a workspace** (welcome screen): it groups the repositories of one project, for example the back end and the front end.
+2. **Add one or more committed repositories** to it: "Choose a folder…" browses the folders of the daemon's machine (git repositories are recognised), or type a path.
+3. **Create a session** (the "+" of the SESSIONS block in the sidebar: tick the workspace's repositories and write an instruction): the agent works in its own worktree for each repository.
+4. Session tabs: **Transcript**, **Review** (review comments, "Send the review to the agent"), **Code** (explorer), **Preview** (servers, Docker, web, API client).
+5. **Tasks** (per workspace): group several sessions and repositories, validate their messages and the shared contract, then **Delivery** (commit, push, PR, merge).
+6. **Team**: invite someone (they receive a token). Only administrators create workspaces and add repositories to them.
 
-Le sélecteur en haut de la barre latérale change de workspace ; « Dépôts du workspace » permet de les parcourir en lecture seule, d'en ajouter ou d'en retirer.
+A workspace belongs to the window, as in VS Code: the selector at the top of the sidebar switches it, and the button next to it opens the workspace in a new window. The REPOSITORIES block shows each repository with its file tree (read-only); "+" adds or removes repositories.
 
-Données : `~/.maalem/` (SQLite, token du propriétaire, worktrees des sessions multi-dépôts). Autre dossier : `MAALEM_DATA=/chemin bun run start`. Autre port : `PORT=4400`.
-Pour un essai jetable : `MAALEM_DATA=$(mktemp -d) bun run start`.
+Data: `~/.maalem/` (SQLite, owner token, worktrees of multi-repo sessions). Another folder: `MAALEM_DATA=/path bun run start`. Another port: `PORT=4400`.
+For a throwaway try-out: `MAALEM_DATA=$(mktemp -d) bun run start`.
 
-## Version bureau (Electron)
+## Desktop app (Electron)
 
 ```bash
-bun run desktop                              # fenêtre sur le daemon local (démarré ou réutilisé), déjà connecté
-MAALEM_URL=https://hote:4317 bun run desktop # fenêtre sur un daemon distant (connexion avec votre jeton)
-MAALEM_DEBUG_PORT=9333 bun run desktop       # débogage Chromium sur 127.0.0.1:9333 (DevTools, scripts)
+bun run desktop                              # window on the local daemon (started or reused), already signed in
+MAALEM_URL=https://host:4317 bun run desktop # window on a remote daemon (sign in with your token)
+MAALEM_DEBUG_PORT=9333 bun run desktop       # Chromium debugging on 127.0.0.1:9333 (DevTools, scripts)
 ```
 
-La fenêtre est une simple coque : aucune API Node dans la page, pas de preload, navigation limitée à l'origine du daemon (les liens s'ouvrent dans le navigateur système). Le jeton du propriétaire devient un cookie HttpOnly, il n'apparaît dans aucune URL.
-Menu View → Toggle Developer Tools pour déboguer l'interface. Le daemon n'est arrêté à la fermeture que s'il a été démarré par la fenêtre.
+The window is a thin shell: no Node API in the page, no preload script, navigation limited to the daemon's origin (links open in the system browser). The owner token becomes an HttpOnly cookie and never appears in a URL.
+Use View → Toggle Developer Tools to debug the interface. On close, the daemon is stopped only if the window started it.
 
-## Vérifier
+## Check your changes
 
 ```bash
 bun run typecheck
 (cd packages/daemon && bun test)
 (cd packages/ui && bunx vitest run)
-bun run e2e:auth && bun run e2e:preview     # sans agent
-bun run e2e:review /chemin/d/un/depot       # avec de vrais agents (les autres e2e:* aussi)
+bun run e2e:auth && bun run e2e:preview     # no agent needed
+bun run e2e:review /path/to/a/repo          # with real agents (so are the other e2e:* scripts)
 ```
 
-Attention : un agent n'est pas confiné à son worktree et hérite de votre configuration Claude (connecteurs, Bash autorisé). Voir SPIKE.md, section « Accounts ».
+Warning: an agent is not confined to its worktree and inherits your Claude configuration (connectors, allowed Bash). See SPIKE.md, section "Accounts".
 
-## Contribuer et licence
+## Contributing and license
 
-Voir [CONTRIBUTING.md](CONTRIBUTING.md), [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) et [SECURITY.md](SECURITY.md). Licence [MIT](LICENSE).
+See [CONTRIBUTING.md](CONTRIBUTING.md), [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) and [SECURITY.md](SECURITY.md). Licensed under the [MIT license](LICENSE).
