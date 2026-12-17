@@ -23,7 +23,7 @@ jobs:
           - { name: Windows x64, os: windows-latest, args: --win --x64 }
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
       # The installers are named after the tag (v0.1.0 -> 0.1.0); a manual run keeps the version of package.json.
       - name: Version
