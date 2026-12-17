@@ -60,7 +60,7 @@ watch(() => props.text, render, { immediate: true });
 
 <template>
   <div
-    class="prose prose-sm prose-invert max-w-none prose-code:before:content-none prose-code:after:content-none prose-pre:p-0 prose-pre:bg-transparent [&_.md-code]:my-3 [&_.md-code_pre]:overflow-x-auto [&_.md-code_pre]:rounded-md [&_.md-code_pre]:border [&_.md-code_pre]:p-3 [&_.md-code_pre]:text-xs [&_:not(pre)>code]:rounded [&_:not(pre)>code]:bg-muted [&_:not(pre)>code]:px-1 [&_:not(pre)>code]:py-0.5 [&_:not(pre)>code]:text-[0.85em]"
+    class="prose prose-sm prose-invert max-w-none prose-p:my-1.5 prose-p:leading-[1.55] prose-ul:my-1.5 prose-ol:my-1.5 prose-li:my-0 prose-li:leading-[1.5] prose-headings:mb-1 prose-headings:mt-3 prose-hr:my-3 prose-blockquote:my-2 prose-code:before:content-none prose-code:after:content-none prose-pre:p-0 prose-pre:bg-transparent [&_.md-code]:my-2 [&_.md-code_pre]:overflow-x-auto [&_.md-code_pre]:rounded-md [&_.md-code_pre]:border [&_.md-code_pre]:p-3 [&_.md-code_pre]:text-xs [&_:not(pre)>code]:rounded [&_:not(pre)>code]:bg-muted [&_:not(pre)>code]:px-1 [&_:not(pre)>code]:py-0.5 [&_:not(pre)>code]:text-[0.85em]"
     v-html="html"
   />
 </template>

@@ -240,6 +240,17 @@ The owner token is written as an HttpOnly SameSite=Strict cookie (never in a URL
 Not done: packaging (electron-builder + compiling the daemon with `bun build --compile` so no Bun install is needed; code signing/notarization), auto-update, native menus/notifications, window-state memory,
 a native folder picker (the daemon may be remote, so the in-app picker stays).
 
+## Chat: options, usage, approvals
+
+Everything comes from what the agent already says over ACP; Maalem invents nothing.
+- **Options (model, effort, permission mode, fast…)**: the adapter lists them as `configOptions` (new/load/resume responses and `config_option_update`). The composer footer shows model / effort / mode as selects and the rest in a popover;
+  changing one sends `session/set_config_option` (only between turns). "Stop asking" modes (`auto`, `bypassPermissions`) are admin-only, enforced by the daemon, not just hidden in the UI.
+- **Usage**: `usage_update` gives context used/size and the session's cost; the turn response gives tokens (input/output/cache). Folded from the event log by `lib/sessionmeta.ts`, so it survives restarts.
+- **Account limits**: the unstable `quota/status` request (and `quota/status_update` pushes) returns pools and meters (5-hour window, weekly, per-model weekly, extra usage) with percentages and reset times; read when the panel opens.
+- **Approvals**: a card says what the agent wants (run a command / edit a file…) and shows the command or the diff itself; Autoriser / Toujours autoriser / Refuser; once decided it collapses to one line.
+- Verified by `scripts/preview-e2e.ts` against the real adapter (model list, model and effort change, unknown option refused, quota read) and in the browser with a real permission request.
+- Not done: queued messages during a turn, per-message token counts, quota history, choosing the model before the first message of a session.
+
 ## Findings that change the design
 
 1. **The adapter starts in `auto` mode** (Claude decides permissions itself). Maalem must force

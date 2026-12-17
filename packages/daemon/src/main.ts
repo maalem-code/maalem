@@ -65,6 +65,7 @@ const coordinator = new Coordinator({
   },
 });
 Session.mcpServersFor = (id) => [coordinator.mcpServer(id)];
+Session.onQuota = (pools) => broadcast({ t: "quota", pools });
 Session.isOwnTool = (params) => coordinator.isOwnTool(params);
 
 const pushDelivery = async (taskId: string, only?: WebSocket) => {
@@ -574,6 +575,17 @@ wss.on("connection", (ws, req) => {
           break;
         case "delivery_merge":
           await delivery.merge(m.session, m.mount, m.message, m.ignoreOrder, { name: me.name, ...(me.email ? { email: me.email } : {}) });
+          break;
+        case "session_config": {
+          // Maalem is about control: only an admin may switch the agent to a mode that stops asking or decides for itself.
+          if (m.configId === "mode" && (m.value === "bypassPermissions" || m.value === "auto") && !can.manageRepos(me))
+            throw new Error("only an admin can let the agent act without asking");
+          await s!.setConfigOption(m.configId, m.value);
+          broadcast({ t: "sessions", list: listSessions() });
+          break;
+        }
+        case "quota_status":
+          send(ws, { t: "quota", pools: await s!.quotaStatus() });
           break;
         case "session_task":
           if (m.taskId && !store.listTasks().some((t) => t.id === m.taskId)) throw new Error(`unknown task ${m.taskId}`);

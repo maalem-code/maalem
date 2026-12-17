@@ -93,6 +93,10 @@ export const ClientMessage = z.discriminatedUnion("t", [
     ignoreOrder: z.boolean().optional(),
   }),
   /** Attach an existing session to a task (or detach with null). */
+  /** Change a session option the agent exposes (model, effort, permission mode, …). */
+  z.object({ t: z.literal("session_config"), session: sessionId, configId: z.string().min(1), value: z.union([z.string(), z.boolean()]) }),
+  /** Ask the agent for the account's usage limits (plan windows, per-model weekly limits). */
+  z.object({ t: z.literal("quota_status"), session: sessionId }),
   z.object({ t: z.literal("session_task"), session: sessionId, taskId: z.string().nullable() }),
   z.object({ t: z.literal("prompt"), session: sessionId, text: z.string().min(1) }),
   /** optionId = null/absent means "refuse / cancel". */
@@ -239,6 +243,27 @@ export interface RepoInfo {
   createdAt: number;
 }
 
+/** An allowance usage counts against (plan, per-model weekly limit, extra usage credits), as the agent reports it. */
+export interface QuotaPoolInfo {
+  poolId: string;
+  label?: string | null;
+  description?: string | null;
+  state?: string | null;
+  meters: {
+    meterId: string;
+    label?: string | null;
+    usedPercent?: number | null;
+    used?: number | null;
+    limit?: number | null;
+    remaining?: number | null;
+    unit?: string | null;
+    /** ISO-8601 duration of the window (PT5H, P7D). */
+    window?: string | null;
+    status?: string | null;
+    resetsAt?: string | null;
+  }[];
+}
+
 export interface WorkspaceInfo {
   id: string;
   name: string;
@@ -377,6 +402,7 @@ export type ServerMessage =
   | { t: "event"; session: string; ev: SessionEvent; replay?: boolean }
   | { t: "repos"; list: RepoInfo[] }
   | { t: "workspaces"; list: WorkspaceInfo[] }
+  | { t: "quota"; pools: QuotaPoolInfo[] }
   | { t: "tasks"; list: TaskInfo[] }
   | { t: "handoffs"; list: HandoffInfo[] }
   | { t: "preview"; session: string; mine: PreviewPort[]; others: PreviewPort[]; docker: { ok: true; containers: PreviewContainer[] } | { ok: false; reason: string } }

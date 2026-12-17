@@ -1,8 +1,9 @@
-import type { ApiResult, ApiSpec, ClientMessage, ContractVersion, DeliveryItem, UserInfo, HandoffInfo, RepoInfo, ReviewComment, ServerMessage, SessionEvent, SessionSummary, TaskInfo, WorkspaceInfo } from "@maalem/protocol";
+import type { ApiResult, ApiSpec, ClientMessage, ContractVersion, DeliveryItem, UserInfo, HandoffInfo, RepoInfo, ReviewComment, ServerMessage, SessionEvent, QuotaPoolInfo, SessionSummary, TaskInfo, WorkspaceInfo } from "@maalem/protocol";
 import { defineStore } from "pinia";
 import { computed, ref, watch } from "vue";
 import { toast } from "vue-sonner";
 import { buildTranscript } from "@/lib/transcript";
+import { sessionMeta } from "@/lib/sessionmeta";
 
 export const useMaalem = defineStore("maalem", () => {
   const connected = ref(false);
@@ -62,6 +63,11 @@ export const useMaalem = defineStore("maalem", () => {
   let ws: WebSocket | undefined;
 
   const selected = computed(() => sessions.value.find((s) => s.id === selectedId.value) ?? null);
+  const meta = computed(() => sessionMeta(events.value[selectedId.value ?? ""] ?? []));
+  /** The account's usage limits, as last read from (or pushed by) the agent. */
+  const quota = ref<QuotaPoolInfo[] | null>(null);
+  const fetchQuota = () => selectedId.value && send({ t: "quota_status", session: selectedId.value });
+  const setConfig = (configId: string, value: string | boolean) => selectedId.value && send({ t: "session_config", session: selectedId.value, configId, value });
   const transcript = computed(() => buildTranscript(events.value[selectedId.value ?? ""] ?? []));
   const pendingTotal = computed(() => sessions.value.reduce((n, s) => n + s.pendingApprovals, 0));
 
@@ -139,6 +145,9 @@ export const useMaalem = defineStore("maalem", () => {
         break;
       case "contract":
         contracts.value[msg.taskId] = msg.versions;
+        break;
+      case "quota":
+        quota.value = msg.pools;
         break;
       case "workspaces":
         workspaces.value = msg.list;
@@ -367,5 +376,5 @@ export const useMaalem = defineStore("maalem", () => {
     if (selectedId.value) send({ t: "cancel", session: selectedId.value });
   }
 
-  return { workspaces, workspace, wsRepos, wsSessions, wsTasks, showWorkspace, openWorkspace, createWorkspace, renameWorkspace, deleteWorkspace, addWorkspaceRepo, removeWorkspaceRepo, dirListing, listDirs, repoFiles, browseRepo, refreshRepo, openRepoFile, repoCurrent, previews, containerLogs, apiSpecs, apiResponses, scanPreview, dockerLogs, dockerAction, loadApi, apiRequest, changedFiles, auth, loginError, me, users, issued, login, logout, userName, isAdmin, showTeam, teamAction, dismissIssued, delivery, inspectDelivery, setTaskOrder, deliver, handoffs, contracts, pendingHandoffs, decideHandoff, saveContract, sessionLabel, repos, tasks, view, showTask, addRepo, removeRepo, createTask, updateTask, deleteTask, setSessionTask, taskOf, connected, sessions, selectedId, selected, events, diffs, defaultRepo, files, openPath, sessionComments, openComments, addComment, removeComment, setCommentStatus, sendReview, currentFile, loadFiles, openFile, transcript, pendingTotal, init, select, refreshDiff, createSession, prompt, decide, cancel, resume };
+  return { meta, quota, fetchQuota, setConfig, workspaces, workspace, wsRepos, wsSessions, wsTasks, showWorkspace, openWorkspace, createWorkspace, renameWorkspace, deleteWorkspace, addWorkspaceRepo, removeWorkspaceRepo, dirListing, listDirs, repoFiles, browseRepo, refreshRepo, openRepoFile, repoCurrent, previews, containerLogs, apiSpecs, apiResponses, scanPreview, dockerLogs, dockerAction, loadApi, apiRequest, changedFiles, auth, loginError, me, users, issued, login, logout, userName, isAdmin, showTeam, teamAction, dismissIssued, delivery, inspectDelivery, setTaskOrder, deliver, handoffs, contracts, pendingHandoffs, decideHandoff, saveContract, sessionLabel, repos, tasks, view, showTask, addRepo, removeRepo, createTask, updateTask, deleteTask, setSessionTask, taskOf, connected, sessions, selectedId, selected, events, diffs, defaultRepo, files, openPath, sessionComments, openComments, addComment, removeComment, setCommentStatus, sendReview, currentFile, loadFiles, openFile, transcript, pendingTotal, init, select, refreshDiff, createSession, prompt, decide, cancel, resume };
 });

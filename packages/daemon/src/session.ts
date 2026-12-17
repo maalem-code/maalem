@@ -6,7 +6,7 @@ import path from "node:path";
 import { Readable, Writable } from "node:stream";
 import { fileURLToPath } from "node:url";
 import * as acp from "@agentclientprotocol/sdk";
-import type { MountInfo, RepoInfo, SessionEvent, SessionState, SessionSummary } from "@maalem/protocol";
+import type { MountInfo, QuotaPoolInfo, RepoInfo, SessionEvent, SessionState, SessionSummary } from "@maalem/protocol";
 import { listCheckout, readConfined, type CheckoutFiles } from "./browse.js";
 import { createWorktree, diffAgainstBase, git, removeWorktree, statusShort, type Worktree } from "./git.js";
 import type { SessionRow, Store } from "./store.js";
@@ -38,6 +38,8 @@ export class Session {
   /** Supplies the MCP servers (our coordination tools) for a session; set once by the daemon. */
   static mcpServersFor?: (sessionId: string) => McpServerConfig[];
   /** Decides whether a permission request is one of our own coordination tools (their real gate is the human handoff approval). */
+  /** Account quota pushed by the agent (`quota/status_update`). */
+  static onQuota?: (pools: QuotaPoolInfo[]) => void;
   static isOwnTool?: (params: acp.RequestPermissionRequest) => boolean;
 
   readonly id: string;
@@ -255,6 +257,10 @@ export class Session {
         if (this.replaying) return; // history we already stored
         this.emit("update", params.update);
       })
+      // quota/status_update is an unstable ACP notification: custom method, so it brings its own parser
+      .onNotification<{ pools?: QuotaPoolInfo[] }>("quota/status_update", (raw) => (raw ?? {}) as { pools?: QuotaPoolInfo[] }, ({ params }) => {
+        if (params.pools) Session.onQuota?.(params.pools);
+      })
       .onRequest(acp.methods.client.session.requestPermission, ({ params }) => this.askPermission(params))
       .onRequest(acp.methods.client.fs.readTextFile, async ({ params }) => {
         const p = this.scoped(params.path);
@@ -282,7 +288,8 @@ export class Session {
 
     const init = await this.conn.agent.request(acp.methods.agent.initialize, {
       protocolVersion: acp.PROTOCOL_VERSION,
-      clientCapabilities: { fs: { readTextFile: true, writeTextFile: true } },
+      // promptSuggestions: the agent may predict the user's next message (offered in the composer, accepted with Tab)
+      clientCapabilities: { fs: { readTextFile: true, writeTextFile: true }, session: { promptSuggestions: {} } } as acp.ClientCapabilities,
       clientInfo: { name: "maalem", version: "0.0.0" },
     });
     this.agentCaps = init.agentCapabilities ?? undefined;
@@ -294,21 +301,26 @@ export class Session {
     const agent = this.conn!.agent;
     const cwd = this.cwd;
     let modes: acp.SessionModeState | null | undefined;
+    let configOptions: unknown;
 
     if (this.acpSessionId) {
       try {
         if (this.agentCaps?.sessionCapabilities?.resume) {
           // Restores the agent's context without replaying the conversation to us.
-          modes = (await agent.request(acp.methods.agent.session.resume, { sessionId: this.acpSessionId, cwd, mcpServers: this.mcpServers() })).modes;
-          this.emit("session_resumed", { acpSessionId: this.acpSessionId, via: "resume" });
+          const r = await agent.request(acp.methods.agent.session.resume, { sessionId: this.acpSessionId, cwd, mcpServers: this.mcpServers() });
+          modes = r.modes;
+          configOptions = (r as { configOptions?: unknown }).configOptions;
+          this.emit("session_resumed", { acpSessionId: this.acpSessionId, via: "resume", configOptions: configOptions ?? null });
         } else if (this.agentCaps?.loadSession) {
           this.replaying = true;
           try {
-            modes = (await agent.request(acp.methods.agent.session.load, { sessionId: this.acpSessionId, cwd, mcpServers: this.mcpServers() }))?.modes;
+            const r = await agent.request(acp.methods.agent.session.load, { sessionId: this.acpSessionId, cwd, mcpServers: this.mcpServers() });
+            modes = r?.modes;
+            configOptions = (r as { configOptions?: unknown } | undefined)?.configOptions;
           } finally {
             this.replaying = false;
           }
-          this.emit("session_resumed", { acpSessionId: this.acpSessionId, via: "load" });
+          this.emit("session_resumed", { acpSessionId: this.acpSessionId, via: "load", configOptions: configOptions ?? null });
         } else {
           throw new Error("agent cannot resume sessions");
         }
@@ -323,7 +335,7 @@ export class Session {
     const created = await agent.request(acp.methods.agent.session.new, { cwd, mcpServers: this.mcpServers() });
     this.acpSessionId = created.sessionId;
     this.store.updateSession(this.id, { acp_session_id: created.sessionId });
-    this.emit("session_created", { acpSessionId: created.sessionId, modes: created.modes ?? null });
+    this.emit("session_created", { acpSessionId: created.sessionId, modes: created.modes ?? null, configOptions: (created as { configOptions?: unknown }).configOptions ?? null });
     await this.applyMode(created.modes);
   }
 
@@ -485,13 +497,38 @@ export class Session {
         sessionId: this.acpSessionId,
         prompt: [{ type: "text", text }],
       });
-      this.emit("turn_end", { stopReason: res.stopReason });
+      // tokens of the turn: `usage` on the response, and the adapter's per-model tally in `_meta.quota`
+      const r = res as { usage?: unknown; _meta?: { quota?: unknown } | null };
+      this.emit("turn_end", { stopReason: res.stopReason, usage: r.usage ?? null, quota: r._meta?.quota ?? null });
       this.setState("idle");
     } catch (err) {
       if (this.expectedExit) return; // we stopped the agent on purpose (suspend / close)
       this.emit("error", { message: errMsg(err) });
       this.setState("failed");
     }
+  }
+
+  /** Model, effort, permission mode… : whatever the agent lists in its config options. */
+  async setConfigOption(configId: string, value: string | boolean): Promise<void> {
+    if (this.state === "working" || this.state === "waiting-approval") throw new Error("wait for the current turn to end (or interrupt it) before changing options");
+    await this.resume();
+    if (!this.conn || !this.acpSessionId) throw new Error("agent not ready");
+    const res = await this.conn.agent.request(
+      acp.methods.agent.session.setConfigOption,
+      (typeof value === "boolean" ? { sessionId: this.acpSessionId, configId, type: "boolean", value } : { sessionId: this.acpSessionId, configId, value }) as never,
+    );
+    this.emit("update", { sessionUpdate: "config_option_update", configOptions: (res as { configOptions: unknown }).configOptions });
+    if (configId === "mode" && typeof value === "string") {
+      this.store.updateSession(this.id, { mode: value });
+      this.emit("mode", { mode: value });
+    }
+  }
+
+  /** The account's usage limits, read through this session's agent. Empty when the agent has none. */
+  async quotaStatus(): Promise<QuotaPoolInfo[]> {
+    if (!this.conn || !this.agentCaps || !("quota" in (this.agentCaps as object))) return [];
+    const res = (await this.conn.agent.request<{ pools?: QuotaPoolInfo[] }>("quota/status", {}));
+    return res.pools ?? [];
   }
 
   async cancel(): Promise<void> {

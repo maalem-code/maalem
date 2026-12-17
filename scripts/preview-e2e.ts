@@ -53,6 +53,8 @@ class Client {
   repoFiles: any;
   dirs: any;
   workspaces: any[] = [];
+  events: Record<string, any[]> = {};
+  quota?: any[];
   repoFile: any;
   repos: any[] = [];
   logs: any[] = [];
@@ -77,6 +79,8 @@ class Client {
       else if (m.t === "comments") this.comments[m.session] = m.list;
       else if (m.t === "dir_list") this.dirs = m;
       else if (m.t === "workspaces") this.workspaces = m.list;
+      else if (m.t === "event") (this.events[m.session] ??= []).push(m.ev);
+      else if (m.t === "quota") this.quota = m.pools;
       else if (m.t === "repo_files") this.repoFiles = m;
       else if (m.t === "repo_file") this.repoFile = m;
       else if (m.t === "preview") this.previews[m.session] = m;
@@ -128,6 +132,26 @@ try {
   const S = c.sessions[0].id as string;
   await c.waitFor("idle", () => c.sessions.find((s) => s.id === S)?.state === "idle", 60_000);
   const wt = c.sessions[0].mounts[0].worktree as string;
+
+  // ---- agent options: model / effort / mode, usage limits
+  const lastOptions = () => [...(c.events[S] ?? [])].reverse().find((e) => e.kind === "update" && e.data?.sessionUpdate === "config_option_update")?.data.configOptions as any[] | undefined;
+  await c.waitFor("config options", () => !!lastOptions(), 20_000);
+  const model = lastOptions()!.find((o) => o.id === "model");
+  check(!!model && model.options.length > 1, "the agent's model list is exposed", `current=${model?.currentValue}`);
+  const other = model.options.find((o: any) => o.value !== model.currentValue && o.value !== "default");
+  c.send({ t: "session_config", session: S, configId: "model", value: other.value });
+  await c.waitFor("model change", () => lastOptions()!.find((o) => o.id === "model").currentValue === other.value, 20_000);
+  check(true, "the model can be changed from Maalem", `${model.currentValue} -> ${other.value}`);
+  c.send({ t: "session_config", session: S, configId: "model", value: model.currentValue });
+  await c.waitFor("model restored", () => lastOptions()!.find((o) => o.id === "model").currentValue === model.currentValue, 20_000);
+  c.send({ t: "session_config", session: S, configId: "effort", value: "low" });
+  await c.waitFor("effort change", () => lastOptions()!.find((o) => o.id === "effort").currentValue === "low", 20_000);
+  check(true, "the effort level can be changed");
+  await c.expectError("an unknown option is refused by the agent", () => c.send({ t: "session_config", session: S, configId: "nope", value: "x" }), "");
+  c.errors.length = 0;
+  c.send({ t: "quota_status", session: S });
+  await c.waitFor("quota", () => !!c.quota, 30_000);
+  check(Array.isArray(c.quota), "the account's usage limits are readable", `${c.quota!.length} pool(s): ${c.quota!.map((p: any) => `${p.poolId}[${(p.meters ?? []).map((m: any) => m.meterId + ":" + m.usedPercent).join(",")}]`).join(" ")}`);
 
   // an "app" the agent would have started: a server whose working directory is the worktree, serving an OpenAPI document
   writeFileSync(path.join(wt, "openapi.yaml"), "openapi: 3.0.0\ninfo:\n  title: Demo\n  version: '1'\npaths:\n  /hello:\n    get:\n      summary: Say hello\n      parameters:\n        - {name: who, in: query, schema: {type: string, default: world}}\n");

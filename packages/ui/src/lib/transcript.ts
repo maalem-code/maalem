@@ -2,15 +2,37 @@ import type { PermissionEventData, PermissionOption, SessionEvent } from "@maale
 
 export type TranscriptItem =
   | { kind: "user"; key: string; text: string; by?: string }
-  | { kind: "agent"; key: string; text: string }
+  | { kind: "agent"; key: string; text: string; /** when the last chunk of this answer arrived */ ts: number }
   | { kind: "thought"; key: string; text: string }
-  | { kind: "tool"; key: string; title: string; toolKind: string; status: string }
+  | {
+      kind: "tool";
+      key: string;
+      title: string;
+      toolKind: string;
+      status: string;
+      /** Agent-side tool name (Bash, Read, Edit…), when the adapter says it. */
+      name?: string;
+      input?: Record<string, unknown>;
+      /** Text the tool returned (code fences stripped). */
+      output?: string;
+      /** File edits the tool proposes or made. */
+      diffs: { path: string; oldText: string; newText: string }[];
+      path?: string;
+      /** The tool call id the agent knows it by. */
+      id?: string;
+      /** What a subagent did, when this call started one. */
+      children: ToolItem[];
+      startedAt: number;
+      endedAt?: number;
+    }
   | {
       kind: "permission";
       key: string;
       id: string;
       title: string;
       rawInput?: unknown;
+      toolKind?: string;
+      diffs: { path: string; oldText: string; newText: string }[];
       options: PermissionOption[];
       resolved: boolean;
       chosen?: string | null;
@@ -19,14 +41,52 @@ export type TranscriptItem =
   | { kind: "plan"; key: string; entries: { content: string; status: string }[] }
   | { kind: "note"; key: string; text: string; tone?: "error" };
 
+interface ToolContent {
+  type?: string;
+  path?: string;
+  oldText?: string | null;
+  newText?: string;
+  content?: { text?: string };
+}
+
 interface Update {
   sessionUpdate?: string;
-  content?: { text?: string };
+  /** A text chunk for messages, a list of blocks for tool calls. */
+  content?: { text?: string } | ToolContent[];
   toolCallId?: string;
   title?: string;
   kind?: string;
   status?: string;
   entries?: { content: string; status: string }[];
+  name?: string;
+  rawInput?: unknown;
+  locations?: { path?: string }[];
+  _meta?: { claudeCode?: { toolName?: string; parentToolUseId?: string | null } };
+}
+
+export type ToolItem = Extract<TranscriptItem, { kind: "tool" }>;
+
+const unfence = (t: string) => t.replace(/^```[^\n]*\n/, "").replace(/\n?```\s*$/, "");
+
+/** Merge what a tool_call / tool_call_update carries into the tool row (later updates win). */
+function mergeTool(t: ToolItem, u: Update): void {
+  if (u.title) t.title = u.title;
+  if (u.status) t.status = u.status;
+  if (u.kind) t.toolKind = u.kind;
+  const name = u.name ?? u._meta?.claudeCode?.toolName;
+  if (name) t.name = name;
+  if (u.rawInput && typeof u.rawInput === "object" && Object.keys(u.rawInput).length) t.input = u.rawInput as Record<string, unknown>;
+  if (u.locations?.[0]?.path) t.path = u.locations[0].path;
+  for (const c of Array.isArray(u.content) ? u.content : []) {
+    if (c.type === "diff" && c.path) {
+      const d = { path: c.path, oldText: c.oldText ?? "", newText: c.newText ?? "" };
+      const i = t.diffs.findIndex((x) => x.path === d.path);
+      if (i >= 0) t.diffs[i] = d;
+      else t.diffs.push(d);
+    } else if (c.content?.text) {
+      t.output = unfence(c.content.text);
+    }
+  }
 }
 
 /** Fold the append-only event log into what a human wants to read. */
@@ -47,26 +107,31 @@ export function buildTranscript(events: SessionEvent[]): TranscriptItem[] {
         break;
       case "update": {
         const u = ev.data as Update;
+        // what a subagent says or thinks belongs to its own run, not to the conversation
+        if (u._meta?.claudeCode?.parentToolUseId && /^agent_(message|thought)_chunk$/.test(u.sessionUpdate ?? "")) break;
         if (u.sessionUpdate === "agent_message_chunk" || u.sessionUpdate === "agent_thought_chunk") {
           const kind = u.sessionUpdate === "agent_thought_chunk" ? "thought" : "agent";
           const reuse = streaming && streaming.kind === kind ? streaming : null;
-          const cur: Streaming = reuse ?? (kind === "agent" ? { kind: "agent", key, text: "" } : { kind: "thought", key, text: "" });
+          const cur: Streaming = reuse ?? (kind === "agent" ? { kind: "agent", key, text: "", ts: ev.ts } : { kind: "thought", key, text: "" });
           if (!reuse) {
             streaming = cur;
             out.push(cur);
           }
-          cur.text += u.content?.text ?? "";
+          if (cur.kind === "agent") cur.ts = ev.ts;
+          cur.text += (Array.isArray(u.content) ? undefined : u.content?.text) ?? "";
         } else if (u.sessionUpdate === "tool_call" && u.toolCallId) {
           streaming = null;
-          const t = { kind: "tool" as const, key, title: u.title ?? "", toolKind: u.kind ?? "other", status: u.status ?? "pending" };
+          const t: ToolItem = { kind: "tool", key, id: u.toolCallId, title: "", toolKind: "other", status: "pending", diffs: [], children: [], startedAt: ev.ts };
+          mergeTool(t, u);
           tools.set(u.toolCallId, t);
-          out.push(t);
+          const parent = u._meta?.claudeCode?.parentToolUseId ? tools.get(u._meta.claudeCode.parentToolUseId) : undefined;
+          if (parent) parent.children.push(t);
+          else out.push(t);
         } else if (u.sessionUpdate === "tool_call_update" && u.toolCallId) {
           const t = tools.get(u.toolCallId);
           if (t) {
-            if (u.title) t.title = u.title;
-            if (u.status) t.status = u.status;
-            if (u.kind) t.toolKind = u.kind;
+            mergeTool(t, u);
+            if (u.status === "completed" || u.status === "failed") t.endedAt = ev.ts;
           }
         } else if (u.sessionUpdate === "plan") {
           streaming = null;
@@ -83,6 +148,8 @@ export function buildTranscript(events: SessionEvent[]): TranscriptItem[] {
           id: p.id,
           title: p.toolCall?.title ?? p.toolCall?.kind ?? "action",
           rawInput: p.toolCall?.rawInput,
+          toolKind: p.toolCall?.kind ?? undefined,
+          diffs: ((p.toolCall as { content?: ToolContent[] } | undefined)?.content ?? []).flatMap((c) => (c.type === "diff" && c.path ? [{ path: c.path, oldText: c.oldText ?? "", newText: c.newText ?? "" }] : [])),
           options: p.options,
           resolved: false,
         };
@@ -101,7 +168,8 @@ export function buildTranscript(events: SessionEvent[]): TranscriptItem[] {
       }
       case "turn_end":
         streaming = null;
-        out.push({ kind: "note", key, text: `fin du tour (${String(d.stopReason)})` });
+        // a normal end of turn is the absence of activity, not an event worth a line
+        if (d.stopReason !== "end_turn") out.push({ kind: "note", key, text: `fin du tour (${String(d.stopReason)})` });
         break;
       case "error":
         out.push({ kind: "note", key, text: String(d.message), tone: "error" });
