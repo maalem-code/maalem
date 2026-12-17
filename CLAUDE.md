@@ -22,7 +22,7 @@ TypeScript everywhere. Bun for the daemon. SQLite (`bun:sqlite`, WAL). Vue 3 + P
 - `extensions/*`: built-in extensions (`api` = the types, `claude-code`, `acp-custom`, `android`). See `docs/EXTENSIONS.md`.
 - `packages/daemon`: HTTP static UI + WebSocket `/ws` + `/mcp/<sessionId>` + `/api/*`; ACP client (`session.ts`), store (`store.ts`), git (`git.ts`), review, coordination, delivery, preview, auth.
 - `packages/ui`: the web UI (`stores/maalem.ts`, `components/`, `lib/`).
-- `packages/desktop`: thin Electron shell (`dist/main.cjs`).
+- `packages/desktop`: thin Electron shell (`dist/main.cjs`). Packaged by electron-builder with `scripts/stage-desktop.ts` (bundled daemon + Claude adapter + UI + Bun in `resources/`); releases via `.github/workflows/release.yml` on `v*` tags, see `docs/RELEASING.md` (unsigned; only macOS arm64 was run locally).
 - `scripts/`: end-to-end scripts (`*-e2e.ts`) and `login-link.ts`.
 - `SPIKE.md`: architecture, security model, verified behaviour, known limits. Update it when you change those.
 

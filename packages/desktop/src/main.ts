@@ -16,7 +16,10 @@ import { app, BrowserWindow, dialog, Menu, session, shell } from "electron";
 
 const COOKIE = "maalem_token";
 const dataDir = process.env.MAALEM_DATA ?? path.join(os.homedir(), ".maalem");
-const daemonEntry = path.resolve(__dirname, "../../daemon/src/main.ts");
+// Packaged app: electron-builder puts the bundled daemon, the UI and a Bun binary in resources/ (see scripts/stage-desktop.ts).
+// From the repository: the daemon runs from its sources.
+const daemonEntry = app.isPackaged ? path.join(process.resourcesPath, "daemon", "daemon.js") : path.resolve(__dirname, "../../daemon/src/main.ts");
+const bundledUi = app.isPackaged ? path.join(process.resourcesPath, "ui") : undefined;
 
 if (process.env.MAALEM_DEBUG_PORT) app.commandLine.appendSwitch("remote-debugging-port", process.env.MAALEM_DEBUG_PORT);
 if (!app.requestSingleInstanceLock()) app.quit();
@@ -48,9 +51,16 @@ async function isMaalem(base: string): Promise<boolean> {
 }
 
 function findBun(): string {
-  const candidates = [process.env.MAALEM_BUN, path.join(process.resourcesPath ?? "", "bun"), "/opt/homebrew/bin/bun", "/usr/local/bin/bun", path.join(os.homedir(), ".bun/bin/bun")];
+  const candidates = [process.env.MAALEM_BUN, path.join(process.resourcesPath ?? "", process.platform === "win32" ? "bun.exe" : "bun"), "/opt/homebrew/bin/bun", "/usr/local/bin/bun", path.join(os.homedir(), ".bun/bin/bun")];
   for (const c of candidates) if (c && existsSync(c)) return c;
   throw new Error("Bun not found. Install it (https://bun.sh) or set MAALEM_BUN to its path.");
+}
+
+/** A packaged app launched from the Dock/Finder gets a minimal PATH: add the usual places of `node` (the Claude adapter needs it), git, gh. */
+function withToolPaths(current = ""): string {
+  if (process.platform === "win32") return current;
+  const extra = ["/opt/homebrew/bin", "/usr/local/bin", path.join(os.homedir(), ".bun/bin"), path.join(os.homedir(), ".local/bin")];
+  return [...current.split(":").filter(Boolean), ...extra.filter((e) => !current.split(":").includes(e))].join(":");
 }
 
 /** Local daemon: reuse the one on the default port, else start our own (and stop it on quit). */
@@ -59,7 +69,7 @@ async function localBase(): Promise<string> {
   if (await isMaalem(`http://127.0.0.1:${wanted}`)) return `http://127.0.0.1:${wanted}`;
   const port = (await new Promise<boolean>((r) => net.connect(wanted, "127.0.0.1").once("connect", () => r(true)).once("error", () => r(false)))) ? await freePort() : wanted;
   if (!existsSync(daemonEntry)) throw new Error(`Daemon sources not found at ${daemonEntry}`);
-  daemon = spawn(findBun(), [daemonEntry], { env: { ...process.env, PORT: String(port), MAALEM_DATA: dataDir }, stdio: ["ignore", "inherit", "inherit"] });
+  daemon = spawn(findBun(), [daemonEntry], { env: { ...process.env, PORT: String(port), MAALEM_DATA: dataDir, ...(bundledUi ? { MAALEM_UI: bundledUi } : {}), PATH: withToolPaths(process.env.PATH) }, stdio: ["ignore", "inherit", "inherit"] });
   daemon.once("exit", (code) => {
     daemon = undefined;
     if (!app.isReady() || !win) return;
@@ -132,6 +142,7 @@ app.whenReady().then(async () => {
     if (!remote) await signInLocally(base);
     createWindow(base);
   } catch (e) {
+    console.error("maalem: startup failed:", e);
     dialog.showErrorBox("Maalem", e instanceof Error ? e.message : String(e));
     app.quit();
   }

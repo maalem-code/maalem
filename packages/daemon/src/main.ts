@@ -27,7 +27,8 @@ const HOST = process.env.MAALEM_HOST ?? "127.0.0.1";
 const LOOPBACK = ["127.0.0.1", "::1", "localhost"].includes(HOST);
 const PORT = Number(process.env.PORT ?? 4317);
 const DEFAULT_REPO = process.argv.find((a) => a.startsWith("--repo="))?.slice(7) ?? process.env.MAALEM_REPO ?? "";
-const UI_DIST = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../ui/dist");
+// MAALEM_UI: where the built UI lives when the daemon is bundled (packaged desktop app)
+const UI_DIST = process.env.MAALEM_UI ? path.resolve(process.env.MAALEM_UI) : path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../ui/dist");
 
 const EXTRA_ORIGINS = (process.env.MAALEM_ALLOWED_ORIGINS ?? "").split(",").filter(Boolean);
 

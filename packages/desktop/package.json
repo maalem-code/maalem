@@ -8,15 +8,71 @@
   "scripts": {
     "build": "bun build src/main.ts --target=node --format=cjs --external electron --outfile dist/main.cjs",
     "start": "bun run build && electron .",
-    "typecheck": "tsc --noEmit -p tsconfig.json"
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "stage": "bun ../../scripts/stage-desktop.ts",
+    "pack": "bun run build && bun run stage && electron-builder --dir",
+    "dist": "bun run build && bun run stage && electron-builder"
   },
   "devDependencies": {
-    "electron": "^41.0.0"
+    "electron": "^41.0.0",
+    "electron-builder": "^26.18.0"
   },
   "license": "MIT",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/maalem-code/maalem.git",
     "directory": "packages/desktop"
+  },
+  "author": "Maalem contributors",
+  "homepage": "https://github.com/maalem-code/maalem",
+  "build": {
+    "appId": "org.maalem.app",
+    "productName": "Maalem",
+    "npmRebuild": false,
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/main.cjs",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "stage/daemon",
+        "to": "daemon"
+      },
+      {
+        "from": "stage/ui",
+        "to": "ui"
+      },
+      {
+        "from": "stage/bin/",
+        "to": "./",
+        "filter": [
+          "bun*"
+        ]
+      }
+    ],
+    "mac": {
+      "category": "public.app-category.developer-tools",
+      "target": [
+        "dmg",
+        "zip"
+      ]
+    },
+    "linux": {
+      "category": "Development",
+      "target": [
+        "AppImage",
+        "deb"
+      ]
+    },
+    "win": {
+      "target": [
+        "nsis",
+        "zip"
+      ]
+    },
+    "afterPack": "after-pack.cjs"
   }
 }

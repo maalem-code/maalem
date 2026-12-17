@@ -48,6 +48,8 @@ MAALEM_DEBUG_PORT=9333 bun run desktop       # Chromium debugging on 127.0.0.1:9
 The window is a thin shell: no Node API in the page, no preload script, navigation limited to the daemon's origin (links open in the system browser). The owner token becomes an HttpOnly cookie and never appears in a URL.
 Use View → Toggle Developer Tools to debug the interface. On close, the daemon is stopped only if the window started it.
 
+Installers (macOS, Linux, Windows; unsigned) are built by the *Release* workflow when a `v*` tag is pushed: see [docs/RELEASING.md](docs/RELEASING.md).
+
 ## Check your changes
 
 ```bash

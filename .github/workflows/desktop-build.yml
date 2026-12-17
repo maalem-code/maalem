@@ -1,0 +1,35 @@
+name: Desktop build check
+
+# Packages the desktop app (unpacked, Linux) whenever packaging or what it ships changes, so a broken release is caught in a PR.
+on:
+  pull_request:
+    paths:
+      - "packages/desktop/**"
+      - "scripts/stage-desktop.ts"
+      - "packages/daemon/**"
+      - "extensions/**"
+      - "bun.lock"
+      - ".github/workflows/release.yml"
+      - ".github/workflows/desktop-build.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      - run: bun run build:ui
+      - run: bun run build && bun run stage
+        working-directory: packages/desktop
+      - run: bunx electron-builder --linux --dir
+        working-directory: packages/desktop
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      - name: The packaged resources are complete
+        working-directory: packages/desktop/release/linux-unpacked/resources
+        run: |
+          test -x bun && test -f daemon/daemon.js && test -d daemon/node_modules/@agentclientprotocol/claude-agent-acp && test -f ui/index.html
