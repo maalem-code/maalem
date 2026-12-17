@@ -6,10 +6,13 @@ import { reposOpen } from "@/lib/layout";
 import { fileIcon } from "@/lib/fileicon";
 import { buildTree, flatten, type Row } from "@/lib/filetree";
 import { cn } from "@/lib/utils";
+import * as L from "@/lib/editorlayout";
+import { useEditor } from "@/stores/editor";
 import { useMaalem } from "@/stores/maalem";
 
 /** The workspace's repositories as an explorer: chevrons, indent guides, coloured files, keyboard navigation. */
 const store = useMaalem();
+const editor = useEditor();
 const openRepos = ref(new Set<string>());
 const openDirs = ref<Record<string, Set<string>>>({});
 /** The row with the keyboard cursor, as `repo\0path`. */
@@ -36,8 +39,7 @@ function setDir(id: string, path: string, open: boolean) {
   openDirs.value = { ...openDirs.value, [id]: s };
 }
 function open(id: string, path: string) {
-  store.browseRepo(id);
-  store.openRepoFile(id, path);
+  editor.openRepoFile(id, path);
 }
 const key = (id: string, path: string) => `${id}\0${path}`;
 function activate(id: string, row: Row) {
@@ -92,8 +94,7 @@ function repoMenu(e: MouseEvent, id: string) {
   const r = repo(id);
   openMenu(e, [
     { label: openRepos.value.has(id) ? "Replier" : "Déplier", icon: ChevronRight, action: () => toggleRepo(id) },
-    { label: "Ouvrir dans l'explorateur", icon: ExternalLink, action: () => store.browseRepo(id) },
-    { label: "Rafraîchir", icon: RefreshCw, action: () => store.refreshRepo(id) },
+        { label: "Rafraîchir", icon: RefreshCw, action: () => store.refreshRepo(id) },
     { separator: true },
     { label: "Nouvelle session sur ce dépôt", icon: Sparkles, action: () => store.createSession({ repoIds: [id], prompt: "" }) },
     { separator: true },
@@ -102,7 +103,12 @@ function repoMenu(e: MouseEvent, id: string) {
   ]);
 }
 const changes = (id: string) => Object.keys(store.repoFiles[id]?.changed ?? {}).length;
-const isCurrent = (id: string, path: string) => store.view.kind === "repo" && store.view.id === id && store.repoCurrent(id)?.path === path;
+// the file shown in the focused group
+const isCurrent = (id: string, path: string) => {
+  const g = L.findGroup(editor.state, editor.state.focused);
+  const t = g?.tabs.find((x) => x.id === g.active);
+  return store.view.kind === "session" && t?.kind === "file" && t.scope === "repo" && t.owner === id && t.path === path;
+};
 </script>
 
 <template>

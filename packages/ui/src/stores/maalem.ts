@@ -34,7 +34,7 @@ export const useMaalem = defineStore("maalem", () => {
     if (!selectedId.value || !mine.some((s) => s.id === selectedId.value)) selectedId.value = mine[0]?.id ?? null;
   });
   /** What the main panel shows: the selected session, a task page, or the repository list. */
-  const view = ref<{ kind: "session" } | { kind: "task"; id: string } | { kind: "workspace" } | { kind: "repo"; id: string } | { kind: "team" }>({ kind: "session" });
+  const view = ref<{ kind: "session" } | { kind: "task"; id: string } | { kind: "workspace" } | { kind: "team" }>({ kind: "session" });
   // accounts
   const auth = ref<"checking" | "anonymous" | "ready">("checking");
   const loginError = ref("");
@@ -53,7 +53,6 @@ export const useMaalem = defineStore("maalem", () => {
   // browsing a registered repository (no session needed)
   const dirListing = ref<Extract<ServerMessage, { t: "dir_list" }> | null>(null);
   const repoFiles = ref<Record<string, { files: string[]; changed: Record<string, "A" | "M"> }>>({});
-  const repoOpen = ref<Record<string, string | null>>({});
   const repoContent = ref<Record<string, { content: string; truncated: boolean; binary: boolean }>>({});
   const changedFiles = ref<Record<string, Record<string, "A" | "M">>>({});
   const openPath = ref<Record<string, string | null>>({});
@@ -306,7 +305,7 @@ export const useMaalem = defineStore("maalem", () => {
     url.searchParams.set("w", id);
     history.replaceState(null, "", url);
     if (selectedId.value && sessions.value.find((s) => s.id === selectedId.value)?.workspaceId !== id) selectedId.value = null;
-    if (view.value.kind === "task" || view.value.kind === "repo") view.value = { kind: "session" };
+    if (view.value.kind === "task") view.value = { kind: "session" };
   }
   function createWorkspace(name: string) {
     wantedName = name;
@@ -331,19 +330,12 @@ export const useMaalem = defineStore("maalem", () => {
     const s = sessions.value.find((x) => x.id === id);
     return s ? `${s.title} [${s.mounts.map((m) => m.name).join("+")}]` : (id ?? "?");
   };
-  const browseRepo = (id: string) => {
-    view.value = { kind: "repo", id };
-    send({ t: "repo_files", repo: id });
-  };
   const refreshRepo = (id: string) => send({ t: "repo_files", repo: id });
-  function openRepoFile(id: string, path: string) {
-    repoOpen.value[id] = path;
-    send({ t: "repo_file", repo: id, path });
-  }
-  const repoCurrent = (id: string) => {
-    const path = repoOpen.value[id];
-    return path ? { path, ...(repoContent.value[`${id}\0${path}`] ?? {}) } : null;
-  };
+  // file contents are read on demand by the editor tabs that show them
+  const loadRepoFile = (id: string, path: string) => send({ t: "repo_file", repo: id, path });
+  const repoFile = (id: string, path: string) => repoContent.value[`${id}\0${path}`] ?? null;
+  const loadSessionFile = (sid: string, path: string) => send({ t: "file", session: sid, path });
+  const sessionFile = (sid: string, path: string) => fileContent.value[fileKey(sid, path)] ?? null;
   const scanPreview = () => selectedId.value && send({ t: "preview_scan", session: selectedId.value });
   const dockerLogs = (container: string) => selectedId.value && send({ t: "docker_logs", session: selectedId.value, container });
   const dockerAction = (container: string, action: "start" | "stop" | "restart") => selectedId.value && send({ t: "docker_action", session: selectedId.value, container, action });
@@ -386,5 +378,5 @@ export const useMaalem = defineStore("maalem", () => {
     if (selectedId.value) send({ t: "cancel", session: selectedId.value });
   }
 
-  return { openWorkspaceWindow, meta, quota, fetchQuota, setConfig, workspaces, workspace, wsRepos, wsSessions, wsTasks, showWorkspace, openWorkspace, createWorkspace, renameWorkspace, deleteWorkspace, addWorkspaceRepo, removeWorkspaceRepo, dirListing, listDirs, repoFiles, browseRepo, refreshRepo, openRepoFile, repoCurrent, previews, containerLogs, apiSpecs, apiResponses, scanPreview, dockerLogs, dockerAction, loadApi, apiRequest, changedFiles, auth, loginError, me, users, issued, login, logout, userName, isAdmin, showTeam, teamAction, dismissIssued, delivery, inspectDelivery, setTaskOrder, deliver, handoffs, contracts, pendingHandoffs, decideHandoff, saveContract, sessionLabel, repos, tasks, view, showTask, addRepo, removeRepo, createTask, updateTask, deleteTask, setSessionTask, taskOf, connected, sessions, selectedId, selected, events, diffs, defaultRepo, files, openPath, sessionComments, openComments, addComment, removeComment, setCommentStatus, sendReview, currentFile, loadFiles, openFile, transcript, pendingTotal, init, select, refreshDiff, createSession, prompt, decide, cancel, resume };
+  return { openWorkspaceWindow, meta, quota, fetchQuota, setConfig, workspaces, workspace, wsRepos, wsSessions, wsTasks, showWorkspace, openWorkspace, createWorkspace, renameWorkspace, deleteWorkspace, addWorkspaceRepo, removeWorkspaceRepo, dirListing, listDirs, repoFiles, refreshRepo, loadRepoFile, repoFile, loadSessionFile, sessionFile, previews, containerLogs, apiSpecs, apiResponses, scanPreview, dockerLogs, dockerAction, loadApi, apiRequest, changedFiles, auth, loginError, me, users, issued, login, logout, userName, isAdmin, showTeam, teamAction, dismissIssued, delivery, inspectDelivery, setTaskOrder, deliver, handoffs, contracts, pendingHandoffs, decideHandoff, saveContract, sessionLabel, repos, tasks, view, showTask, addRepo, removeRepo, createTask, updateTask, deleteTask, setSessionTask, taskOf, connected, sessions, selectedId, selected, events, diffs, defaultRepo, files, openPath, sessionComments, openComments, addComment, removeComment, setCommentStatus, sendReview, currentFile, loadFiles, openFile, transcript, pendingTotal, init, select, refreshDiff, createSession, prompt, decide, cancel, resume };
 });

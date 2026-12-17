@@ -57,8 +57,7 @@ function picked(p: string) {
               <div class="font-mono text-sm">{{ r.name }}</div>
               <div class="truncate font-mono text-xs text-muted-foreground" :title="r.path">{{ r.path }}</div>
             </div>
-            <Button size="sm" variant="outline" @click="store.browseRepo(r.id)"><FolderOpen class="size-4" /> Parcourir</Button>
-            <span class="text-xs text-muted-foreground">{{ sessionsOf(r.id) }} session(s)</span>
+                        <span class="text-xs text-muted-foreground">{{ sessionsOf(r.id) }} session(s)</span>
             <Button
               variant="ghost"
               size="icon"

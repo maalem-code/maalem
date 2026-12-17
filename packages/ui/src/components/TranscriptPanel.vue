@@ -1,0 +1,15 @@
+<script setup lang="ts">
+import Composer from "./Composer.vue";
+import TranscriptView from "./TranscriptView.vue";
+import { useMaalem } from "@/stores/maalem";
+
+const store = useMaalem();
+</script>
+
+<template>
+  <div v-if="store.selected" class="flex h-full min-h-0 flex-col">
+    <div class="min-h-0 flex-1"><TranscriptView /></div>
+    <Composer />
+  </div>
+  <div v-else class="grid h-full place-items-center text-sm text-muted-foreground">Créez ou sélectionnez une session.</div>
+</template>

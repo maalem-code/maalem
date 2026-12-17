@@ -24,7 +24,7 @@ Premiers pas dans l'interface :
 1. **Créez un workspace** (écran d'accueil) : il regroupe les dépôts d'un même projet, par exemple le back et le front.
 2. **Ajoutez-y un ou plusieurs dépôts** déjà commités : « Choisir un dossier… » parcourt les dossiers de la machine du daemon (les dépôts git sont repérés), ou saisissez un chemin.
 3. **Créez une session** (bouton « + » du bloc SESSIONS dans la barre latérale : cases des dépôts du workspace + consigne) : l'agent travaille dans son propre worktree par dépôt.
-4. Onglets de la session : **Transcript**, **Review (diff)** (commentaires de revue, « Envoyer la revue à l'agent »), **Code** (explorateur), **Aperçu** (serveurs, Docker, web, client API).
+4. Vues de la session (onglets, que l'on peut fractionner côte à côte ou l'un sous l'autre) : **Transcript**, **Review (diff)** (commentaires de revue, « Envoyer la revue à l'agent »), **Aperçu** (serveurs, Docker, web, client API). Les fichiers s'ouvrent en onglets depuis l'arborescence DÉPÔTS. `Ctrl/⌘ B` masque la barre de gauche ; elle revient par-dessus la page quand la souris touche le bord gauche.
 5. **Tâches** (propres au workspace) : regrouper plusieurs sessions/dépôts, valider leurs messages et le contrat partagé, puis **Livraison** (commit, push, PR, fusion).
 6. **Équipe** : inviter quelqu'un (il reçoit un jeton). Seuls les administrateurs créent des workspaces et y ajoutent des dépôts.
 

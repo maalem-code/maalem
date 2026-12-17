@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { MessagesSquare, AppWindow, Boxes, Check, ChevronRight, Copy, ExternalLink, FolderGit2, GitBranch, ListChecks, LogOut, Play, Plus, ShieldQuestion, Square, Trash2, Undo2, Users } from "@lucide/vue";
+import { PanelLeftClose, PanelLeftOpen, MessagesSquare, AppWindow, Boxes, Check, ChevronRight, Copy, ExternalLink, FolderGit2, GitBranch, ListChecks, LogOut, Play, Plus, ShieldQuestion, Square, Trash2, Undo2, Users } from "@lucide/vue";
 import { ref } from "vue";
 import StateBadge from "./StateBadge.vue";
 import NewSessionForm from "./NewSessionForm.vue";
 import SidebarRepos from "./SidebarRepos.vue";
 import { copyText, openMenu } from "@/lib/contextmenu";
-import { reposOpen, sessionsOpen } from "@/lib/layout";
+import { reposOpen, sessionsOpen, sidebarOpen } from "@/lib/layout";
 import { cn } from "@/lib/utils";
 import { useMaalem } from "@/stores/maalem";
 
@@ -79,6 +79,9 @@ const pendingOf = (id: string) => store.pendingHandoffs.filter((h) => h.taskId =
         <span :class="cn('size-2 rounded-full', store.connected ? 'bg-emerald-500' : 'bg-red-500')" />
         {{ store.connected ? "connecté" : "hors ligne" }}
       </span>
+      <button type="button" class="rounded p-1 text-muted-foreground hover:bg-accent" :title="sidebarOpen ? 'Masquer la barre latérale (Ctrl/⌘ B)' : 'Épingler la barre latérale (Ctrl/⌘ B)'" @click="sidebarOpen = !sidebarOpen">
+        <PanelLeftClose v-if="sidebarOpen" class="size-4" /><PanelLeftOpen v-else class="size-4" />
+      </button>
     </div>
 
     <div v-if="store.workspaces.length" class="border-b px-3 py-2">
