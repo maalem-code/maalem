@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ArrowUp, ChevronsUp, Square, X } from "@lucide/vue";
+import { ArrowUp, ChevronRight, ChevronsUp, Square, X } from "@lucide/vue";
 import { computed, nextTick, onMounted, ref, watch } from "vue";
 import AgentMap from "./AgentMap.vue";
 import SessionOptions from "./SessionOptions.vue";
@@ -15,17 +15,29 @@ const busy = computed(() => store.selected?.state === "working" || store.selecte
 
 const placeholder = computed(() => {
   if (busy.value) return "L’agent travaille… Entrée met votre message en file d'attente";
-  if (suggestion.value) return suggestion.value;
+  if (suggestion.value) return ""; // drawn over the field instead, with its button
   if (store.selected?.resumable) return "Envoyer un message reprend la session…";
   return "Demandez quelque chose à l’agent…";
 });
 
 // what the agent predicts the user will say: shown as a ghost, Tab takes it
 const suggestion = computed(() => (busy.value ? undefined : store.meta.suggestion));
-function acceptSuggestion(e: KeyboardEvent) {
-  if (text.value || !suggestion.value) return; // otherwise Tab keeps its usual job
-  e.preventDefault();
+function take() {
+  if (text.value || !suggestion.value) return false;
   text.value = suggestion.value;
+  nextTick(() => {
+    fit();
+    area.value?.setSelectionRange(text.value.length, text.value.length);
+  });
+  return true;
+}
+function acceptSuggestion(e: KeyboardEvent) {
+  if (take()) e.preventDefault(); // otherwise Tab keeps its usual job
+}
+// A touch screen has no Tab key: the grey suggestion ends with a small button that takes it, as in Claude Code.
+const touch = typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches;
+function takeAndFocus() {
+  if (take()) area.value?.focus();
 }
 
 // grows with its content, up to about ten lines
@@ -58,6 +70,12 @@ function submit() {
       </li>
     </ul>
     <div class="mx-auto max-w-3xl rounded-xl border bg-card/60 px-2 pb-1 pt-1.5 focus-within:ring-1 focus-within:ring-ring">
+      <div class="relative">
+      <!-- the suggestion is drawn over the empty field, with its button right after the text -->
+      <div v-if="suggestion && !text" class="pointer-events-none absolute inset-x-0 top-0 flex items-center gap-1 px-1.5 py-0.5 text-[13px] leading-5">
+        <span class="min-w-0 truncate text-foreground/60">{{ suggestion }}</span>
+        <button type="button" class="pointer-events-auto grid h-6 w-9 shrink-0 place-items-center rounded-full border text-muted-foreground hover:bg-accent hover:text-foreground" title="Utiliser cette suggestion (Tab)" aria-label="Utiliser la suggestion" @click="takeAndFocus"><ChevronRight class="size-3.5" /></button>
+      </div>
       <textarea
         ref="area"
         v-model="text"
@@ -69,8 +87,9 @@ function submit() {
         @keydown.tab.exact="acceptSuggestion"
         @keydown.tab.shift.prevent="modes?.cycleMode()"
       />
+      </div>
       <div class="flex items-center gap-0.5">
-        <kbd v-if="suggestion && !text" class="mr-1 rounded border px-1 text-[10px] leading-4 text-muted-foreground">Tab ↹ pour accepter</kbd>
+        <kbd v-if="suggestion && !text && !touch" class="mr-1 rounded border px-1 text-[10px] leading-4 text-muted-foreground">Tab ↹ pour accepter</kbd>
         <SessionOptions v-if="store.selected" part="left" />
         <AgentMap v-if="store.selected" />
         <div class="ml-auto flex items-center gap-0.5">
