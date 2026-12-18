@@ -349,11 +349,22 @@ export const useMaalem = defineStore("maalem", () => {
   watch(() => workspace.value?.id, (id) => {
     if (connected.value && id !== scoped) syncScope();
   });
+  /** A newer UI build on the server (a release, a rebuild): reload this page so it never runs against a daemon it does not match. Waits while the person has typed something. */
+  async function reloadIfNewBuild() {
+    const mine = document.querySelector('script[type="module"][src]')?.getAttribute("src");
+    if (!mine) return; // dev server
+    const theirs = await fetch("/api/version", { cache: "no-store" }).then((r) => (r.ok ? r.json() : undefined), () => undefined) as { ui?: string } | undefined;
+    if (!theirs?.ui || theirs.ui === mine) return;
+    const typing = [...document.querySelectorAll("textarea, input")].some((e) => (e as HTMLInputElement).value?.trim() && (e as HTMLInputElement).type !== "hidden");
+    if (typing && document.visibilityState === "visible") return; // checked again within a minute
+    location.reload();
+  }
   function connect() {
     const proto = location.protocol === "https:" ? "wss" : "ws";
     ws = new WebSocket(`${proto}://${location.host}/ws`);
     let opened = false;
     ws.onopen = () => {
+      void reloadIfNewBuild();
       opened = true;
       connected.value = true;
       syncScope();
@@ -398,6 +409,8 @@ export const useMaalem = defineStore("maalem", () => {
   }
   if (typeof document !== "undefined") {
     document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && checkAlive());
+    document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && void reloadIfNewBuild());
+    setInterval(() => void reloadIfNewBuild(), 60_000);
     window.addEventListener("online", checkAlive);
     window.addEventListener("pageshow", checkAlive);
     setInterval(() => document.visibilityState === "visible" && checkAlive(), 20_000);
