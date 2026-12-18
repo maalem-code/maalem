@@ -1,3 +1,5 @@
+<p align="center"><img src="assets/logo/maalem.svg" alt="Maalem" width="96" height="96"></p>
+
 # Maalem
 
 [English](README.md) · **Français**

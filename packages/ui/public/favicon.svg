@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 140 140" role="img" aria-label="Maalem">
+  <title>Maalem</title>
+  <rect width="140" height="140" rx="30" fill="#043A46"/>
+  <path d="M70 30 L44 112 M70 30 L96 112" fill="none" stroke="#94C3CE" stroke-width="9" stroke-linecap="round"/>
+  <path d="M54 88 H86" fill="none" stroke="#448D9D" stroke-width="5" stroke-linecap="round"/>
+  <circle cx="70" cy="30" r="11" fill="#D4EAE3"/>
+</svg>
