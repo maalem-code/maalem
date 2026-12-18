@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { GitBranch, History, Play, ShieldCheck, Swords } from "@lucide/vue";
 import { PanelLeftOpen } from "@lucide/vue";
-import { onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import LoginView from "@/components/LoginView.vue";
 import TeamView from "@/components/TeamView.vue";
 import SettingsView from "@/components/SettingsView.vue";
@@ -18,6 +18,9 @@ import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/componen
 import ContextMenu from "@/components/ContextMenu.vue";
 import { Toaster } from "@/components/ui/sonner";
 import EditorNode from "@/components/EditorNode.vue";
+import ActivityBar from "@/components/ActivityBar.vue";
+import { activityItems } from "@/extensions/host";
+import { activate, visibleItems } from "@/lib/activity";
 import { sidebarOpen } from "@/lib/layout";
 import { useEditor } from "@/stores/editor";
 import { useMaalem } from "@/stores/maalem";
@@ -39,7 +42,17 @@ watch(sidebarOpen, (open) => {
     /* nothing to do */
   }
 });
+const extView = computed(() => (store.view.kind === "ext" ? activityItems.value.find((i) => i.key === (store.view as { key: string }).key && i.view) : undefined));
 const onKey = (e: KeyboardEvent) => {
+  // ⌘/Ctrl + 1…9: the n-th icon of the activity bar
+  if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && /^[1-9]$/.test(e.key)) {
+    const item = visibleItems.value[Number(e.key) - 1];
+    if (item) {
+      e.preventDefault();
+      activate(item.key);
+    }
+    return;
+  }
   if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key === ",") {
     e.preventDefault();
     store.showSettings();
@@ -74,11 +87,14 @@ onBeforeUnmount(() => removeEventListener("keydown", onKey));
     <ContextMenu />
     <div v-if="store.auth === 'checking'" class="grid h-full place-items-center text-sm text-muted-foreground">…</div>
     <LoginView v-else-if="store.auth === 'anonymous'" />
-    <ResizablePanelGroup v-else direction="horizontal">
+    <div v-else class="flex h-full min-w-0">
+    <ActivityBar />
+    <ResizablePanelGroup direction="horizontal" class="min-w-0 flex-1">
       <ResizablePanel ref="side" collapsible :collapsed-size="0" :default-size="startOpen ? 24 : 0" :min-size="16" :max-size="40" @collapse="sidebarOpen = false" @expand="sidebarOpen = true"><SessionSidebar /></ResizablePanel>
       <ResizableHandle with-handle />
       <ResizablePanel :default-size="76">
-        <TeamView v-if="store.view.kind === 'team'" />
+        <component :is="extView.view" v-if="extView" :key="extView.key" :api="extView.api" />
+        <TeamView v-else-if="store.view.kind === 'team'" />
         <SettingsView v-else-if="store.view.kind === 'settings'" />
         <WorkspaceWelcome v-else-if="!store.workspaces.length" />
         <WorkspaceView v-else-if="store.view.kind === 'workspace'" />
@@ -107,10 +123,11 @@ onBeforeUnmount(() => removeEventListener("keydown", onKey));
         </main>
       </ResizablePanel>
     </ResizablePanelGroup>
+    </div>
     <!-- hidden bar: a strip on the left edge reveals it over the page -->
     <template v-if="store.auth === 'ready' && !sidebarOpen">
-      <div class="fixed inset-y-0 left-0 z-30 flex w-3 items-center justify-center bg-muted/40 text-muted-foreground hover:bg-muted" title="Afficher la barre latérale" @mouseenter="peek = true" @click="sidebarOpen = true"><PanelLeftOpen class="size-3" /></div>
-      <aside v-if="peek" class="fixed inset-y-0 left-0 z-40 w-80 border-r bg-background shadow-2xl" @mouseleave="peek = false"><SessionSidebar /></aside>
+      <div class="fixed inset-y-0 left-12 z-30 flex w-3 items-center justify-center bg-muted/40 text-muted-foreground hover:bg-muted" title="Afficher la barre latérale" @mouseenter="peek = true" @click="sidebarOpen = true"><PanelLeftOpen class="size-3" /></div>
+      <aside v-if="peek" class="fixed inset-y-0 left-12 z-40 w-80 border-r bg-background shadow-2xl" @mouseleave="peek = false"><SessionSidebar /></aside>
     </template>
   </div>
 </template>

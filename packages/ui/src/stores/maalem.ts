@@ -40,7 +40,7 @@ export const useMaalem = defineStore("maalem", () => {
     if (!selectedId.value || !mine.some((s) => s.id === selectedId.value)) selectedId.value = mine[0]?.id ?? null;
   });
   /** What the main panel shows: the selected session, a task page, or the repository list. */
-  const view = ref<{ kind: "session" } | { kind: "task"; id: string } | { kind: "workspace" } | { kind: "team" } | { kind: "settings" } | { kind: "race"; id: string } | { kind: "usage" } | { kind: "audit"; scope: { session: string } | { task: string } }>({ kind: "session" });
+  const view = ref<{ kind: "session" } | { kind: "task"; id: string } | { kind: "workspace" } | { kind: "team" } | { kind: "settings" } | { kind: "race"; id: string } | { kind: "usage" } | { kind: "ext"; key: string } | { kind: "audit"; scope: { session: string } | { task: string } }>({ kind: "session" });
   // accounts
   const auth = ref<"checking" | "anonymous" | "ready">("checking");
   const loginError = ref("");
@@ -70,7 +70,7 @@ export const useMaalem = defineStore("maalem", () => {
   // extensions loaded by the daemon, and the agents they provide
   const extensions = ref<ExtensionSummary[]>([]);
   const agents = ref<AgentSummary[]>([]);
-  extensionHost.connect({ send: (ext, type, data) => send({ t: "ext", ext, type, data }), selectedSessionId: () => selectedId.value, setting: (key) => setting(key), workspaceRepos: () => wsRepos.value.map((r) => ({ id: r.id, name: r.name })) });
+  extensionHost.connect({ send: (ext, type, data) => send({ t: "ext", ext, type, data }), selectedSessionId: () => selectedId.value, setting: (key) => setting(key), workspaceRepos: () => wsRepos.value.map((r) => ({ id: r.id, name: r.name })), showView: (key) => { view.value = { kind: "ext", key }; } });
   const previews = ref<Record<string, Extract<ServerMessage, { t: "preview" }>>>({});
   const containerLogs = ref<Record<string, string>>({});
   const apiSpecs = ref<Record<string, { source: string; spec: ApiSpec }>>({});

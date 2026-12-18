@@ -116,6 +116,15 @@ export interface UiApi {
   workspaceRepos(): { id: string; name: string }[];
   /** Add a tab to the Preview view. */
   previewTab(tab: { id: string; label: string; component: UiComponent; order?: number }): void;
+  /**
+   * Add an icon to the activity bar (the narrow bar on the left). Clicking it shows `panel` in the side panel (a compact list) and/or
+   * `view` in the main area (the full page). With only a `view`, the side panel is left as it is.
+   * `icon` is a name from the host's set (kebab-case: "git-branch", "git-pull-request", "git-merge", "smartphone", "package", "puzzle"…);
+   * an unknown name gets a generic icon. `badge` is read reactively: a number is shown on the icon, nothing hides it.
+   */
+  activityItem(item: { id: string; label: string; icon?: string; order?: number; panel?: UiComponent; view?: UiComponent; badge?: () => number | undefined }): void;
+  /** Show the full `view` of one of this extension's activity items in the main area (default: its first one that has a view). */
+  openView(itemId?: string): void;
   /** Send an `ext` message to this extension's daemon half. */
   send(type: string, data?: unknown): void;
   /** Receive `ext` messages of this extension. Returns an unsubscribe function. */

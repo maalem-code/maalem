@@ -4,6 +4,6 @@ import { ForgePanel } from "@maalem/ext-forge/ui";
 export default defineUiExtension({
   id: "github",
   activate(api) {
-    api.previewTab({ id: "github", label: "GitHub", component: ForgePanel, order: 30 });
+    api.activityItem({ id: "github", label: "GitHub", icon: "git-pull-request", view: ForgePanel, order: 30 });
   },
 });

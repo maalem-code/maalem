@@ -4,6 +4,6 @@ import GitPanel from "./GitPanel.vue";
 export default defineUiExtension({
   id: "git",
   activate(api) {
-    api.previewTab({ id: "git", label: "Git", component: GitPanel, order: 20 });
+    api.activityItem({ id: "git", label: "Git", icon: "git-branch", view: GitPanel, order: 20 });
   },
 });

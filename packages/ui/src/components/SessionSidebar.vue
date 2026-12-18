@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import { BellRing, Gauge, PanelLeftClose, PanelLeftOpen, MessagesSquare, AppWindow, Boxes, Check, ChevronRight, Copy, ExternalLink, FolderGit2, GitBranch, ListChecks, LogOut, Play, Plus, ShieldQuestion, Square, Settings, Trash2, Undo2, Users } from "@lucide/vue";
-import { ref } from "vue";
+import { computed, ref } from "vue";
 import StateBadge from "./StateBadge.vue";
 import NewSessionForm from "./NewSessionForm.vue";
 import SidebarRepos from "./SidebarRepos.vue";
 import { ATTENTION_LABEL } from "@/lib/attention";
 import { copyText, openMenu } from "@/lib/contextmenu";
-import { reposOpen, sessionsOpen, sidebarOpen } from "@/lib/layout";
+import { activePanel, CORE_ITEMS } from "@/lib/activity";
+import { activityItems } from "@/extensions/host";
+import { sidebarOpen } from "@/lib/layout";
 import { cn } from "@/lib/utils";
 import { useMaalem } from "@/stores/maalem";
 
@@ -22,26 +24,8 @@ function addWorkspace() {
 }
 const adding = ref(false);
 const newSession = ref(false);
-// the Sessions block: collapsible, and as tall as the reader wants (remembered)
-const sessionsHeight = ref(Number(localStorage.getItem("maalem.sessions.height")) || 220);
-const toggleSessions = () => (sessionsOpen.value = !sessionsOpen.value);
-function startResize(e: PointerEvent) {
-  if (!sessionsOpen.value) return;
-  const y0 = e.clientY;
-  const h0 = sessionsHeight.value;
-  const max = () => Math.max(120, innerHeight - 260);
-  const move = (ev: PointerEvent) => (sessionsHeight.value = Math.round(Math.max(70, Math.min(max(), h0 + (y0 - ev.clientY)))));
-  const up = () => {
-    removeEventListener("pointermove", move);
-    removeEventListener("pointerup", up);
-    document.body.style.userSelect = "";
-    localStorage.setItem("maalem.sessions.height", String(sessionsHeight.value));
-  };
-  document.body.style.userSelect = "none";
-  addEventListener("pointermove", move);
-  addEventListener("pointerup", up);
-}
-const tasksOpen = ref(false);
+const extPanel = computed(() => activityItems.value.find((i) => i.key === activePanel.value && i.panel));
+const title = computed(() => extPanel.value?.label ?? CORE_ITEMS.find((c) => c.key === activePanel.value)?.label ?? "Sessions");
 function addTask() {
   if (!newTask.value.trim()) return;
   store.createTask(newTask.value.trim(), "", []);
@@ -73,14 +57,10 @@ const pendingOf = (id: string) => store.pendingHandoffs.filter((h) => h.taskId =
 </script>
 
 <template>
-  <aside class="flex h-full min-h-0 flex-col border-r bg-card/40">
-    <div class="flex items-center gap-2 border-b px-4 py-3">
-      <span class="font-semibold tracking-tight">Maalem</span>
-      <span class="ml-auto flex items-center gap-1.5 text-xs text-muted-foreground">
-        <span :class="cn('size-2 rounded-full', store.connected ? 'bg-emerald-500' : 'bg-red-500')" />
-        {{ store.connected ? "connecté" : "hors ligne" }}
-      </span>
-      <button type="button" class="rounded p-1 text-muted-foreground hover:bg-accent" :title="sidebarOpen ? 'Masquer la barre latérale (Ctrl/⌘ B)' : 'Épingler la barre latérale (Ctrl/⌘ B)'" @click="sidebarOpen = !sidebarOpen">
+  <aside class="flex h-full min-h-0 min-w-0 flex-1 flex-col border-r bg-card/40">
+    <div class="flex items-center gap-2 border-b px-3 py-2">
+      <span class="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{{ title }}</span>
+      <button type="button" class="ml-auto rounded p-1 text-muted-foreground hover:bg-accent" :title="sidebarOpen ? 'Masquer le panneau (Ctrl/⌘ B)' : 'Épingler le panneau (Ctrl/⌘ B)'" @click="sidebarOpen = !sidebarOpen">
         <PanelLeftClose v-if="sidebarOpen" class="size-4" /><PanelLeftOpen v-else class="size-4" />
       </button>
     </div>
@@ -113,102 +93,86 @@ const pendingOf = (id: string) => store.pendingHandoffs.filter((h) => h.taskId =
       {{ store.pendingHandoffs.length }} proposition(s) entre sessions à valider
     </div>
 
-    <SidebarRepos v-if="store.workspace" />
+    <p v-if="!store.workspace && !extPanel" class="px-4 py-3 text-xs text-muted-foreground">Choisissez ou créez un workspace.</p>
 
-    <!-- drag to give the sessions more or less room -->
-    <div v-if="store.workspace && sessionsOpen && reposOpen" class="group relative h-1 shrink-0 cursor-row-resize border-t" role="separator" aria-orientation="horizontal" title="Glisser pour ajuster la hauteur" @pointerdown.prevent="startResize">
-      <span class="absolute inset-x-0 -top-0.5 h-1.5 group-hover:bg-ring/40" />
-    </div>
-    <section v-if="store.attention.length" class="shrink-0 border-y bg-amber-500/5" aria-label="À traiter">
-      <div class="flex items-center gap-1.5 px-3 pb-0.5 pt-1.5 text-[11px] uppercase tracking-wide text-amber-300">
-        <BellRing class="size-3.5" /> À traiter <span class="tabular-nums">{{ store.attention.length }}</span>
+    <!-- an extension's own panel -->
+    <div v-else-if="extPanel" class="min-h-0 flex-1 overflow-y-auto"><component :is="extPanel.panel" :key="extPanel.key" :api="extPanel.api" /></div>
+
+    <!-- the repositories as an explorer -->
+    <SidebarRepos v-else-if="activePanel === 'explorer'" />
+
+    <!-- tasks -->
+    <section v-else-if="activePanel === 'tasks'" class="flex min-h-0 flex-1 flex-col">
+      <div class="flex items-center gap-1 px-3 pb-1 pt-2 text-[11px] uppercase tracking-wide text-muted-foreground">
+        <ListChecks class="size-3.5" /> Tâches <span class="tabular-nums">{{ store.wsTasks.length }}</span>
+        <button type="button" :class="cn('ml-auto rounded p-0.5 hover:bg-accent', adding && 'bg-accent')" title="Nouvelle tâche" @click="adding = !adding"><Plus class="size-3.5" /></button>
       </div>
-      <button
-        v-for="i in store.attention"
-        :key="i.sessionId"
-        type="button"
-        class="flex w-full items-center gap-2 px-3 py-1 text-left text-[12px] hover:bg-accent/50"
-        @click="store.select(i.sessionId)"
-      >
-        <span :class="cn('size-1.5 shrink-0 rounded-full', i.kind === 'approval' && 'bg-amber-400', i.kind === 'error' && 'bg-red-400', i.kind === 'handoff' && 'bg-sky-400', i.kind === 'done' && 'bg-emerald-400')" />
-        <span class="min-w-0 flex-1 truncate">{{ i.title }}</span>
-        <span class="shrink-0 text-[11px] text-muted-foreground">{{ i.count > 1 ? `${i.count} · ` : "" }}{{ ATTENTION_LABEL[i.kind] }}</span>
-      </button>
-    </section>
-    <section v-if="store.workspace" :class="cn('flex flex-col', !sessionsOpen ? 'shrink-0 border-t' : reposOpen ? 'shrink-0' : 'min-h-0 flex-1')" :style="sessionsOpen && reposOpen ? { height: `${sessionsHeight}px` } : undefined">
-      <div class="flex items-center gap-1 px-2 pb-1 pt-1.5 text-[11px] uppercase tracking-wide text-muted-foreground">
-        <button type="button" class="flex items-center gap-1.5 rounded px-1 uppercase tracking-wide hover:bg-accent/50" :aria-expanded="sessionsOpen" @click="toggleSessions">
-          <ChevronRight :class="cn('size-3 transition-transform', sessionsOpen && 'rotate-90')" /><MessagesSquare class="size-3.5" /> Sessions <span class="tabular-nums">{{ store.wsSessions.length }}</span>
-        </button>
-        <span v-if="!sessionsOpen && store.wsSessions.some((s) => s.state === 'working')" class="size-1.5 animate-pulse rounded-full bg-amber-400" title="Une session travaille" />
-        <button type="button" :class="cn('ml-auto rounded p-0.5 hover:bg-accent', newSession && 'bg-accent')" title="Nouvelle session" @click="(sessionsOpen = true), (newSession = !newSession)"><Plus class="size-3.5" /></button>
-      </div>
-      <template v-if="sessionsOpen">
-      <NewSessionForm v-if="newSession" class="max-h-[60%] shrink-0 overflow-y-auto border-y" @created="newSession = false" />
-      <nav class="min-h-0 flex-1 overflow-y-auto">
-        <p v-if="!store.wsSessions.length && !newSession" class="px-3 py-2 text-xs text-muted-foreground">Aucune session. <button type="button" class="underline" @click="newSession = true">En créer une</button></p>
+      <form v-if="adding" class="px-3 pb-1" @submit.prevent="addTask">
+        <input v-model="newTask" autofocus placeholder="Titre de la tâche, Entrée pour créer" class="h-7 w-full rounded-md border bg-background px-2 text-xs" @keydown.esc="adding = false" />
+      </form>
+      <div class="min-h-0 flex-1 overflow-y-auto pb-1">
+        <p v-if="!store.wsTasks.length" class="px-4 py-1 text-xs text-muted-foreground">Aucune tâche.</p>
         <button
-          v-for="s in store.wsSessions"
-          :key="s.id"
+          v-for="t in store.wsTasks"
+          :key="t.id"
           type="button"
-          :class="cn('block w-full px-3 py-1.5 text-left transition-colors hover:bg-accent/50', s.id === store.selectedId && store.view.kind === 'session' && 'bg-accent')"
-          @click="store.select(s.id)"
-          @contextmenu="sessionMenu($event, s)"
+          :class="cn('flex w-full items-center gap-2 px-4 py-1.5 text-left text-xs hover:bg-accent/50', store.view.kind === 'task' && store.view.id === t.id && 'bg-accent')"
+          @click="store.showTask(t.id)"
+          @contextmenu="taskMenu($event, t)"
         >
-          <div class="flex items-center gap-2">
-            <span class="min-w-0 flex-1 truncate text-[13px]">{{ s.title }}</span>
-            <StateBadge :state="s.state" class="shrink-0" />
-          </div>
-          <div class="mt-0.5 flex items-center gap-1 text-[11px] text-muted-foreground">
-            <span class="truncate font-mono">{{ s.mounts.map((m) => m.name).join(" + ") }}</span>
-            <template v-if="s.taskId && store.taskOf(s.taskId)"><ListChecks class="ml-1 size-3 shrink-0" /><span class="truncate">{{ store.taskOf(s.taskId)!.title }}</span></template>
-          </div>
-          <div v-if="s.inboxPending" class="mt-0.5 text-[11px] text-sky-300">{{ s.inboxPending }} message(s) d'une autre session</div>
+          <span :class="cn('truncate', t.status === 'done' && 'text-muted-foreground line-through')">{{ t.title }}</span>
+          <span v-if="pendingOf(t.id)" class="ml-auto shrink-0 rounded bg-sky-500/20 px-1 text-sky-300">{{ pendingOf(t.id) }}</span>
+          <span :class="cn('shrink-0 text-muted-foreground', !pendingOf(t.id) && 'ml-auto')">{{ sessionsOf(t.id) }}</span>
         </button>
-      </nav>
-      </template>
+      </div>
     </section>
-    <div v-else class="flex-1" />
 
-    <section v-if="store.workspace" class="mt-auto shrink-0 border-t">
-      <button type="button" class="flex w-full items-center gap-1.5 px-3 py-1.5 text-left text-[11px] uppercase tracking-wide text-muted-foreground hover:bg-accent/40" @click="tasksOpen = !tasksOpen">
-        <ChevronRight :class="cn('size-3 transition-transform', tasksOpen && 'rotate-90')" /><ListChecks class="size-3.5" /> Tâches <span class="tabular-nums">{{ store.wsTasks.length }}</span>
-        <span v-if="store.pendingHandoffs.length" class="ml-auto rounded bg-sky-500/20 px-1 normal-case text-sky-300" title="Propositions entre sessions à valider">{{ store.pendingHandoffs.length }}</span>
-        <span role="button" tabindex="0" :class="cn('rounded p-0.5 hover:bg-accent', !store.pendingHandoffs.length && 'ml-auto')" title="Nouvelle tâche" @click.stop="(tasksOpen = true), (adding = !adding)"><Plus class="size-3.5" /></span>
-      </button>
-      <template v-if="tasksOpen">
-        <form v-if="adding" class="px-3 pb-1" @submit.prevent="addTask">
-          <input v-model="newTask" autofocus placeholder="Titre de la tâche, Entrée pour créer" class="h-7 w-full rounded-md border bg-background px-2 text-xs" @keydown.esc="adding = false" />
-        </form>
-        <div class="max-h-32 overflow-y-auto pb-1">
-          <p v-if="!store.wsTasks.length" class="px-4 py-1 text-xs text-muted-foreground">Aucune tâche.</p>
-          <button
-            v-for="t in store.wsTasks"
-            :key="t.id"
-            type="button"
-            :class="cn('flex w-full items-center gap-2 px-4 py-1 text-left text-xs hover:bg-accent/50', store.view.kind === 'task' && store.view.id === t.id && 'bg-accent')"
-            @click="store.showTask(t.id)"
-            @contextmenu="taskMenu($event, t)"
-          >
-            <span :class="cn('truncate', t.status === 'done' && 'text-muted-foreground line-through')">{{ t.title }}</span>
-            <span v-if="pendingOf(t.id)" class="ml-auto shrink-0 rounded bg-sky-500/20 px-1 text-sky-300">{{ pendingOf(t.id) }}</span>
-            <span :class="cn('shrink-0 text-muted-foreground', !pendingOf(t.id) && 'ml-auto')">{{ sessionsOf(t.id) }}</span>
-          </button>
+    <!-- sessions: what needs the human first, then everything -->
+    <template v-else>
+      <section v-if="store.attention.length" class="shrink-0 border-b bg-amber-500/5" aria-label="À traiter">
+        <div class="flex items-center gap-1.5 px-3 pb-0.5 pt-1.5 text-[11px] uppercase tracking-wide text-amber-300">
+          <BellRing class="size-3.5" /> À traiter <span class="tabular-nums">{{ store.attention.length }}</span>
         </div>
-      </template>
-    </section>
-
-    <div class="mt-auto flex shrink-0 items-center gap-2 border-t px-3 py-1.5 text-xs">
-      <button type="button" :class="cn('flex items-center gap-1.5 rounded px-1.5 py-0.5 hover:bg-accent', store.view.kind === 'team' && 'bg-accent')" @click="store.showTeam()">
-        <Users class="size-3.5" /> Équipe
-        <span class="flex items-center gap-1 text-muted-foreground"><span class="size-1.5 rounded-full bg-emerald-500" />{{ store.users.filter((u) => u.online).length }}/{{ store.users.filter((u) => !u.revoked).length }}</span>
-      </button>
-      <template v-if="store.me">
-        <span class="ml-auto min-w-0 truncate text-muted-foreground" :title="`Connecté : ${store.me.name}`">{{ store.me.name }}</span>
-        <button type="button" :class="cn('text-muted-foreground hover:text-foreground', store.view.kind === 'usage' && 'text-foreground')" title="Usage et coûts" @click="store.showUsage()"><Gauge class="size-3.5" /></button>
-        <button type="button" :class="cn('text-muted-foreground hover:text-foreground', store.view.kind === 'settings' && 'text-foreground')" title="Paramètres (Ctrl/⌘ ,)" @click="store.showSettings()"><Settings class="size-3.5" /></button>
-        <button type="button" class="text-muted-foreground hover:text-foreground" title="Se déconnecter" @click="store.logout()"><LogOut class="size-3.5" /></button>
-      </template>
-    </div>
+        <button
+          v-for="i in store.attention"
+          :key="i.sessionId"
+          type="button"
+          class="flex w-full items-center gap-2 px-3 py-1 text-left text-[12px] hover:bg-accent/50"
+          @click="store.select(i.sessionId)"
+        >
+          <span :class="cn('size-1.5 shrink-0 rounded-full', i.kind === 'approval' && 'bg-amber-400', i.kind === 'error' && 'bg-red-400', i.kind === 'handoff' && 'bg-sky-400', i.kind === 'done' && 'bg-emerald-400')" />
+          <span class="min-w-0 flex-1 truncate">{{ i.title }}</span>
+          <span class="shrink-0 text-[11px] text-muted-foreground">{{ i.count > 1 ? `${i.count} · ` : "" }}{{ ATTENTION_LABEL[i.kind] }}</span>
+        </button>
+      </section>
+      <section class="flex min-h-0 flex-1 flex-col">
+        <div class="flex items-center gap-1 px-3 pb-1 pt-1.5 text-[11px] uppercase tracking-wide text-muted-foreground">
+          <MessagesSquare class="size-3.5" /> Sessions <span class="tabular-nums">{{ store.wsSessions.length }}</span>
+          <button type="button" :class="cn('ml-auto rounded p-0.5 hover:bg-accent', newSession && 'bg-accent')" title="Nouvelle session" @click="newSession = !newSession"><Plus class="size-3.5" /></button>
+        </div>
+        <NewSessionForm v-if="newSession" class="max-h-[60%] shrink-0 overflow-y-auto border-y" @created="newSession = false" />
+        <nav class="min-h-0 flex-1 overflow-y-auto">
+          <p v-if="!store.wsSessions.length && !newSession" class="px-3 py-2 text-xs text-muted-foreground">Aucune session. <button type="button" class="underline" @click="newSession = true">En créer une</button></p>
+          <button
+            v-for="s in store.wsSessions"
+            :key="s.id"
+            type="button"
+            :class="cn('block w-full px-3 py-1.5 text-left transition-colors hover:bg-accent/50', s.id === store.selectedId && store.view.kind === 'session' && 'bg-accent')"
+            @click="store.select(s.id)"
+            @contextmenu="sessionMenu($event, s)"
+          >
+            <div class="flex items-center gap-2">
+              <span class="min-w-0 flex-1 truncate text-[13px]">{{ s.title }}</span>
+              <StateBadge :state="s.state" class="shrink-0" />
+            </div>
+            <div class="mt-0.5 flex items-center gap-1 text-[11px] text-muted-foreground">
+              <span class="truncate font-mono">{{ s.mounts.map((m) => m.name).join(" + ") }}</span>
+              <template v-if="s.taskId && store.taskOf(s.taskId)"><ListChecks class="ml-1 size-3 shrink-0" /><span class="truncate">{{ store.taskOf(s.taskId)!.title }}</span></template>
+            </div>
+            <div v-if="s.inboxPending" class="mt-0.5 text-[11px] text-sky-300">{{ s.inboxPending }} message(s) d'une autre session</div>
+          </button>
+        </nav>
+      </section>
+    </template>
   </aside>
 </template>

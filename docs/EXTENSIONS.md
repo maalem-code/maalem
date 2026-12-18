@@ -11,10 +11,10 @@ extensions/
   claude-code/  agent: Claude Code through its ACP adapter
   acp-custom/   agents: any ACP-speaking CLI, declared in config.json
   android/      Preview tab: adb + emulator (daemon half and UI half)
-  git/          Preview tab: commit graph of the workspace repositories, messages, diffs, blame
+  git/          Activity bar icon: commit graph of the workspace repositories, messages, diffs, blame
   forge/        shared library (not an extension): pull request model, daemon handlers, the panel
-  github/       Preview tab: pull requests through the `gh` CLI
-  gitlab/       Preview tab: merge requests through the GitLab REST API
+  github/       Activity bar icon: pull requests through the `gh` CLI
+  gitlab/       Activity bar icon: merge requests through the GitLab REST API
 ```
 
 An extension has up to two halves:
@@ -30,7 +30,8 @@ An extension has up to two halves:
 | daemon | settings | `settings: [SettingDef]`: typed settings (boolean, number, string, enum) shown in the settings page; keys start with `<id>.`; read in the UI with `api.setting(key)` |
 | daemon | messages | `handlers: { type: (data, req) => … }`, answered with `req.reply(type, data)` |
 | daemon | HTTP | `routes: { name: (req, res, user) => … }` served at `GET /api/ext/<id>/<name>` (authenticated) |
-| UI | Preview tab | `api.previewTab({ id, label, component, order })` |
+| UI | Preview tab | `api.previewTab({ id, label, component, order })`: for what belongs to the selected session |
+| UI | Activity bar icon | `api.activityItem({ id, label, icon, order, panel, view, badge })`: an icon in the narrow bar on the left, for what belongs to the workspace. `panel` (compact list) shows in the side panel, `view` (full page) in the main area; with only a `view` the side panel is left alone. `icon` is a name from the host's set (`git-branch`, `git-pull-request`, `git-merge`, `smartphone`, `package`, `puzzle`…), `badge` a reactive number. `api.openView()` opens the view from the panel. The reader can reorder (drag), hide (right-click) and jump with ⌘/Ctrl+1…9 |
 | UI | channel | `api.send(type, data)` / `api.on(type, handler)` |
 
 The UI never talks to an extension other than through the generic `{ t: "ext", ext, type, data }` message, so the
@@ -92,5 +93,5 @@ Only install code you would run yourself. A failing extension is reported (with 
 
 ## Not built yet
 
-Extension-contributed commands, sidebar panels, editor tabs or event renderers; hot reload (restart the daemon);
+Extension-contributed commands, editor tabs or event renderers; icons for the activity bar beyond the host's set; hot reload (restart the daemon);
 install/update from a registry; sandboxing; per-extension permissions.

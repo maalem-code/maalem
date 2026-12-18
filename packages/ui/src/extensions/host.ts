@@ -19,14 +19,31 @@ export interface PreviewTab {
   api: UiApi;
 }
 
+export interface ActivityItem {
+  ext: string;
+  id: string;
+  key: string; // `ext:<extension>:<id>`
+  label: string;
+  icon?: string;
+  order: number;
+  panel?: Vue.Component;
+  view?: Vue.Component;
+  badge?: () => number | undefined;
+  api: UiApi;
+}
+
 const contributed = Vue.ref<PreviewTab[]>([]);
+const contributedActivity = Vue.ref<ActivityItem[]>([]);
 const loadedIds = Vue.ref<Set<string>>(new Set());
 const handlers = new Map<string, Set<(data: unknown) => void>>();
 const activated = new Set<string>();
-let io: { send(ext: string, type: string, data?: unknown): void; selectedSessionId(): string | null; workspaceRepos(): { id: string; name: string }[]; setting(key: string): boolean | number | string | undefined } = { send() {}, selectedSessionId: () => null, workspaceRepos: () => [], setting: () => undefined };
+let io: { send(ext: string, type: string, data?: unknown): void; selectedSessionId(): string | null; workspaceRepos(): { id: string; name: string }[]; showView(key: string): void; setting(key: string): boolean | number | string | undefined } = { send() {}, selectedSessionId: () => null, workspaceRepos: () => [], showView() {}, setting: () => undefined };
 
 /** Preview tabs of the extensions that are loaded right now. */
 export const previewTabs = Vue.computed(() => contributed.value.filter((t) => loadedIds.value.has(t.ext)).sort((a, b) => a.order - b.order || a.label.localeCompare(b.label)));
+
+/** Activity bar items of the extensions that are loaded right now. */
+export const activityItems = Vue.computed(() => contributedActivity.value.filter((t) => loadedIds.value.has(t.ext)).sort((a, b) => a.order - b.order || a.label.localeCompare(b.label)));
 
 export function connect(opts: typeof io) {
   io = opts;
@@ -46,6 +63,14 @@ function apiFor(ext: string): UiApi {
     setting: (key) => io.setting(key) as never,
     previewTab: (t) => {
       contributed.value = [...contributed.value.filter((x) => !(x.ext === ext && x.id === t.id)), { ext, id: t.id, label: t.label, component: Vue.markRaw(t.component as Vue.Component), order: t.order ?? 100, api: apiFor(ext) }];
+    },
+    activityItem: (t) => {
+      const item: ActivityItem = { ext, id: t.id, key: `ext:${ext}:${t.id}`, label: t.label, ...(t.icon ? { icon: t.icon } : {}), order: t.order ?? 100, ...(t.panel ? { panel: Vue.markRaw(t.panel as Vue.Component) } : {}), ...(t.view ? { view: Vue.markRaw(t.view as Vue.Component) } : {}), ...(t.badge ? { badge: t.badge } : {}), api: apiFor(ext) };
+      contributedActivity.value = [...contributedActivity.value.filter((x) => !(x.ext === ext && x.id === t.id)), item];
+    },
+    openView: (id) => {
+      const item = contributedActivity.value.find((x) => x.ext === ext && x.view && (!id || x.id === id));
+      if (item) io.showView(item.key);
     },
     send: (type, data) => io.send(ext, type, data),
     on: (type, handler) => {

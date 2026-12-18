@@ -4,6 +4,6 @@ import { ForgePanel } from "@maalem/ext-forge/ui";
 export default defineUiExtension({
   id: "gitlab",
   activate(api) {
-    api.previewTab({ id: "gitlab", label: "GitLab", component: ForgePanel, order: 31 });
+    api.activityItem({ id: "gitlab", label: "GitLab", icon: "git-merge", view: ForgePanel, order: 31 });
   },
 });
