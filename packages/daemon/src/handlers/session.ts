@@ -1,6 +1,7 @@
 import type { RepoInfo, UserInfo } from "@maalem/protocol";
 import { can } from "../auth.js";
 import { DEFAULT_AGENT } from "../builtin.js";
+import { applyRecipe, recipeAsksInput, UNATTENDED_MODES } from "@maalem/protocol";
 import { randomUUID } from "node:crypto";
 import { Session } from "../session.js";
 import type { Handlers } from "./types.js";
@@ -43,8 +44,16 @@ export const sessionHandlers: Handlers<"hello" | "create" | "race_keep" | "promp
     }
     if (new Set(repos.map((r) => r.id)).size !== repos.length) throw new Error("a repository can only be mounted once per session");
     if (workspace && repos.some((r) => !workspace.repoIds.includes(r.id))) throw new Error("a repository of the session is not in the workspace");
-    if (m.racers && !m.prompt?.trim()) throw new Error("a race needs a prompt: every racer gets the same one");
-    const racers = m.racers ?? [{ agent: m.agent ?? DEFAULT_AGENT, model: undefined as string | undefined }];
+    // a recipe of this workspace supplies what the request leaves out (agent, model, mode, prompt, task)
+    const recipe = m.recipeId ? app.store.listRecipes().find((r) => r.id === m.recipeId) : undefined;
+    if (m.recipeId && (!recipe || recipe.workspaceId !== workspace?.id)) throw new Error("unknown recipe for this workspace");
+    if (recipe && recipeAsksInput(recipe) && !m.input?.trim()) throw new Error(`the recipe "${recipe.name}" needs an input (what to do)`);
+    if (recipe?.mode && UNATTENDED_MODES.includes(recipe.mode) && !can.manageRepos(me)) throw new Error("only an admin can start a recipe whose agent acts without asking");
+    const applied = recipe ? applyRecipe(recipe, m.input) : {};
+    const prompt = m.prompt?.trim() ? m.prompt : applied.prompt;
+    if (m.racers && !prompt?.trim()) throw new Error("a race needs a prompt: every racer gets the same one");
+    const racers = m.racers ?? [{ agent: m.agent ?? recipe?.agent ?? DEFAULT_AGENT, model: recipe?.model as string | undefined }];
+    if (m.racers && recipe?.model) for (const r of racers) r.model ??= recipe.model;
     for (const r of racers) {
       const provider = app.extHost.provider(r.agent);
       if (!provider) throw new Error(`unknown agent "${r.agent}" (is its extension enabled?)`);
@@ -54,9 +63,15 @@ export const sessionHandlers: Handlers<"hello" | "create" | "race_keep" | "promp
     const raceId = m.racers ? randomUUID().slice(0, 8) : undefined;
     const wsId = workspace?.id ?? app.workspaceFor(repos.map((r) => r.id));
     const started: Session[] = [];
+    let recipeTask: string | undefined;
+    if (!task && applied.taskTitle) {
+      recipeTask = randomUUID().slice(0, 8);
+      store.insertTask({ id: recipeTask, title: applied.taskTitle, description: "", status: "open", repoIds: repos.map((r) => r.id), createdAt: Date.now(), workspaceId: wsId });
+      app.pushTasks();
+    }
     try {
       for (const r of racers) {
-        const sess = await Session.create(repos, store, task?.id, me.id, wsId, r.agent, raceId);
+        const sess = await Session.create(repos, store, task?.id ?? recipeTask, me.id, wsId, r.agent, raceId);
         started.push(sess);
         app.track(sess);
       }
@@ -65,6 +80,10 @@ export const sessionHandlers: Handlers<"hello" | "create" | "race_keep" | "promp
       for (const sess of started) {
         await sess.close(true).catch(() => {});
         app.sessions.delete(sess.id);
+      }
+      if (recipeTask) {
+        store.deleteTask(recipeTask);
+        app.pushTasks();
       }
       app.broadcast({ t: "sessions", list: app.listSessions() });
       throw err;
@@ -76,7 +95,8 @@ export const sessionHandlers: Handlers<"hello" | "create" | "race_keep" | "promp
       const model = racers[i]?.model;
       const go = async () => {
         if (model) await sess.setConfigOption("model", model).catch((e) => sess.note("error", { message: `could not select the model "${model}": ${e instanceof Error ? e.message : String(e)}` }));
-        if (m.prompt) await sess.prompt(m.prompt, undefined, me.id);
+        if (recipe?.mode) await sess.setConfigOption("mode", recipe.mode).catch((e) => sess.note("error", { message: `could not select the mode "${recipe.mode}": ${e instanceof Error ? e.message : String(e)}` }));
+        if (prompt) await sess.prompt(prompt, undefined, me.id);
       };
       go().catch(fail);
     });

@@ -58,6 +58,7 @@ export interface App {
   pushTasks(): void;
   pushRules(): void;
   pushChecks(): void;
+  pushRecipes(): void;
   /** The value in force of a boolean/number/string setting for a workspace (workspace layer over application over default). */
   workspaceSetting<T extends boolean | number | string>(workspaceId: string | undefined, key: string): T | undefined;
   listSessions(): ReturnType<Session["summary"]>[];
@@ -94,6 +95,7 @@ export async function createApp(opts: { port: number; defaultRepo: string }): Pr
     send(ws, { t: "handoffs", list: store.listHandoffs() });
     send(ws, { t: "rules", list: store.listRules() });
     send(ws, { t: "checks", list: store.listChecks() });
+    send(ws, { t: "recipes", list: store.listRecipes() });
     for (const t of store.listTasks()) send(ws, { t: "contract", taskId: t.id, versions: store.contractVersions(t.id) });
     send(ws, { t: "sessions", list: listSessions() });
     for (const sess of sessions.values()) {
@@ -115,6 +117,7 @@ export async function createApp(opts: { port: number; defaultRepo: string }): Pr
   const pushContract = (taskId: string) => broadcast({ t: "contract", taskId, versions: store.contractVersions(taskId) });
   const pushRepos = () => broadcast({ t: "repos", list: store.listRepos() });
   const pushWorkspaces = () => broadcast({ t: "workspaces", list: store.listWorkspaces() });
+  const pushRecipes = () => broadcast({ t: "recipes", list: store.listRecipes() });
   const pushChecks = () => broadcast({ t: "checks", list: store.listChecks() });
   const pushRules = () => broadcast({ t: "rules", list: store.listRules() });
   const pushTasks = () => broadcast({ t: "tasks", list: store.listTasks() });
@@ -278,7 +281,7 @@ export async function createApp(opts: { port: number; defaultRepo: string }): Pr
   const app: App = {
     port: opts.port, defaultRepo: opts.defaultRepo, store, team, sessions, clients, who, coordinator, delivery, extHost, bootstrapToken,
     send, scopes, syncPage, broadcast, usersNow, pushUsers: () => broadcast({ t: "users", list: usersNow() }), settingSchema, settingsFor, pushSettings, dropUser,
-    pushComments, pushHandoffs, pushContract, pushDelivery, pushRepos, pushWorkspaces, pushTasks, pushRules, pushChecks, workspaceSetting, listSessions, sessionDirs,
+    pushComments, pushHandoffs, pushContract, pushDelivery, pushRepos, pushWorkspaces, pushTasks, pushRules, pushChecks, pushRecipes, workspaceSetting, listSessions, sessionDirs,
     registerRepo, workspaceFor, workspaceById, repoById, track,
   };
 

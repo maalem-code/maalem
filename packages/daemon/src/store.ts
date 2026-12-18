@@ -3,7 +3,7 @@ import { existsSync, mkdirSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { createHash } from "node:crypto";
-import type { ApprovalRule, CheckDef, CommentStatus, Role, UserInfo, ContractVersion, DeliveryState, HandoffInfo, HandoffStatus, RepoInfo, ReviewComment, SessionEvent, SessionState, TaskInfo, WorkspaceInfo } from "@maalem/protocol";
+import type { ApprovalRule, CheckDef, Recipe, CommentStatus, Role, UserInfo, ContractVersion, DeliveryState, HandoffInfo, HandoffStatus, RepoInfo, ReviewComment, SessionEvent, SessionState, TaskInfo, WorkspaceInfo } from "@maalem/protocol";
 
 export interface SessionRow {
   id: string;
@@ -284,6 +284,22 @@ export const MIGRATIONS: Migration[] = [
       CREATE INDEX comments_by_session ON comments (session_id, created_at);
     `);
   },
+  // v14: recipes (named session starting points, per workspace)
+  `
+  CREATE TABLE recipes (
+    id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    description TEXT,
+    agent TEXT,
+    model TEXT,
+    mode TEXT,
+    prompt TEXT,
+    task_title TEXT,
+    created_by TEXT,
+    created_at INTEGER NOT NULL
+  );
+  `,
 ];
 
 export const hashToken = (t: string) => createHash("sha256").update(t).digest("hex");
@@ -446,12 +462,28 @@ export class Store {
   addRule(r: ApprovalRule): void {
     this.db.query("INSERT INTO approval_rules (id, workspace_id, tool, scope, action, note, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run(r.id, r.workspaceId, r.tool, r.scope, r.action, r.note ?? null, r.createdBy ?? null, r.createdAt);
   }
+  listRecipes(): Recipe[] {
+    const rows = this.db.query("SELECT * FROM recipes ORDER BY name COLLATE NOCASE, id").all() as Record<string, string | number | null>[];
+    return rows.map((r) => ({
+      id: r.id as string, workspaceId: r.workspace_id as string, name: r.name as string, createdAt: r.created_at as number,
+      ...(r.description ? { description: r.description as string } : {}), ...(r.agent ? { agent: r.agent as string } : {}), ...(r.model ? { model: r.model as string } : {}),
+      ...(r.mode ? { mode: r.mode as string } : {}), ...(r.prompt ? { prompt: r.prompt as string } : {}), ...(r.task_title ? { taskTitle: r.task_title as string } : {}), ...(r.created_by ? { createdBy: r.created_by as string } : {}),
+    }));
+  }
+  addRecipe(r: Recipe): void {
+    this.db.query("INSERT INTO recipes (id, workspace_id, name, description, agent, model, mode, prompt, task_title, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .run(r.id, r.workspaceId, r.name, r.description ?? null, r.agent ?? null, r.model ?? null, r.mode ?? null, r.prompt ?? null, r.taskTitle ?? null, r.createdBy ?? null, r.createdAt);
+  }
+  deleteRecipe(id: string): void {
+    this.db.query("DELETE FROM recipes WHERE id = ?").run(id);
+  }
   deleteRule(id: string): void {
     this.db.query("DELETE FROM approval_rules WHERE id = ?").run(id);
   }
   deleteWorkspace(id: string): void {
     this.db.query("DELETE FROM approval_rules WHERE workspace_id = ?").run(id);
     this.db.query("DELETE FROM workspace_checks WHERE workspace_id = ?").run(id);
+    this.db.query("DELETE FROM recipes WHERE workspace_id = ?").run(id);
     this.db.query("DELETE FROM settings WHERE scope = 'workspace' AND owner = ?").run(id);
     this.db.query("DELETE FROM workspaces WHERE id = $id").run({ $id: id });
   }

@@ -4,7 +4,7 @@ import { listCheckout, listDirs, readConfined } from "../browse.js";
 import type { Handlers } from "./types.js";
 
 /** Repositories and workspaces: registering, naming, composing. Mostly admin-only. */
-export const workspaceHandlers: Handlers<"dir_list" | "repo_files" | "repo_file" | "repo_add" | "repo_remove" | "workspace_create" | "workspace_rename" | "workspace_delete" | "workspace_add_repo" | "workspace_remove_repo" | "rule_add" | "rule_delete" | "check_add" | "check_delete"> = {
+export const workspaceHandlers: Handlers<"dir_list" | "repo_files" | "repo_file" | "repo_add" | "repo_remove" | "workspace_create" | "workspace_rename" | "workspace_delete" | "workspace_add_repo" | "workspace_remove_repo" | "rule_add" | "rule_delete" | "check_add" | "check_delete" | "recipe_add" | "recipe_delete"> = {
   async dir_list(m, { me, reply }) {
     if (!can.manageRepos(me)) throw new Error("only an admin can browse folders to register repositories");
     reply({ t: "dir_list", ...(await listDirs(m.path)) });
@@ -53,6 +53,27 @@ export const workspaceHandlers: Handlers<"dir_list" | "repo_files" | "repo_file"
     if (mine.some((r) => r.tool === m.tool && r.scope === m.scope && r.action === m.action)) throw new Error("this rule already exists");
     app.store.addRule({ id: randomUUID().slice(0, 8), workspaceId: m.workspaceId, tool: m.tool, scope: m.scope, action: m.action, ...(m.note ? { note: m.note } : {}), createdBy: me.id, createdAt: Date.now() });
     app.pushRules();
+  },
+  recipe_add(m, { app, me }) {
+    if (!can.manageRepos(me)) throw new Error("only an admin can write recipes");
+    app.workspaceById(m.workspaceId);
+    const mine = app.store.listRecipes().filter((r) => r.workspaceId === m.workspaceId);
+    if (mine.length >= 30) throw new Error("too many recipes in this workspace (30)");
+    if (mine.some((r) => r.name.toLowerCase() === m.name.toLowerCase())) throw new Error("a recipe with this name already exists");
+    if (m.agent && !app.extHost.provider(m.agent)) throw new Error(`unknown agent "${m.agent}" (is its extension enabled?)`);
+    if (!m.prompt?.trim() && !m.taskTitle?.trim() && !m.agent && !m.model && !m.mode) throw new Error("an empty recipe does nothing: set an agent, a model, a mode, a prompt or a task");
+    app.store.addRecipe({
+      id: randomUUID().slice(0, 8), workspaceId: m.workspaceId, name: m.name, createdBy: me.id, createdAt: Date.now(),
+      ...(m.description ? { description: m.description } : {}), ...(m.agent ? { agent: m.agent } : {}), ...(m.model ? { model: m.model } : {}),
+      ...(m.mode ? { mode: m.mode } : {}), ...(m.prompt?.trim() ? { prompt: m.prompt } : {}), ...(m.taskTitle ? { taskTitle: m.taskTitle } : {}),
+    });
+    app.pushRecipes();
+  },
+  recipe_delete(m, { app, me }) {
+    if (!can.manageRepos(me)) throw new Error("only an admin can write recipes");
+    if (!app.store.listRecipes().some((r) => r.id === m.id)) throw new Error("unknown recipe");
+    app.store.deleteRecipe(m.id);
+    app.pushRecipes();
   },
   rule_delete(m, { app, me }) {
     if (!can.manageRepos(me)) throw new Error("only an admin can set approval rules");

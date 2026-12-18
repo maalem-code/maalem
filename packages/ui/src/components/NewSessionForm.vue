@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Plus, Swords, X } from "@lucide/vue";
 import { computed, ref, watch } from "vue";
+import { recipeAsksInput } from "@maalem/protocol";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { useMaalem } from "@/stores/maalem";
@@ -37,21 +38,29 @@ watch([taskId, () => task.value?.repoIds.join()], () => {
 function toggle(id: string) {
   chosen.value = chosen.value.includes(id) ? chosen.value.filter((x) => x !== id) : [...chosen.value, id];
 }
+// a recipe of the workspace: its agent, model, mode, prompt and task apply; typing a prompt here overrides its prompt
+const recipeId = ref("");
+const recipe = computed(() => store.wsRecipes.find((r) => r.id === recipeId.value));
+const input = ref("");
+watch(() => store.wsRecipes.map((r) => r.id).join(), () => { if (recipeId.value && !recipe.value) recipeId.value = ""; });
+watch(recipe, (r) => { if (r?.agent && usable.value.some((a) => a.id === r.agent)) agent.value = r.agent; input.value = ""; });
 // a race: the same prompt on several sessions (agents or models), compared side by side afterwards
 const race = ref(false);
 const racers = ref<{ agent: string; model: string }[]>([]);
 watch(race, (on) => { if (on && racers.value.length < 2) racers.value = [{ agent: agent.value, model: "" }, { agent: agent.value, model: "" }]; });
-const canSubmit = computed(() => chosen.value.length > 0 && (!race.value || (prompt.value.trim() !== "" && racers.value.length >= 2 && racers.value.every((r) => r.agent))));
+const needsInput = computed(() => !!recipe.value && recipeAsksInput(recipe.value));
+const canSubmit = computed(() => chosen.value.length > 0 && (!needsInput.value || input.value.trim() !== "") && (!race.value || ((prompt.value.trim() !== "" || !!recipe.value?.prompt) && racers.value.length >= 2 && racers.value.every((r) => r.agent))));
 function submit() {
   if (!canSubmit.value) return;
   if (race.value) {
-    store.createSession({ repoIds: chosen.value, taskId: taskId.value || undefined, prompt: prompt.value.trim(), racers: racers.value.map((r) => ({ agent: r.agent, ...(r.model.trim() ? { model: r.model.trim() } : {}) })) });
+    store.createSession({ repoIds: chosen.value, taskId: taskId.value || undefined, prompt: prompt.value.trim(), recipeId: recipeId.value, input: input.value, racers: racers.value.map((r) => ({ agent: r.agent, ...(r.model.trim() ? { model: r.model.trim() } : {}) })) });
     prompt.value = "";
     race.value = false;
     emit("created");
     return;
   }
-  store.createSession({ repoIds: chosen.value, taskId: taskId.value || undefined, prompt: prompt.value.trim(), agent: agent.value || undefined });
+  store.createSession({ repoIds: chosen.value, taskId: taskId.value || undefined, prompt: prompt.value.trim(), agent: recipe.value?.agent ? undefined : agent.value || undefined, recipeId: recipeId.value, input: input.value });
+  input.value = "";
   prompt.value = "";
   emit("created");
 }
@@ -85,7 +94,13 @@ function submit() {
         <option v-for="a in store.agents" :key="a.id" :value="a.id" :disabled="!a.available" :title="a.reason ?? a.description">{{ a.label }}{{ a.available ? "" : ` (indisponible : ${a.reason})` }}</option>
       </select>
     </label>
-    <Textarea v-model="prompt" rows="3" :placeholder="race ? 'Consigne (obligatoire : la même pour chaque concurrent)' : 'Consigne initiale (optionnelle)'" class="text-sm" />
+    <label v-if="store.wsRecipes.length" class="flex items-center gap-2 text-xs">
+      <span class="text-muted-foreground">Recette</span>
+      <select v-model="recipeId" class="h-8 min-w-0 flex-1 rounded-md border bg-background px-2 text-xs" :title="recipe?.description"><option value="">Aucune</option><option v-for="r in store.wsRecipes" :key="r.id" :value="r.id">{{ r.name }}</option></select>
+    </label>
+    <p v-if="recipe && (recipe.description || recipe.prompt)" class="rounded border bg-muted/30 px-2 py-1 text-[11px] text-muted-foreground">{{ recipe.description }}<template v-if="recipe.prompt"> « {{ recipe.prompt }} »</template></p>
+    <input v-if="needsInput" v-model="input" class="h-8 rounded-md border bg-background px-2 text-xs" placeholder="Précisez (complète la recette)" />
+    <Textarea v-model="prompt" rows="3" :placeholder="race ? 'Consigne (obligatoire : la même pour chaque concurrent)' : recipe?.prompt ? 'Remplace la consigne de la recette (optionnel)' : 'Consigne initiale (optionnelle)'" class="text-sm" />
     <label v-if="!compact" class="flex cursor-pointer items-center gap-2 text-xs"><input v-model="race" type="checkbox" class="accent-primary" /> <Swords class="size-3.5" /> Course : même consigne sur plusieurs sessions</label>
     <div v-if="race" class="grid gap-1">
       <div v-for="(r, i) in racers" :key="i" class="flex items-center gap-1">

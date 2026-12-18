@@ -2,10 +2,12 @@
 // Client -> server messages are validated at runtime (zod); server -> client messages are typed.
 import { z } from "zod";
 import type { CheckDef } from "./checks.js";
+import type { Recipe } from "./recipes.js";
 import { TOOL_KINDS, type ApprovalRule } from "./rules.js";
 import type { SettingDef, SettingValues } from "./settings.js";
 export * from "./audit.js";
 export * from "./checks.js";
+export * from "./recipes.js";
 export * from "./queue.js";
 export * from "./rules.js";
 
@@ -34,6 +36,9 @@ export const ClientMessage = z.discriminatedUnion("t", [
     /** Which agent runs the session (an id offered by an extension); default: Claude Code. */
     agent: z.string().regex(/^[a-z0-9][a-z0-9-]{0,40}$/).optional(),
     /** A race: the same `prompt` runs on each racer (its own session and worktrees). Replaces `agent`; needs 2 to 4 racers and a prompt. */
+    /** Start from a recipe of the workspace: its agent, model, mode, prompt and task apply (`input` fills its {{input}}). `agent` and `prompt` given here win. */
+    recipeId: z.string().min(1).max(100).optional(),
+    input: z.string().max(5000).optional(),
     racers: z.array(z.object({ agent: z.string().regex(/^[a-z0-9][a-z0-9-]{0,40}$/), model: z.string().max(200).optional() })).min(2).max(4).optional(),
   }),
   /** Start a reviewer session: another agent reads this session's diff and proposes review comments (status `proposed`) for a human to triage. */
@@ -137,6 +142,19 @@ export const ClientMessage = z.discriminatedUnion("t", [
   z.object({ t: z.literal("check_delete"), id: z.string().min(1).max(100) }),
   /** Run one check (or all of the workspace's) on every repository of a session. */
   z.object({ t: z.literal("check_run"), session: sessionId, checkId: z.string().min(1).max(100).optional() }),
+  /** Recipes of a workspace (admin only): named starting points for sessions. */
+  z.object({
+    t: z.literal("recipe_add"),
+    workspaceId: z.string().min(1).max(100),
+    name: z.string().trim().min(1).max(60),
+    description: z.string().trim().max(300).optional(),
+    agent: z.string().regex(/^[a-z0-9][a-z0-9-]{0,40}$/).optional(),
+    model: z.string().trim().max(200).optional(),
+    mode: z.string().trim().max(100).optional(),
+    prompt: z.string().max(5000).optional(),
+    taskTitle: z.string().trim().max(200).optional(),
+  }),
+  z.object({ t: z.literal("recipe_delete"), id: z.string().min(1).max(100) }),
   z.object({ t: z.literal("rule_delete"), id: z.string().min(1).max(100) }),
   /** Remove a prompt from the queue of a session (its author, or an admin). */
   z.object({ t: z.literal("prompt_cancel"), session: sessionId, id: z.string().min(1).max(100) }),
@@ -475,6 +493,7 @@ export type ServerMessage =
   | { t: "tasks"; list: TaskInfo[] }
   | { t: "handoffs"; list: HandoffInfo[] }
   | { t: "rules"; list: ApprovalRule[] }
+  | { t: "recipes"; list: Recipe[] }
   | { t: "checks"; list: CheckDef[] }
   | { t: "preview"; session: string; mine: PreviewPort[]; others: PreviewPort[]; docker: { ok: true; containers: PreviewContainer[] } | { ok: false; reason: string } }
   /** A message from an extension's daemon half to its UI half. */

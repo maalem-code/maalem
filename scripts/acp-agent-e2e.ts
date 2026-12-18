@@ -44,6 +44,8 @@ class Page {
   events: Record<string, { seq: number; ts: number; kind: string; data: any }[]> = {};
   sessions: any[] = [];
   comments: Record<string, any[]> = {};
+  recipes: any[] = [];
+  tasks: any[] = [];
   extensions: any;
   workspaces: any[] = [];
   rules: any[] = [];
@@ -59,6 +61,8 @@ class Page {
       const m = JSON.parse(String(raw));
       if (m.t === "sessions") this.sessions = m.list;
       if (m.t === "comments") this.comments[m.session] = m.list;
+      if (m.t === "recipes") this.recipes = m.list;
+      if (m.t === "tasks") this.tasks = m.list;
       else if (m.t === "extensions") this.extensions = m;
       else if (m.t === "workspaces") this.workspaces = m.list;
       else if (m.t === "rules") this.rules = m.list;
@@ -298,13 +302,16 @@ try {
   check(true, "keeping a session that is not in a race is refused", p.errors[0]);
 
   // ---- reviewer agent: another session reads the diff and proposes comments; only a human decision makes them real
-  const nBefore = p.sessions.length;
+  const knownIds = new Set(p.sessions.map((x: any) => x.id));
+  const nBefore = knownIds.size;
   p.send({ t: "create", workspaceId: ws.id, agent: "scripted", prompt: "write rv/z.txt review me please" });
   await p.until("author session", () => p.sessions.length === nBefore + 1);
-  const author = p.sessions.find((x: any) => !p.sessions.slice(0, nBefore).some((o: any) => o.id === x.id)).id;
+  const author = p.sessions.find((x: any) => !knownIds.has(x.id)).id;
   await p.until("author wrote", () => p.turnEnds(author) === 1);
+  p.errors.length = 0;
+  await p.until("author idle", () => p.sessions.find((x: any) => x.id === author)?.state === "idle");
   p.send({ t: "review_start", session: author, agent: "scripted" });
-  await p.until("reviewer session", () => p.sessions.some((x: any) => x.reviewOf === author));
+  await p.until("reviewer session", () => p.sessions.some((x: any) => x.reviewOf === author) || (p.errors.length > 0 && (console.log("review_start error:", p.errors[0]), true)));
   const reviewer = p.sessions.find((x: any) => x.reviewOf === author).id;
   await p.until("reviewer done", () => p.turnEnds(reviewer) === 1);
   await p.until("comments", () => (p.comments?.[author] ?? []).length > 0);
@@ -323,6 +330,36 @@ try {
   check((p.events[author] ?? []).some((e: any) => e.kind === "user_prompt" && String(e.data.text).includes("Please add a test for this line.")), "once accepted, the comment reaches the author agent through the normal review");
   const story = foldAudit(p.events[author] ?? [], () => "Tester").map((x) => x.text);
   check(story.some((t) => t.includes("a demandé une relecture à un agent")) && story.some((t) => t.includes("Un agent relecteur a proposé un commentaire sur rv/z.txt")), "the audit shows who asked for the review and that the comment came from an agent", story.join(" | "));
+
+  // ---- recipes: a named starting point creates a configured session (agent, prompt, task) in one message
+  p.send({ t: "recipe_add", workspaceId: ws.id, name: "Write a note", description: "demo", agent: "scripted", prompt: "write rc/{{input}}.txt made from a recipe", taskTitle: "Note {{input}}" });
+  await p.until("recipe stored", () => p.recipes.length === 1);
+  const recipe = p.recipes[0];
+  check(recipe.agent === "scripted" && recipe.workspaceId === ws.id, "an admin can write a recipe for the workspace");
+  p.errors.length = 0;
+  p.send({ t: "recipe_add", workspaceId: ws.id, name: "write a NOTE", prompt: "x" });
+  await p.until("duplicate refused", () => p.errors.length > 0);
+  check(/already exists/.test(p.errors[0]), "two recipes cannot share a name in a workspace", p.errors[0]);
+  p.errors.length = 0;
+  p.send({ t: "create", workspaceId: ws.id, recipeId: recipe.id });
+  await p.until("input required", () => p.errors.length > 0);
+  check(/needs an input/.test(p.errors[0]), "a recipe with a placeholder refuses to start without input", p.errors[0]);
+  p.errors.length = 0;
+  p.send({ t: "create", workspaceId: ws.id, recipeId: "nope" });
+  await p.until("unknown recipe refused", () => p.errors.length > 0);
+  check(/unknown recipe/.test(p.errors[0]), "an unknown recipe is refused", p.errors[0]);
+  const nTasks = p.tasks.length;
+  const nSess = p.sessions.length;
+  p.send({ t: "create", workspaceId: ws.id, recipeId: recipe.id, input: "alpha" });
+  await p.until("recipe session", () => p.sessions.length === nSess + 1);
+  const fromRecipe = p.sessions.find((x: any) => x.title.includes("rc/alpha.txt")) ?? p.sessions.at(-1);
+  await p.until("recipe turn", () => p.turnEnds(fromRecipe.id) === 1);
+  const task = p.tasks.find((t: any) => t.title === "Note alpha");
+  check(fromRecipe.agent === "scripted" && p.tasks.length === nTasks + 1 && !!task && fromRecipe.taskId === task.id, "a recipe starts the session with its agent and opens its task, attached to it", JSON.stringify(fromRecipe));
+  check((p.events[fromRecipe.id] ?? []).some((e: any) => e.kind === "user_prompt" && e.data.text === "write rc/alpha.txt made from a recipe") && p.said(fromRecipe.id).includes("Wrote rc/alpha.txt"), "the recipe's prompt, with the input in place, ran");
+  p.send({ t: "recipe_delete", id: recipe.id });
+  await p.until("recipe deleted", () => p.recipes.length === 0);
+  check(p.sessions.some((x: any) => x.id === fromRecipe.id), "deleting a recipe leaves the sessions it started");
 } catch (e) {
   failed++;
   console.log(`FAIL  ${(e as Error).message}`);

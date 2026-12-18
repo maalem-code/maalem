@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { FolderGit2, FolderOpen, Plus, Trash2, X } from "@lucide/vue";
 import { computed, ref, watch } from "vue";
-import { describeRule, TOOL_KINDS, TOOL_LABEL_FR, type RuleAction, type RuleScope, type ToolKind } from "@maalem/protocol";
+import { describeRule, INPUT_PLACEHOLDER as PLACEHOLDER, recipeAsksInput, TOOL_KINDS, TOOL_LABEL_FR, type RuleAction, type RuleScope, type ToolKind } from "@maalem/protocol";
 import FolderPicker from "./FolderPicker.vue";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -21,6 +21,15 @@ const usage = computed(() => store.wsSessions.length + store.wsTasks.length);
 
 const rule = ref<{ tool: ToolKind | "*"; scope: RuleScope; action: RuleAction }>({ tool: "read", scope: "worktree", action: "allow" });
 const TOOL_LABEL = TOOL_LABEL_FR;
+const recipe = ref({ name: "", description: "", agent: "", model: "", mode: "", prompt: "", taskTitle: "" });
+const recipeOk = computed(() => !!recipe.value.name.trim() && !!(recipe.value.agent || recipe.value.model.trim() || recipe.value.mode.trim() || recipe.value.prompt.trim() || recipe.value.taskTitle.trim()));
+function addRecipe() {
+  if (!recipeOk.value) return;
+  const r = recipe.value;
+  store.addRecipe({ name: r.name.trim(), ...(r.description.trim() ? { description: r.description.trim() } : {}), ...(r.agent ? { agent: r.agent } : {}), ...(r.model.trim() ? { model: r.model.trim() } : {}), ...(r.mode.trim() ? { mode: r.mode.trim() } : {}), ...(r.prompt.trim() ? { prompt: r.prompt } : {}), ...(r.taskTitle.trim() ? { taskTitle: r.taskTitle.trim() } : {}) });
+  recipe.value = { name: "", description: "", agent: "", model: "", mode: "", prompt: "", taskTitle: "" };
+}
+const agentLabel = (id: string) => store.agents.find((a) => a.id === id)?.label ?? id;
 const check = ref({ name: "", command: "" });
 function addCheck() {
   if (!check.value.name.trim() || !check.value.command.trim()) return;
@@ -116,6 +125,36 @@ function picked(p: string) {
           <select v-model="rule.tool" class="h-8 rounded-md border bg-background px-2" aria-label="Outil"><option v-for="k in ['*', ...TOOL_KINDS]" :key="k" :value="k">{{ TOOL_LABEL[k] }}</option></select>
           <select v-model="rule.scope" class="h-8 rounded-md border bg-background px-2" aria-label="Portée"><option value="worktree">dans le worktree</option><option value="any">n'importe où</option></select>
           <Button size="sm" type="submit"><Plus class="size-4" /> Ajouter</Button>
+        </form>
+      </section>
+
+      <section class="flex flex-col gap-2" aria-label="Recettes">
+        <h3 class="text-sm font-medium">Recettes</h3>
+        <p class="text-xs text-muted-foreground">Des points de départ nommés pour les sessions de ce workspace : agent, modèle, mode, consigne, et une tâche à ouvrir. Écrivez <code>{{ PLACEHOLDER }}</code> dans la consigne ou le titre pour demander une précision à chaque utilisation. Un admin les écrit, tout le monde les utilise depuis le formulaire de nouvelle session.</p>
+        <ul v-if="store.wsRecipes.length" class="divide-y rounded-lg border">
+          <li v-for="r in store.wsRecipes" :key="r.id" class="flex items-start gap-2 px-3 py-1.5 text-sm">
+            <div class="min-w-0 flex-1">
+              <p><span class="font-medium">{{ r.name }}</span> <span v-if="r.description" class="text-xs text-muted-foreground">· {{ r.description }}</span></p>
+              <p class="truncate text-xs text-muted-foreground">{{ [r.agent && agentLabel(r.agent), r.model, r.mode && `mode ${r.mode}`, r.taskTitle && `tâche « ${r.taskTitle} »`, recipeAsksInput(r) && "demande une précision"].filter(Boolean).join(" · ") }}<template v-if="r.prompt"> · « {{ r.prompt }} »</template></p>
+            </div>
+            <Button v-if="store.isAdmin" size="sm" variant="ghost" title="Supprimer la recette" @click="store.deleteRecipe(r.id)"><X class="size-4" /></Button>
+          </li>
+        </ul>
+        <p v-else class="text-xs text-muted-foreground">Aucune recette.</p>
+        <form v-if="store.isAdmin" class="grid gap-2 text-sm" @submit.prevent="addRecipe">
+          <div class="flex flex-wrap gap-2">
+            <Input v-model="recipe.name" placeholder="Nom (Ajouter un endpoint)" class="h-8 w-56" />
+            <Input v-model="recipe.description" placeholder="Description (optionnelle)" class="h-8 min-w-48 flex-1" />
+          </div>
+          <div class="flex flex-wrap gap-2">
+            <select v-model="recipe.agent" class="h-8 rounded-md border bg-background px-2 text-xs"><option value="">Agent par défaut</option><option v-for="a in store.agents" :key="a.id" :value="a.id">{{ a.label }}</option></select>
+            <Input v-model="recipe.model" placeholder="Modèle (option)" class="h-8 w-40 text-xs" />
+            <Input v-model="recipe.mode" list="recipe-modes" placeholder="Mode (option)" class="h-8 w-40 text-xs" />
+            <datalist id="recipe-modes"><option value="plan" /><option value="acceptEdits" /><option value="default" /></datalist>
+            <Input v-model="recipe.taskTitle" placeholder="Tâche à ouvrir (option)" class="h-8 min-w-48 flex-1 text-xs" />
+          </div>
+          <textarea v-model="recipe.prompt" rows="2" class="rounded-md border bg-background px-3 py-2 text-xs" :placeholder="`Consigne initiale (option). Ex. : Ajoute l'endpoint ${PLACEHOLDER} avec ses tests.`" />
+          <Button size="sm" type="submit" class="self-start" :disabled="!recipeOk"><Plus class="size-4" /> Ajouter la recette</Button>
         </form>
       </section>
 
