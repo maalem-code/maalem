@@ -1,5 +1,5 @@
-import { foldPromptQueue, resolveSetting, type SettingDef, type SettingScope, type SettingValue, type SettingValues } from "@maalem/protocol";
-import type { AgentSummary, ApprovalRule, ExtensionSummary, ApiResult, ApiSpec, ClientMessage, ContractVersion, DeliveryItem, UserInfo, HandoffInfo, RepoInfo, ReviewComment, ServerMessage, SessionEvent, QuotaPoolInfo, SessionSummary, TaskInfo, WorkspaceInfo } from "@maalem/protocol";
+import { checksGate, foldChecks, foldPromptQueue, resolveSetting, type SettingDef, type SettingScope, type SettingValue, type SettingValues } from "@maalem/protocol";
+import type { AgentSummary, ApprovalRule, CheckDef, ExtensionSummary, ApiResult, ApiSpec, ClientMessage, ContractVersion, DeliveryItem, UserInfo, HandoffInfo, RepoInfo, ReviewComment, ServerMessage, SessionEvent, QuotaPoolInfo, SessionSummary, TaskInfo, WorkspaceInfo } from "@maalem/protocol";
 import { defineStore } from "pinia";
 import { computed, ref, watch } from "vue";
 import { toast } from "vue-sonner";
@@ -17,6 +17,7 @@ export const useMaalem = defineStore("maalem", () => {
   const repos = ref<RepoInfo[]>([]);
   const handoffs = ref<HandoffInfo[]>([]);
   const rules = ref<ApprovalRule[]>([]);
+  const checks = ref<CheckDef[]>([]);
   const delivery = ref<Record<string, DeliveryItem[]>>({});
   const contracts = ref<Record<string, ContractVersion[]>>({});
   const tasks = ref<TaskInfo[]>([]);
@@ -38,7 +39,7 @@ export const useMaalem = defineStore("maalem", () => {
     if (!selectedId.value || !mine.some((s) => s.id === selectedId.value)) selectedId.value = mine[0]?.id ?? null;
   });
   /** What the main panel shows: the selected session, a task page, or the repository list. */
-  const view = ref<{ kind: "session" } | { kind: "task"; id: string } | { kind: "workspace" } | { kind: "team" } | { kind: "settings" }>({ kind: "session" });
+  const view = ref<{ kind: "session" } | { kind: "task"; id: string } | { kind: "workspace" } | { kind: "team" } | { kind: "settings" } | { kind: "audit"; scope: { session: string } | { task: string } }>({ kind: "session" });
   // accounts
   const auth = ref<"checking" | "anonymous" | "ready">("checking");
   const loginError = ref("");
@@ -149,6 +150,15 @@ export const useMaalem = defineStore("maalem", () => {
   const wsRules = computed(() => rules.value.filter((r) => r.workspaceId === workspace.value?.id));
   const addRule = (r: Pick<ApprovalRule, "tool" | "scope" | "action" | "note">) => workspace.value && send({ t: "rule_add", workspaceId: workspace.value.id, ...r });
   const deleteRule = (id: string) => send({ t: "rule_delete", id });
+  // Checks: commands the workspace runs in a session's worktree; results are events folded per session.
+  const wsChecks = computed(() => checks.value.filter((c) => c.workspaceId === workspace.value?.id));
+  const checkResults = computed(() => foldChecks(events.value[selectedId.value ?? ""] ?? []));
+  const requireChecks = computed(() => setting<boolean>("checks.requireForMerge") === true);
+  /** Would the merge of this session's mount be allowed by the checks (only meaningful when `requireChecks`)? */
+  const gateFor = (sessionId: string, mount: string) => checksGate(checks.value.filter((c) => c.workspaceId === sessions.value.find((s) => s.id === sessionId)?.workspaceId), foldChecks(events.value[sessionId] ?? []), mount);
+  const runChecks = (checkId?: string) => selectedId.value && send({ t: "check_run", session: selectedId.value, ...(checkId ? { checkId } : {}) });
+  const addCheck = (name: string, command: string) => workspace.value && send({ t: "check_add", workspaceId: workspace.value.id, name, command });
+  const deleteCheck = (id: string) => send({ t: "check_delete", id });
   const pendingTotal = computed(() => wsSessions.value.reduce((n, s) => n + s.pendingApprovals, 0));
 
   function send(msg: ClientMessage) {
@@ -237,6 +247,9 @@ export const useMaalem = defineStore("maalem", () => {
         break;
       case "rules":
         rules.value = msg.list;
+        break;
+      case "checks":
+        checks.value = msg.list;
         break;
       case "handoffs":
         handoffs.value = msg.list;
@@ -484,5 +497,5 @@ export const useMaalem = defineStore("maalem", () => {
     if (selectedId.value) send({ t: "cancel", session: selectedId.value });
   }
 
-  return { wsRules, addRule, deleteRule, queue, cancelQueued, moveQueued, attention, markSeen, settingSchema, settingsApp, settingsUser, settingsWs, setting, setSetting, showSettings, extensions, agents, openWorkspaceWindow, meta, quota, fetchQuota, setConfig, workspaces, workspace, wsRepos, wsSessions, wsTasks, showWorkspace, openWorkspace, createWorkspace, renameWorkspace, deleteWorkspace, addWorkspaceRepo, removeWorkspaceRepo, dirListing, listDirs, repoFiles, refreshRepo, loadRepoFile, repoFile, loadSessionFile, sessionFile, previews, containerLogs, apiSpecs, apiResponses, scanPreview, dockerLogs, dockerAction, loadApi, apiRequest, changedFiles, auth, loginError, me, users, issued, login, logout, userName, isAdmin, showTeam, teamAction, dismissIssued, delivery, inspectDelivery, setTaskOrder, deliver, handoffs, contracts, pendingHandoffs, decideHandoff, saveContract, sessionLabel, repos, tasks, view, showTask, addRepo, removeRepo, createTask, updateTask, deleteTask, setSessionTask, taskOf, connected, sessions, selectedId, selected, events, diffs, defaultRepo, files, openPath, sessionComments, openComments, addComment, removeComment, setCommentStatus, sendReview, currentFile, loadFiles, openFile, transcript, pendingTotal, init, select, refreshDiff, createSession, prompt, decide, cancel, resume };
+  return { wsChecks, checkResults, requireChecks, gateFor, runChecks, addCheck, deleteCheck, wsRules, addRule, deleteRule, queue, cancelQueued, moveQueued, attention, markSeen, settingSchema, settingsApp, settingsUser, settingsWs, setting, setSetting, showSettings, extensions, agents, openWorkspaceWindow, meta, quota, fetchQuota, setConfig, workspaces, workspace, wsRepos, wsSessions, wsTasks, showWorkspace, openWorkspace, createWorkspace, renameWorkspace, deleteWorkspace, addWorkspaceRepo, removeWorkspaceRepo, dirListing, listDirs, repoFiles, refreshRepo, loadRepoFile, repoFile, loadSessionFile, sessionFile, previews, containerLogs, apiSpecs, apiResponses, scanPreview, dockerLogs, dockerAction, loadApi, apiRequest, changedFiles, auth, loginError, me, users, issued, login, logout, userName, isAdmin, showTeam, teamAction, dismissIssued, delivery, inspectDelivery, setTaskOrder, deliver, handoffs, contracts, pendingHandoffs, decideHandoff, saveContract, sessionLabel, repos, tasks, view, showTask, addRepo, removeRepo, createTask, updateTask, deleteTask, setSessionTask, taskOf, connected, sessions, selectedId, selected, events, diffs, defaultRepo, files, openPath, sessionComments, openComments, addComment, removeComment, setCommentStatus, sendReview, currentFile, loadFiles, openFile, transcript, pendingTotal, init, select, refreshDiff, createSession, prompt, decide, cancel, resume };
 });

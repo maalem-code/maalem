@@ -3,7 +3,7 @@ import { existsSync, mkdirSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { createHash } from "node:crypto";
-import type { ApprovalRule, CommentStatus, Role, UserInfo, ContractVersion, DeliveryState, HandoffInfo, HandoffStatus, RepoInfo, ReviewComment, SessionEvent, SessionState, TaskInfo, WorkspaceInfo } from "@maalem/protocol";
+import type { ApprovalRule, CheckDef, CommentStatus, Role, UserInfo, ContractVersion, DeliveryState, HandoffInfo, HandoffStatus, RepoInfo, ReviewComment, SessionEvent, SessionState, TaskInfo, WorkspaceInfo } from "@maalem/protocol";
 
 export interface SessionRow {
   id: string;
@@ -241,6 +241,17 @@ export const MIGRATIONS: Migration[] = [
     created_at INTEGER NOT NULL
   );
   `,
+  // v11: checks per workspace
+  `
+  CREATE TABLE workspace_checks (
+    id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    command TEXT NOT NULL,
+    created_by TEXT,
+    created_at INTEGER NOT NULL
+  );
+  `,
 ];
 
 export const hashToken = (t: string) => createHash("sha256").update(t).digest("hex");
@@ -382,6 +393,16 @@ export class Store {
     else this.db.query("INSERT INTO settings (scope, owner, key, value) VALUES (?, ?, ?, ?) ON CONFLICT (scope, owner, key) DO UPDATE SET value = excluded.value").run(scope, owner, key, JSON.stringify(value));
   }
 
+  listChecks(): CheckDef[] {
+    const rows = this.db.query("SELECT * FROM workspace_checks ORDER BY created_at, id").all() as { id: string; workspace_id: string; name: string; command: string; created_by: string | null; created_at: number }[];
+    return rows.map((r) => ({ id: r.id, workspaceId: r.workspace_id, name: r.name, command: r.command, createdAt: r.created_at, ...(r.created_by ? { createdBy: r.created_by } : {}) }));
+  }
+  addCheck(c: CheckDef): void {
+    this.db.query("INSERT INTO workspace_checks (id, workspace_id, name, command, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?)").run(c.id, c.workspaceId, c.name, c.command, c.createdBy ?? null, c.createdAt);
+  }
+  deleteCheck(id: string): void {
+    this.db.query("DELETE FROM workspace_checks WHERE id = ?").run(id);
+  }
   listRules(): ApprovalRule[] {
     const rows = this.db.query("SELECT * FROM approval_rules ORDER BY created_at, id").all() as { id: string; workspace_id: string; tool: string; scope: string; action: string; note: string | null; created_by: string | null; created_at: number }[];
     return rows.map((r) => ({ id: r.id, workspaceId: r.workspace_id, tool: r.tool as ApprovalRule["tool"], scope: r.scope as ApprovalRule["scope"], action: r.action as ApprovalRule["action"], createdAt: r.created_at, ...(r.note ? { note: r.note } : {}), ...(r.created_by ? { createdBy: r.created_by } : {}) }));
@@ -394,6 +415,7 @@ export class Store {
   }
   deleteWorkspace(id: string): void {
     this.db.query("DELETE FROM approval_rules WHERE workspace_id = ?").run(id);
+    this.db.query("DELETE FROM workspace_checks WHERE workspace_id = ?").run(id);
     this.db.query("DELETE FROM settings WHERE scope = 'workspace' AND owner = ?").run(id);
     this.db.query("DELETE FROM workspaces WHERE id = $id").run({ $id: id });
   }

@@ -11,12 +11,14 @@ export const reviewHandlers: Handlers<"comment_add" | "comment_delete" | "commen
       text: m.text, status: "open", createdAt: Date.now(), author: me.id,
     });
     app.pushComments(s.id);
+    s.note("review_comment", { path: m.path, line: m.line, side: m.side, text: m.text.slice(0, 500), by: me.id });
   },
   comment_delete(m, { app, me, s }) {
     const c = app.store.listComments(s.id).find((x) => x.id === m.id);
     if (c && !can.deleteComment(me, c.author)) throw new Error("only the author of a comment (or an admin) can delete it");
     app.store.deleteComment(s.id, m.id);
     app.pushComments(s.id);
+    s.note("review_comment_deleted", { path: c?.path, line: c?.line, by: me.id });
   },
   comment_status(m, { app, s }) {
     app.store.setCommentStatus(s.id, [m.id], m.status);

@@ -1,3 +1,4 @@
+import { checksGate, describeGate, foldChecks } from "@maalem/protocol";
 import { randomUUID } from "node:crypto";
 import type { Handlers } from "./types.js";
 
@@ -27,7 +28,9 @@ export const taskHandlers: Handlers<"task_create" | "task_update" | "task_delete
     app.broadcast({ t: "sessions", list: app.listSessions() });
   },
   handoff_decide(m, { app, me }) {
+    const h = app.store.listHandoffs().find((x) => x.id === m.id);
     app.coordinator.decide(m.id, m.decision, m.text, m.reason, me.id);
+    if (h) app.sessions.get(h.from)?.note("handoff_decided", { handoffId: h.id, kind: h.kind, to: h.to, decision: m.decision, summary: h.summary, by: me.id, ...(m.reason ? { reason: m.reason } : {}) });
   },
   contract_save(m, { app, me }) {
     if (!app.store.listTasks().some((t) => t.id === m.taskId)) throw new Error(`unknown task ${m.taskId}`);
@@ -45,14 +48,31 @@ export const taskHandlers: Handlers<"task_create" | "task_update" | "task_delete
   },
   async delivery_commit(m, { app, me }) {
     await app.delivery.commit(m.session, m.mount, m.message, { name: me.name, ...(me.email ? { email: me.email } : {}) });
+    app.sessions.get(m.session)?.note("delivery", { action: "commit", mount: m.mount, by: me.id, message: m.message.slice(0, 300) });
   },
-  async delivery_push(m, { app }) {
+  async delivery_push(m, { app, me }) {
     await app.delivery.push(m.session, m.mount, m.remote);
+    app.sessions.get(m.session)?.note("delivery", { action: "push", mount: m.mount, by: me.id, ...(m.remote ? { remote: m.remote } : {}) });
   },
-  async delivery_pr(m, { app }) {
+  async delivery_pr(m, { app, me }) {
     await app.delivery.pullRequest(m.session, m.mount, m.title, m.body, m.ignoreOrder);
+    app.sessions.get(m.session)?.note("delivery", { action: "pr", mount: m.mount, by: me.id, title: m.title.slice(0, 200) });
   },
   async delivery_merge(m, { app, me }) {
+    const sess = app.sessions.get(m.session);
+    let overridden: ReturnType<typeof checksGate> | undefined;
+    if (sess?.workspaceId && app.workspaceSetting<boolean>(sess.workspaceId, "checks.requireForMerge")) {
+      const defs = app.store.listChecks().filter((c) => c.workspaceId === sess.workspaceId);
+      const gate = checksGate(defs, foldChecks(sess.events), m.mount);
+      if (!gate.ok) {
+        if (!m.override) throw new Error(`les vérifications ne sont pas au vert : ${describeGate(gate)}`);
+        if (me.role !== "admin") throw new Error("seul un admin peut fusionner sans vérifications au vert");
+        overridden = gate;
+      }
+    }
     await app.delivery.merge(m.session, m.mount, m.message, m.ignoreOrder, { name: me.name, ...(me.email ? { email: me.email } : {}) });
+    // logged once the merge really happened, so the log never claims an override that did not take effect
+    if (overridden && m.override) sess?.noteCheckOverride(m.mount, m.override, me.id, overridden);
+    sess?.note("delivery", { action: "merge", mount: m.mount, by: me.id, message: m.message.slice(0, 300) });
   },
 };

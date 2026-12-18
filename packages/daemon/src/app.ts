@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import os from "node:os";
 import type { RepoInfo, ServerMessage, SettingDef, UserInfo } from "@maalem/protocol";
-import { CORE_SETTINGS } from "@maalem/protocol";
+import { CORE_SETTINGS, resolveSetting } from "@maalem/protocol";
 import type { WebSocket } from "ws";
 import { Team } from "./auth.js";
 import { BUILTIN } from "./builtin.js";
@@ -55,6 +55,9 @@ export interface App {
   pushWorkspaces(): void;
   pushTasks(): void;
   pushRules(): void;
+  pushChecks(): void;
+  /** The value in force of a boolean/number/string setting for a workspace (workspace layer over application over default). */
+  workspaceSetting<T extends boolean | number | string>(workspaceId: string | undefined, key: string): T | undefined;
   listSessions(): ReturnType<Session["summary"]>[];
   sessionDirs(s: Session): string[];
   registerRepo(p: string): Promise<RepoInfo>;
@@ -88,6 +91,7 @@ export async function createApp(opts: { port: number; defaultRepo: string }): Pr
     send(ws, { t: "tasks", list: store.listTasks() });
     send(ws, { t: "handoffs", list: store.listHandoffs() });
     send(ws, { t: "rules", list: store.listRules() });
+    send(ws, { t: "checks", list: store.listChecks() });
     for (const t of store.listTasks()) send(ws, { t: "contract", taskId: t.id, versions: store.contractVersions(t.id) });
     send(ws, { t: "sessions", list: listSessions() });
     for (const sess of sessions.values()) {
@@ -109,6 +113,7 @@ export async function createApp(opts: { port: number; defaultRepo: string }): Pr
   const pushContract = (taskId: string) => broadcast({ t: "contract", taskId, versions: store.contractVersions(taskId) });
   const pushRepos = () => broadcast({ t: "repos", list: store.listRepos() });
   const pushWorkspaces = () => broadcast({ t: "workspaces", list: store.listWorkspaces() });
+  const pushChecks = () => broadcast({ t: "checks", list: store.listChecks() });
   const pushRules = () => broadcast({ t: "rules", list: store.listRules() });
   const pushTasks = () => broadcast({ t: "tasks", list: store.listTasks() });
 
@@ -159,6 +164,11 @@ export async function createApp(opts: { port: number; defaultRepo: string }): Pr
 
   // Settings: the registry is the core's plus the extensions'; the user layer is the receiver's own.
   const settingSchema = () => [...CORE_SETTINGS, ...extHost.settings()];
+  const workspaceSetting = <T extends boolean | number | string>(workspaceId: string | undefined, key: string): T | undefined => {
+    const def = settingSchema().find((d) => d.key === key);
+    if (!def) return undefined;
+    return resolveSetting(def, { application: store.settingsOf("application", ""), ...(workspaceId ? { workspace: store.settingsOf("workspace", workspaceId) } : {}) }).value as T;
+  };
   const settingsFor = (u: UserInfo): ServerMessage => ({ t: "settings", schema: settingSchema(), application: store.settingsOf("application", ""), user: store.settingsOf("user", u.id), workspaces: store.allWorkspaceSettings() });
   const pushSettings = (only?: { user?: string }) => {
     for (const [w, u] of who) if (!only?.user || u.id === only.user) send(w, settingsFor(u));
@@ -234,6 +244,10 @@ export async function createApp(opts: { port: number; defaultRepo: string }): Pr
       broadcast({ t: "event", session: s.id, ev });
       if (ev.kind.startsWith("prompt_")) broadcast({ t: "sessions", list: listSessions() }); // the queue length is part of the summary
       if (ev.kind === "fs_write" || ev.kind === "turn_end") scheduleDiff(s);
+      if (ev.kind === "turn_end" && s.workspaceId && workspaceSetting<boolean>(s.workspaceId, "checks.runOnTurnEnd")) {
+        const defs = store.listChecks().filter((c) => c.workspaceId === s.workspaceId);
+        if (defs.length) s.runChecks(defs).catch((e) => console.warn(`maalem: checks of ${s.id}: ${e instanceof Error ? e.message : e}`));
+      }
       if (ev.kind === "update") {
         const u = ev.data as { sessionUpdate?: string; status?: string };
         if (u.sessionUpdate === "tool_call_update" && u.status === "completed") scheduleDiff(s, 800);
@@ -248,7 +262,7 @@ export async function createApp(opts: { port: number; defaultRepo: string }): Pr
   const app: App = {
     port: opts.port, defaultRepo: opts.defaultRepo, store, team, sessions, clients, who, coordinator, delivery, extHost, bootstrapToken,
     send, scopes, syncPage, broadcast, usersNow, pushUsers: () => broadcast({ t: "users", list: usersNow() }), settingSchema, settingsFor, pushSettings, dropUser,
-    pushComments, pushHandoffs, pushContract, pushDelivery, pushRepos, pushWorkspaces, pushTasks, pushRules, listSessions, sessionDirs,
+    pushComments, pushHandoffs, pushContract, pushDelivery, pushRepos, pushWorkspaces, pushTasks, pushRules, pushChecks, workspaceSetting, listSessions, sessionDirs,
     registerRepo, workspaceFor, workspaceById, repoById, track,
   };
 

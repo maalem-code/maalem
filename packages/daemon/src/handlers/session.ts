@@ -12,7 +12,7 @@ function ownQueued(s: Session, id: string, me: UserInfo): void {
 }
 
 /** Starting, driving and closing sessions, and reading what they produced. */
-export const sessionHandlers: Handlers<"hello" | "create" | "prompt" | "prompt_cancel" | "prompt_move" | "permission" | "cancel" | "resume" | "diff" | "files" | "file" | "session_config" | "quota_status" | "session_task" | "close"> = {
+export const sessionHandlers: Handlers<"hello" | "create" | "prompt" | "prompt_cancel" | "prompt_move" | "check_run" | "permission" | "cancel" | "resume" | "diff" | "files" | "file" | "session_config" | "quota_status" | "session_task" | "close"> = {
   hello(m, { app, ws }) {
     // On (re)connect and on every workspace switch: scope the page and replay what it has not seen yet.
     app.syncPage(ws, m.workspaceId, m.cursors);
@@ -56,16 +56,22 @@ export const sessionHandlers: Handlers<"hello" | "create" | "prompt" | "prompt_c
   prompt(m, { s, me, fail }) {
     s.submit(m.text, me.id).catch(fail);
   },
+  check_run(m, { app, s, me, fail }) {
+    if (!s.workspaceId) throw new Error("this session has no workspace, so it has no checks");
+    const defs = app.store.listChecks().filter((c) => c.workspaceId === s.workspaceId && (!m.checkId || c.id === m.checkId));
+    if (!defs.length) throw new Error(m.checkId ? "unknown check" : "this workspace defines no checks yet");
+    s.runChecks(defs, me.id).catch(fail);
+  },
   prompt_cancel(m, { s, me }) {
     ownQueued(s, m.id, me);
-    s.cancelQueued(m.id);
+    s.cancelQueued(m.id, me.id);
   },
   prompt_move(m, { s, me }) {
     ownQueued(s, m.id, me);
     s.moveQueued(m.id, m.to);
   },
-  permission(m, { s }) {
-    s.resolvePermission(m.id, m.optionId ?? null);
+  permission(m, { s, me }) {
+    s.resolvePermission(m.id, m.optionId ?? null, me.id);
   },
   async cancel(_m, { s }) {
     await s.cancel();

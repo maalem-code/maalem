@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { CheckCircle2, RotateCcw, Trash2 } from "@lucide/vue";
+import { CheckCircle2, History, RotateCcw, Trash2 } from "@lucide/vue";
 import { computed, ref, watch } from "vue";
 import CoordinationPanel from "./CoordinationPanel.vue";
 import DeliveryPanel from "./DeliveryPanel.vue";
@@ -94,6 +94,7 @@ const confirmDelete = ref(false);
       <div class="flex items-center gap-2 border-t pt-4">
         <Button v-if="task.status === 'open'" size="sm" variant="outline" @click="store.updateTask(task.id, { status: 'done' })"><CheckCircle2 class="size-4" /> Marquer terminée</Button>
         <Button v-else size="sm" variant="outline" @click="store.updateTask(task.id, { status: 'open' })"><RotateCcw class="size-4" /> Rouvrir</Button>
+        <Button size="sm" variant="outline" @click="store.view = { kind: 'audit', scope: { task: task.id } }"><History class="size-4" /> Historique</Button>
         <template v-if="!confirmDelete">
           <Button size="sm" variant="ghost" class="ml-auto text-muted-foreground" @click="confirmDelete = true"><Trash2 class="size-4" /> Supprimer</Button>
         </template>

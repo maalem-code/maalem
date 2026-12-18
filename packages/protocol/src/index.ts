@@ -1,8 +1,11 @@
 // Contract between the Maalem daemon and any client (web UI, tests, future CLI).
 // Client -> server messages are validated at runtime (zod); server -> client messages are typed.
 import { z } from "zod";
+import type { CheckDef } from "./checks.js";
 import { TOOL_KINDS, type ApprovalRule } from "./rules.js";
 import type { SettingDef, SettingValues } from "./settings.js";
+export * from "./audit.js";
+export * from "./checks.js";
 export * from "./queue.js";
 export * from "./rules.js";
 
@@ -101,6 +104,8 @@ export const ClientMessage = z.discriminatedUnion("t", [
     mount: z.string(),
     message: z.string().trim().min(1).max(5000),
     ignoreOrder: z.boolean().optional(),
+    /** Admin only: merge although the workspace's checks are not green. The reason is recorded in the session's log. */
+    override: z.string().trim().min(3).max(500).optional(),
   }),
   /** Attach an existing session to a task (or detach with null). */
   /** Change a session option the agent exposes (model, effort, permission mode, …). */
@@ -121,6 +126,11 @@ export const ClientMessage = z.discriminatedUnion("t", [
     action: z.enum(["allow", "ask", "deny"]),
     note: z.string().trim().max(200).optional(),
   }),
+  /** Checks of a workspace (admin only): commands run in the worktree of a session to produce evidence. */
+  z.object({ t: z.literal("check_add"), workspaceId: z.string().min(1).max(100), name: z.string().trim().min(1).max(60), command: z.string().trim().min(1).max(1000) }),
+  z.object({ t: z.literal("check_delete"), id: z.string().min(1).max(100) }),
+  /** Run one check (or all of the workspace's) on every repository of a session. */
+  z.object({ t: z.literal("check_run"), session: sessionId, checkId: z.string().min(1).max(100).optional() }),
   z.object({ t: z.literal("rule_delete"), id: z.string().min(1).max(100) }),
   /** Remove a prompt from the queue of a session (its author, or an admin). */
   z.object({ t: z.literal("prompt_cancel"), session: sessionId, id: z.string().min(1).max(100) }),
@@ -454,6 +464,7 @@ export type ServerMessage =
   | { t: "tasks"; list: TaskInfo[] }
   | { t: "handoffs"; list: HandoffInfo[] }
   | { t: "rules"; list: ApprovalRule[] }
+  | { t: "checks"; list: CheckDef[] }
   | { t: "preview"; session: string; mine: PreviewPort[]; others: PreviewPort[]; docker: { ok: true; containers: PreviewContainer[] } | { ok: false; reason: string } }
   /** A message from an extension's daemon half to its UI half. */
   | { t: "ext"; ext: string; type: string; data?: unknown }

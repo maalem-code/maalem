@@ -21,6 +21,12 @@ const usage = computed(() => store.wsSessions.length + store.wsTasks.length);
 
 const rule = ref<{ tool: ToolKind | "*"; scope: RuleScope; action: RuleAction }>({ tool: "read", scope: "worktree", action: "allow" });
 const TOOL_LABEL = TOOL_LABEL_FR;
+const check = ref({ name: "", command: "" });
+function addCheck() {
+  if (!check.value.name.trim() || !check.value.command.trim()) return;
+  store.addCheck(check.value.name.trim(), check.value.command.trim());
+  check.value = { name: "", command: "" };
+}
 function addRule() {
   store.addRule({ ...rule.value });
 }
@@ -110,6 +116,24 @@ function picked(p: string) {
           <select v-model="rule.tool" class="h-8 rounded-md border bg-background px-2" aria-label="Outil"><option v-for="k in ['*', ...TOOL_KINDS]" :key="k" :value="k">{{ TOOL_LABEL[k] }}</option></select>
           <select v-model="rule.scope" class="h-8 rounded-md border bg-background px-2" aria-label="Portée"><option value="worktree">dans le worktree</option><option value="any">n'importe où</option></select>
           <Button size="sm" type="submit"><Plus class="size-4" /> Ajouter</Button>
+        </form>
+      </section>
+
+      <section class="flex flex-col gap-2" aria-label="Vérifications">
+        <h3 class="text-sm font-medium">Vérifications</h3>
+        <p class="text-xs text-muted-foreground">Des commandes (tests, typecheck, lint…) lancées dans le worktree d'une session pour produire des preuves, visibles dans l'onglet Review. Elles s'exécutent sur la machine du daemon avec ses droits, et exécutent le code que l'agent a écrit : seul un admin les définit. « Lancer à la fin de chaque tour » et « exiger pour fusionner » se règlent dans les paramètres du workspace.</p>
+        <ul v-if="store.wsChecks.length" class="divide-y rounded-lg border">
+          <li v-for="c in store.wsChecks" :key="c.id" class="flex items-center gap-2 px-3 py-1.5 text-sm">
+            <span class="font-medium">{{ c.name }}</span>
+            <code class="min-w-0 flex-1 truncate text-xs text-muted-foreground">{{ c.command }}</code>
+            <Button v-if="store.isAdmin" size="sm" variant="ghost" title="Supprimer la vérification" @click="store.deleteCheck(c.id)"><X class="size-4" /></Button>
+          </li>
+        </ul>
+        <p v-else class="text-xs text-muted-foreground">Aucune vérification définie.</p>
+        <form v-if="store.isAdmin" class="flex flex-wrap items-center gap-2 text-sm" @submit.prevent="addCheck">
+          <Input v-model="check.name" placeholder="Nom (tests)" class="h-8 w-36" />
+          <Input v-model="check.command" placeholder="Commande (bun test)" class="h-8 min-w-48 flex-1 font-mono text-xs" />
+          <Button size="sm" type="submit" :disabled="!check.name.trim() || !check.command.trim()"><Plus class="size-4" /> Ajouter</Button>
         </form>
       </section>
 

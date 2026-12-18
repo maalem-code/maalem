@@ -80,12 +80,15 @@ describe("schema versions", () => {
     // pretend the data predates the last migration
     const db = new Database(path.join(dir, "maalem.db"));
     const previous = MIGRATIONS.length - 1;
-    db.exec(`DROP TABLE approval_rules; PRAGMA user_version = ${previous}`); // the last migration created approval_rules: undo it
+    const last = MIGRATIONS[previous];
+    const created = typeof last === "string" ? /CREATE TABLE (\w+)/.exec(last)?.[1] : undefined;
+    if (!created) throw new Error("this test undoes the last migration: make it a plain CREATE TABLE, or adapt the test");
+    db.exec(`DROP TABLE ${created}; PRAGMA user_version = ${previous}`); // undo the last migration
     db.close();
     const upgraded = new Store(dir);
     expect(existsSync(path.join(dir, `maalem.db.before-v${previous}`))).toBe(true);
     expect(upgraded.settingsOf("application", "")).toEqual({ "update.autoCheck": false }); // existing data survives the migration
-    expect(upgraded.listRules()).toEqual([]);
+    expect(upgraded.listChecks()).toEqual([]);
     upgraded.close();
   });
 });

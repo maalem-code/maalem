@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Check, ChevronDown, FileDiff, MessageSquarePlus, RotateCcw, Send, X } from "@lucide/vue";
 import { computed, reactive, ref, watch } from "vue";
+import ChecksPanel from "./ChecksPanel.vue";
 import HighlightedLine from "./HighlightedLine.vue";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -93,6 +94,7 @@ const SIGN = { add: "+", del: "-", ctx: " ", hunk: "", meta: "" } as const;
 
 <template>
   <div class="h-full overflow-y-auto p-6">
+    <div class="mx-auto max-w-5xl"><ChecksPanel /></div>
     <p v-if="!state" class="text-sm text-muted-foreground">Chargement du diff…</p>
     <div v-else-if="!files.length" class="text-sm text-muted-foreground">
       Aucune modification pour l'instant.

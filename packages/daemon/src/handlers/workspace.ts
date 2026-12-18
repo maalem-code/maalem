@@ -4,7 +4,7 @@ import { listCheckout, listDirs, readConfined } from "../browse.js";
 import type { Handlers } from "./types.js";
 
 /** Repositories and workspaces: registering, naming, composing. Mostly admin-only. */
-export const workspaceHandlers: Handlers<"dir_list" | "repo_files" | "repo_file" | "repo_add" | "repo_remove" | "workspace_create" | "workspace_rename" | "workspace_delete" | "workspace_add_repo" | "workspace_remove_repo" | "rule_add" | "rule_delete"> = {
+export const workspaceHandlers: Handlers<"dir_list" | "repo_files" | "repo_file" | "repo_add" | "repo_remove" | "workspace_create" | "workspace_rename" | "workspace_delete" | "workspace_add_repo" | "workspace_remove_repo" | "rule_add" | "rule_delete" | "check_add" | "check_delete"> = {
   async dir_list(m, { me, reply }) {
     if (!can.manageRepos(me)) throw new Error("only an admin can browse folders to register repositories");
     reply({ t: "dir_list", ...(await listDirs(m.path)) });
@@ -59,6 +59,21 @@ export const workspaceHandlers: Handlers<"dir_list" | "repo_files" | "repo_file"
     if (!app.store.listRules().some((r) => r.id === m.id)) throw new Error("unknown rule");
     app.store.deleteRule(m.id);
     app.pushRules();
+  },
+  check_add(m, { app, me }) {
+    if (!can.manageRepos(me)) throw new Error("only an admin can define checks (they run commands on this machine)");
+    app.workspaceById(m.workspaceId);
+    const mine = app.store.listChecks().filter((c) => c.workspaceId === m.workspaceId);
+    if (mine.length >= 20) throw new Error("too many checks in this workspace (20)");
+    if (mine.some((c) => c.name === m.name)) throw new Error(`a check named "${m.name}" already exists`);
+    app.store.addCheck({ id: randomUUID().slice(0, 8), workspaceId: m.workspaceId, name: m.name, command: m.command, createdBy: me.id, createdAt: Date.now() });
+    app.pushChecks();
+  },
+  check_delete(m, { app, me }) {
+    if (!can.manageRepos(me)) throw new Error("only an admin can define checks");
+    if (!app.store.listChecks().some((c) => c.id === m.id)) throw new Error("unknown check");
+    app.store.deleteCheck(m.id);
+    app.pushChecks();
   },
   workspace_delete(m, { app, me }) {
     if (!can.manageRepos(me)) throw new Error("only an admin can delete workspaces");

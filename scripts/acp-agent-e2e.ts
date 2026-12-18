@@ -5,6 +5,7 @@ import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { mkdtempSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { auditMarkdown, buildPrBody, foldAudit } from "../packages/protocol/src/index.js";
 import WebSocket from "ws";
 
 const PORT = 4380 + Math.floor(Math.random() * 8);
@@ -40,7 +41,7 @@ const stop = (c: ChildProcess) => new Promise<void>((r) => (c.once("exit", () =>
 
 class Page {
   ws: WebSocket;
-  events: Record<string, { seq: number; kind: string; data: any }[]> = {};
+  events: Record<string, { seq: number; ts: number; kind: string; data: any }[]> = {};
   sessions: any[] = [];
   extensions: any;
   workspaces: any[] = [];
@@ -49,8 +50,9 @@ class Page {
   diffs: Record<string, string> = {};
   errors: string[] = [];
   autoAnswer: "allow" | "deny" = "allow";
-  constructor() {
-    const token = readFileSync(path.join(dataDir, "owner.token"), "utf8").trim();
+  issued = "";
+  checks: any[] = [];
+  constructor(token = readFileSync(path.join(dataDir, "owner.token"), "utf8").trim()) {
     this.ws = new WebSocket(`ws://127.0.0.1:${PORT}/ws`, { headers: { authorization: `Bearer ${token}` } });
     this.ws.on("message", (raw) => {
       const m = JSON.parse(String(raw));
@@ -58,6 +60,8 @@ class Page {
       else if (m.t === "extensions") this.extensions = m;
       else if (m.t === "workspaces") this.workspaces = m.list;
       else if (m.t === "rules") this.rules = m.list;
+      else if (m.t === "checks") this.checks = m.list;
+      else if (m.t === "user_token") this.issued = m.token;
       else if (m.t === "repos") this.repos = m.list;
       else if (m.t === "diff") this.diffs[m.session] = m.parts.map((p: any) => p.diff).join("");
       else if (m.t === "error") this.errors.push(m.message);
@@ -217,6 +221,57 @@ try {
   await p.until("asked again", () => kinds(p, "permission").length === permsBefore + 1);
   check(true, "without rules the human is asked again");
   await p.until("ask turn done", () => p.turnEnds(sid) === turns + 3);
+
+  // ---- checks: defined by an admin, run in the worktree, gate the merge, overridable by an admin with a reason
+  p.send({ t: "check_add", workspaceId: ws.id, name: "has-notes", command: "test -f notes/a.txt" });
+  p.send({ t: "check_add", workspaceId: ws.id, name: "always-fails", command: "echo broken >&2; exit 1" });
+  await p.until("checks stored", () => p.checks.length === 2);
+  p.send({ t: "setting_set", scope: "workspace", workspaceId: ws.id, key: "checks.requireForMerge", value: true });
+  p.send({ t: "check_run", session: sid });
+  await p.until("checks done", () => kinds(p, "check_finished").length === 2, 30_000);
+  const fin = kinds(p, "check_finished");
+  const startedOf = (id: string) => kinds(p, "check_started").find((x) => x.data.runId === id)!.data.name;
+  const byName = Object.fromEntries(fin.map((f) => [startedOf(f.data.runId), f.data]));
+  check(byName["has-notes"].status === "passed" && byName["always-fails"].status === "failed" && byName["always-fails"].output.includes("broken"), "checks ran in the worktree: one passed, one failed with its output");
+
+  p.send({ t: "delivery_commit", session: sid, mount: "app", message: "work of the scripted agent" });
+  await wait(800);
+  p.errors.length = 0;
+  p.send({ t: "delivery_merge", session: sid, mount: "app", message: "merge it" });
+  await p.until("merge refused", () => p.errors.length > 0);
+  check(/vérifications/.test(p.errors[0]!) && /always-fails/.test(p.errors[0]!), "the merge is refused while a check fails, and the message says which", p.errors[0]);
+
+  // a member cannot override
+  p.send({ t: "user_create", name: "Member", role: "member" });
+  await p.until("member token", () => p.issued !== "");
+  const member = new Page(p.issued);
+  await member.opened();
+  member.send({ t: "hello", workspaceId: ws.id, cursors: {} });
+  await wait(500);
+  member.send({ t: "delivery_merge", session: sid, mount: "app", message: "x", override: "I really want to" });
+  await member.until("member refused", () => member.errors.length > 0);
+  check(/admin/.test(member.errors[0]!), "a member cannot override the checks", member.errors[0]);
+  member.ws.close();
+
+  p.errors.length = 0;
+  p.send({ t: "delivery_merge", session: sid, mount: "app", message: "merge it", override: "known failing check, reviewed by hand" });
+  await p.until("override logged", () => kinds(p, "check_override").length === 1, 15_000);
+  const ov = kinds(p, "check_override")[0]!.data;
+  check(ov.reason === "known failing check, reviewed by hand" && ov.by && /always-fails/.test(ov.detail), "an admin can override with a reason, and the log records who, why and what was red", JSON.stringify(ov));
+  await wait(1500);
+  check(p.errors.length === 0 && git("log", "--oneline", "-3").includes("merge it"), "the merge went through after the override", p.errors[0] ?? "");
+
+  // ---- audit: every human action is in the session's log with its author, and the timeline reads it back
+  p.send({ t: "comment_add", session: sid, path: "notes/a.txt", side: "new", line: 1, lineText: "x", text: "Please explain this file" });
+  await p.until("comment event", () => kinds(p, "review_comment").length === 1);
+  const resolved = kinds(p, "permission_resolved").filter((x) => x.data.optionId);
+  check(resolved.length > 0 && resolved.every((x) => typeof x.data.by === "string"), "approvals given by a person carry their author");
+  const texts = foldAudit(p.events[sid] ?? [], () => "Tester").map((x) => x.text);
+  const has = (needle: string) => texts.some((t) => t.includes(needle));
+  check(has("Tester a envoyé un message") && has("Tester a autorisé") && has("Une règle (") && has("Tester a commenté notes/a.txt:1") && has("a validé les changements (commit)") && has("a fusionné malgré des vérifications non vertes") && has("a fusionné dans le dépôt source"), "the audit timeline tells who prompted, approved, commented, committed, overrode and merged", texts.join(" | "));
+  const md = auditMarkdown("e2e", [{ title: "s", entries: foldAudit(p.events[sid] ?? [], () => "Tester") }]);
+  const body = buildPrBody({ title: "e2e", sessions: [{ title: "s", events: p.events[sid] ?? [] }] }, () => "Tester");
+  check(md.includes("Tester a fusionné dans le dépôt source") && body.includes("⚠️ Fusion malgré des vérifications non vertes par Tester : known failing check, reviewed by hand") && body.includes("❌ always-fails"), "the Markdown export and the generated pull request body reflect the log", body.slice(0, 400));
 } catch (e) {
   failed++;
   console.log(`FAIL  ${(e as Error).message}`);

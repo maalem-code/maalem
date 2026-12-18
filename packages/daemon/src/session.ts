@@ -6,8 +6,9 @@ import path from "node:path";
 import { Readable, Writable } from "node:stream";
 import * as acp from "@agentclientprotocol/sdk";
 import type { AgentProvider } from "@maalem/ext-api";
-import { applyQueueEvent, decide, toolCallPaths, type ApprovalRule, foldPromptQueue, MAX_QUEUED_PROMPTS, type MountInfo, type QueuedPrompt, type QuotaPoolInfo, type RepoInfo, type SessionEvent, type SessionState, type SessionSummary } from "@maalem/protocol";
+import { applyQueueEvent, decide, describeGate, type CheckDef, type GateOutcome, toolCallPaths, type ApprovalRule, foldPromptQueue, MAX_QUEUED_PROMPTS, type MountInfo, type QueuedPrompt, type QuotaPoolInfo, type RepoInfo, type SessionEvent, type SessionState, type SessionSummary } from "@maalem/protocol";
 import { listCheckout, readConfined, type CheckoutFiles } from "./browse.js";
+import { runCommand } from "./checks.js";
 import { createWorktree, diffAgainstBase, git, removeWorktree, statusShort, type Worktree } from "./git.js";
 import type { SessionRow, Store } from "./store.js";
 
@@ -173,6 +174,12 @@ export class Session {
     }
     for (const id of asked.filter((i) => !answered.has(i))) {
       s.emit("permission_resolved", { id, optionId: null, reason: "daemon restarted" });
+    }
+    // A check that was running when the daemon stopped will never finish.
+    const finished = new Set(s.events.filter((e) => e.kind === "check_finished").map((e) => (e.data as { runId?: string }).runId));
+    for (const e of s.events.filter((x) => x.kind === "check_started")) {
+      const runId = (e.data as { runId?: string }).runId;
+      if (runId && !finished.has(runId)) s.emit("check_finished", { runId, status: "error", output: "the daemon stopped while this check was running" });
     }
     if (row.state === "working" || row.state === "waiting-approval" || row.state === "starting") {
       s.emit("interrupted", { reason: "daemon restarted during a turn" });
@@ -439,7 +446,7 @@ export class Session {
     });
   }
 
-  resolvePermission(id: string, optionId: string | null): boolean {
+  resolvePermission(id: string, optionId: string | null, by?: string): boolean {
     const p = this.pending.get(id);
     if (!p) return false;
     this.pending.delete(id);
@@ -448,7 +455,7 @@ export class Session {
         ? { outcome: { outcome: "selected", optionId } }
         : { outcome: { outcome: "cancelled" } },
     );
-    this.emit("permission_resolved", { id, optionId });
+    this.emit("permission_resolved", { id, optionId, ...(by ? { by } : {}) });
     if (this.pending.size === 0 && this.state === "waiting-approval") this.setState("working");
     return true;
   }
@@ -574,14 +581,48 @@ export class Session {
     return true;
   }
 
-  cancelQueued(id: string): void {
+  cancelQueued(id: string, by?: string): void {
     if (!this.queued.some((q) => q.id === id)) throw new Error("this prompt is no longer queued");
-    this.emit("prompt_dequeued", { id, reason: "cancelled" });
+    this.emit("prompt_dequeued", { id, reason: "cancelled", ...(by ? { by } : {}) });
   }
 
   moveQueued(id: string, to: number): void {
     if (!this.queued.some((q) => q.id === id)) throw new Error("this prompt is no longer queued");
     this.emit("prompt_queue_moved", { id, to });
+  }
+
+  private runningChecks = new Set<string>();
+
+  /** Runs the given checks in every worktree of the session, one after the other; results are events (`check_started` / `check_finished`). */
+  async runChecks(defs: CheckDef[], by?: string): Promise<void> {
+    if (this.state === "closed") throw new Error("session is closed");
+    for (const def of defs) {
+      for (const m of this.mounts) {
+        const key = `${def.id}\0${m.name}`;
+        if (this.runningChecks.has(key)) continue; // already running: the result will come
+        this.runningChecks.add(key);
+        const runId = randomUUID().slice(0, 8);
+        this.emit("check_started", { runId, checkId: def.id, name: def.name, command: def.command, mount: m.name, ...(by ? { by } : {}) });
+        try {
+          const r = await runCommand(m.dir, def.command);
+          this.emit("check_finished", { runId, status: r.status, ...(r.exitCode !== undefined ? { exitCode: r.exitCode } : {}), durationMs: r.durationMs, output: r.output });
+        } catch (err) {
+          this.emit("check_finished", { runId, status: "error", output: errMsg(err) });
+        } finally {
+          this.runningChecks.delete(key);
+        }
+      }
+    }
+  }
+
+  /** Records a human action in the session's log (review comment, delivery step, handoff decision…) so the audit timeline can tell who did what. */
+  note(kind: string, data: Record<string, unknown>): void {
+    this.emit(kind, data);
+  }
+
+  /** An admin merged although the checks were not green: the log says who, why, and what was not green. */
+  noteCheckOverride(mount: string, reason: string, by: string, gate: GateOutcome): void {
+    this.emit("check_override", { mount, reason, by, detail: describeGate(gate) });
   }
 
   /** Model, effort, permission mode… : whatever the agent lists in its config options. */

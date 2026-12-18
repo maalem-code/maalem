@@ -49,15 +49,17 @@ The human's scarce resource is attention. These make ten sessions manageable.
    already admin-only. Daemon-enforced; rules live in the `workspace` settings scope.
    *Done when:* a rule removes a repeated prompt, and the transcript shows which rule answered.
    *State:* rules per workspace (table `approval_rules`, messages `rule_add` / `rule_delete`, admin only), engine `decide` in `packages/protocol/src/rules.ts` (deny > ask > allow, no match = ask, a rule never invents an answer), events `auto_approved` / `auto_denied` carry the rule and show in the transcript; managed in the workspace page. Differences from the plan: rules live in their own table, not in the settings scopes (a list of rules is not a scalar setting). Limits: matching is on the paths the agent names, resolved lexically (a symlink inside the worktree pointing outside would pass); an agent that reports no path or a wrong `kind` falls back to the human; only tried with the scripted agent and in a browser, not with Claude.
-4. **Evidence before delivery: checks.** A workspace declares commands (tests, typecheck, lint). Maalem runs them in
+4. ~~**Evidence before delivery: checks.**~~ **Built** (see below). A workspace declares commands (tests, typecheck, lint). Maalem runs them in
    the session's worktree on demand or at turn end and shows results in Review next to the diff; delivery can require
    them green (admin setting). The human still never edits: they read results and decide. Core runner, commands
    configured per workspace; sandboxed like any preview process.
    *Done when:* a failing check blocks "merge" unless an admin overrides, and the override is logged.
-5. **Audit timeline.** Who prompted, approved, refused, commented, merged, in order, per session and per task,
+   *State:* checks per workspace (table `workspace_checks`, admin-only), run on demand (`check_run`) or at turn end (workspace setting `checks.runOnTurnEnd`); events `check_started` / `check_finished` / `check_override`; `foldChecks` + `checksGate` (protocol, tested); `checks.requireForMerge` makes `delivery_merge` refuse unless every check passed on the current code (a turn since = stale); an admin passes `override` with a reason, logged in the session. UI: panel at the top of Review, definitions in the workspace page, override field in the delivery panel. `e2e:acp-agent` covers run, refusal, member refused, admin override and the merge. Not done: PR creation is not gated (only the local merge); the delivery panel's gate message and override field were not looked at in a browser; the green path (no override) is covered by unit tests only; commands are not sandboxed.
+5. ~~**Audit timeline.**~~ **Built** (see below). Who prompted, approved, refused, commented, merged, in order, per session and per task,
    exportable (Markdown). The data already exists in the event log; this is a view plus an export, and the source of a
    generated PR description.
    *Done when:* a task's PR body is produced from the timeline and matches what happened.
+   *State:* `foldAudit` / `auditMarkdown` / `buildPrBody` in `packages/protocol/src/audit.ts` (pure, tested). New attributed events: `permission_resolved.by`, `prompt_dequeued.by`, `review_comment`, `review_comment_deleted`, `delivery` (commit, push, pr, merge), `handoff_decided`. UI: *Historique* in the session header and the task page (copy or export `.md`), and *Remplir depuis l'historique* in the pull request form of the delivery panel. Limits: logs written before this change have approvals without an author (shown as « Maalem »); the PR body is for one session at a time, not a whole task; text is French only; the e2e covers the timeline and the body, the UI was looked at for the session timeline only (not the task view or the PR button).
 
 ## Phase 2: getting better results from agents
 

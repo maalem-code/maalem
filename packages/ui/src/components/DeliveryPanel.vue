@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import type { DeliveryItem } from "@maalem/protocol";
-import { ArrowDown, ArrowUp, GitMerge, GitPullRequest, RefreshCw, Upload } from "@lucide/vue";
+import { buildPrBody, describeGate, type DeliveryItem } from "@maalem/protocol";
+import { ArrowDown, ArrowUp, GitMerge, History, GitPullRequest, RefreshCw, Upload } from "@lucide/vue";
 import { computed, onMounted, reactive, watch } from "vue";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -14,9 +14,9 @@ const store = useMaalem();
 const items = computed(() => store.delivery[props.taskId] ?? []);
 const sessionIds = computed(() => [...new Set(items.value.map((i) => i.session))]);
 const key = (i: DeliveryItem) => `${i.session}/${i.mount}`;
-const form = reactive<Record<string, { message: string; title: string; body: string; ignoreOrder: boolean; open: string }>>({});
+const form = reactive<Record<string, { message: string; title: string; body: string; ignoreOrder: boolean; open: string; override: string }>>({});
 const f = (i: DeliveryItem) =>
-  (form[key(i)] ??= { message: "", title: props.taskTitle, body: "", ignoreOrder: false, open: "" });
+  (form[key(i)] ??= { message: "", title: props.taskTitle, body: "", ignoreOrder: false, open: "", override: "" });
 
 const refresh = () => store.inspectDelivery(props.taskId);
 onMounted(refresh);
@@ -45,8 +45,19 @@ function pr(i: DeliveryItem) {
   f(i).open = "";
 }
 function merge(i: DeliveryItem) {
-  store.deliver({ t: "delivery_merge", session: i.session, mount: i.mount, message: f(i).message || `Merge ${i.branch}`, ignoreOrder: f(i).ignoreOrder || undefined });
+  store.deliver({ t: "delivery_merge", session: i.session, mount: i.mount, message: f(i).message || `Merge ${i.branch}`, ignoreOrder: f(i).ignoreOrder || undefined, ...(f(i).override.trim() ? { override: f(i).override.trim() } : {}) });
   f(i).open = "";
+}
+/** What the workspace's checks say about merging this item (null when they are not required or all green). */
+const gate = (i: DeliveryItem) => {
+  if (!store.requireChecks) return null;
+  const g = store.gateFor(i.session, i.mount);
+  return g.ok ? null : describeGate(g);
+};
+/** Fills the pull request description from what the session's log says happened. */
+function fillBody(i: DeliveryItem) {
+  const task = store.taskOf(store.sessions.find((s) => s.id === i.session)?.taskId);
+  f(i).body = buildPrBody({ title: props.taskTitle, description: task?.description, sessions: [{ title: store.sessionLabel(i.session), events: store.events[i.session] ?? [] }] }, (id) => store.userName(id));
 }
 const toggle = (i: DeliveryItem, what: string) => {
   const x = f(i);
@@ -117,12 +128,16 @@ const toggle = (i: DeliveryItem, what: string) => {
         <div v-if="f(i).open === 'pr'" class="flex flex-col gap-2">
           <Input v-model="f(i).title" placeholder="Titre" class="h-8 text-xs" />
           <Textarea v-model="f(i).body" rows="4" placeholder="Description (ex. « Dépend de la PR du back »)" class="text-xs" />
+          <Button size="sm" variant="outline" class="self-start" title="Qui a demandé, autorisé, vérifié quoi : écrit à partir du journal de la session" @click="fillBody(i)"><History class="size-3.5" /> Remplir depuis l'historique</Button>
           <Button size="sm" class="self-start" :disabled="!f(i).title.trim()" @click="pr(i)">Ouvrir la PR vers {{ i.target }}</Button>
         </div>
         <div v-if="f(i).open === 'merge'" class="flex flex-col gap-2">
           <p class="text-xs text-muted-foreground">Fusionne {{ i.branch }} dans {{ i.target }} <em>du dépôt source</em> (merge commit, sans fast-forward). Ce dépôt doit être propre.</p>
           <Input v-model="f(i).message" :placeholder="`Merge ${i.branch}`" class="h-8 text-xs" />
-          <Button size="sm" :class="cn('self-start')" @click="merge(i)">Fusionner dans {{ i.target }}</Button>
+          <p v-if="gate(i)" class="rounded border border-amber-500/40 bg-amber-500/10 px-2 py-1 text-xs text-amber-200">Les vérifications ne sont pas au vert — {{ gate(i) }}.</p>
+          <Input v-if="gate(i) && store.isAdmin" v-model="f(i).override" placeholder="Raison pour fusionner malgré tout (journalisée)" class="h-8 text-xs" />
+          <p v-else-if="gate(i)" class="text-xs text-muted-foreground">Seul un admin peut fusionner sans vérifications au vert.</p>
+          <Button size="sm" :class="cn('self-start')" :disabled="!!gate(i) && (!store.isAdmin || f(i).override.trim().length < 3)" @click="merge(i)">{{ gate(i) ? "Fusionner malgré tout" : "Fusionner" }} dans {{ i.target }}</Button>
         </div>
       </div>
     </div>
