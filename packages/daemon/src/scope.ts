@@ -1,0 +1,35 @@
+import type { ServerMessage } from "@maalem/protocol";
+
+/** What the filter needs to know about the data; the app provides it from the store. */
+export interface ScopeLookup {
+  /** Workspace of a session (undefined: a session from before workspaces existed, visible everywhere). */
+  sessionWorkspace(sessionId: string): string | undefined;
+  taskWorkspace(taskId: string): string | undefined;
+}
+
+/**
+ * What one page may receive. `scope` is the workspace the page opened (a page that has not said yet, or a script, sees everything).
+ * Session and task data of other workspaces is dropped or trimmed; global data (repositories, workspaces, users, settings, quota) is untouched.
+ * Returns null when the page must not get the message at all.
+ */
+export function scopeMessage(msg: ServerMessage, scope: string | undefined, look: ScopeLookup): ServerMessage | null {
+  if (scope === undefined) return msg;
+  const visible = (w: string | undefined) => w === undefined || w === scope;
+  switch (msg.t) {
+    case "event":
+    case "diff":
+    case "comments":
+      return visible(look.sessionWorkspace(msg.session)) ? msg : null;
+    case "delivery":
+    case "contract":
+      return visible(look.taskWorkspace(msg.taskId)) ? msg : null;
+    case "sessions":
+      return { ...msg, list: msg.list.filter((s) => visible(s.workspaceId)) };
+    case "tasks":
+      return { ...msg, list: msg.list.filter((t) => visible(t.workspaceId)) };
+    case "handoffs":
+      return { ...msg, list: msg.list.filter((h) => visible(look.taskWorkspace(h.taskId))) };
+    default:
+      return msg;
+  }
+}

@@ -17,6 +17,7 @@
     "typecheck": "tsc --noEmit -p . && bun run --cwd packages/ui typecheck && bun run --cwd packages/desktop typecheck",
     "e2e:preview": "bun scripts/preview-e2e.ts",
     "e2e:auth": "bun scripts/auth-e2e.ts",
+    "e2e:scope": "bun scripts/scope-e2e.ts",
     "e2e:delivery": "bun scripts/delivery-e2e.ts",
     "e2e:coordination": "bun scripts/coordination-e2e.ts",
     "e2e:multirepo": "bun scripts/multirepo-e2e.ts",

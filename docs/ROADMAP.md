@@ -24,7 +24,7 @@ Small, unglamorous, and what lets the rest go fast.
 
 | Item | Why | Done when |
 | --- | --- | --- |
-| Scope the event stream by workspace | Today every page receives every session's events, including other workspaces'. Wasteful and wrong for several teams on one daemon. | A page only receives sessions/tasks of the workspaces it opened (plus a cheap list for the selector); a test proves a page never gets another workspace's events. |
+| ~~Scope the event stream by workspace~~ **done**: `scope.ts`, `e2e:scope` (session events are unit-tested; no real agent run) | Today every page receives every session's events, including other workspaces'. Wasteful and wrong for several teams on one daemon. | A page only receives sessions/tasks of the workspaces it opened (plus a cheap list for the selector); a test proves a page never gets another workspace's events. |
 | Run the Windows and Linux installers once | Packaging ran in CI only. | Launch both, confirm the daemon starts and the sign-in works; fix what breaks; list results in `docs/RELEASING.md`. |
 | First real update test | The updater is unproven end to end. | Publish `v0.1.3`, update from `v0.1.2` on Windows or Linux AppImage; macOS shows the notice. |
 | Real non-Claude agent | Only Claude has run for real; the ACP promise needs a second agent. | One other ACP agent completes a session end to end through `acp-custom`; documented in `docs/EXTENSIONS.md`. |

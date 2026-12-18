@@ -126,6 +126,7 @@ wss.on("connection", (ws, req) => {
   ws.on("error", (e) => console.warn(`maalem: websocket error: ${e.message}`));
   ws.on("close", () => {
     clients.delete(ws);
+    app.scopes.delete(ws);
     who.delete(ws);
     app.pushUsers();
   });
@@ -133,10 +134,7 @@ wss.on("connection", (ws, req) => {
   app.pushUsers();
   send(ws, { t: "repos", list: store.listRepos() });
   send(ws, { t: "workspaces", list: store.listWorkspaces() });
-  send(ws, { t: "tasks", list: store.listTasks() });
-  send(ws, { t: "handoffs", list: store.listHandoffs() });
-  for (const t of store.listTasks()) send(ws, { t: "contract", taskId: t.id, versions: store.contractVersions(t.id) });
-  send(ws, { t: "sessions", list: app.listSessions() });
+  // sessions, tasks, handoffs and contracts follow once the page says which workspace it opened (`hello`)
   send(ws, app.settingsFor(me0));
   void extHost.agents().then((agents) => send(ws, { t: "extensions", list: extHost.summaries(), agents }));
 

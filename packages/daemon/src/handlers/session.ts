@@ -6,13 +6,9 @@ import type { Handlers } from "./types.js";
 
 /** Starting, driving and closing sessions, and reading what they produced. */
 export const sessionHandlers: Handlers<"hello" | "create" | "prompt" | "permission" | "cancel" | "resume" | "diff" | "files" | "file" | "session_config" | "quota_status" | "session_task" | "close"> = {
-  hello(m, { app, reply }) {
-    // Reconnect with cursors: replay only what the client has not seen yet.
-    for (const sess of app.sessions.values()) {
-      const after = m.cursors[sess.id] ?? 0;
-      for (const ev of sess.events) if (ev.seq > after) reply({ t: "event", session: sess.id, ev, replay: true });
-      reply({ t: "comments", session: sess.id, list: app.store.listComments(sess.id) });
-    }
+  hello(m, { app, ws }) {
+    // On (re)connect and on every workspace switch: scope the page and replay what it has not seen yet.
+    app.syncPage(ws, m.workspaceId, m.cursors);
   },
   async create(m, { app, me, fail }) {
     const { store, workspaceById, registerRepo } = app;

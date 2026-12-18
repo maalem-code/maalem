@@ -1,0 +1,38 @@
+import { describe, expect, test } from "bun:test";
+import type { ServerMessage, SessionSummary, TaskInfo } from "@maalem/protocol";
+import { type ScopeLookup, scopeMessage } from "./scope.js";
+
+const look: ScopeLookup = {
+  sessionWorkspace: (id) => ({ s1: "wA", s2: "wB", legacy: undefined } as Record<string, string | undefined>)[id],
+  taskWorkspace: (id) => ({ t1: "wA", t2: "wB" } as Record<string, string | undefined>)[id],
+};
+const ev = (session: string): ServerMessage => ({ t: "event", session, ev: { seq: 1, kind: "update", data: {}, ts: 0 } as never });
+
+describe("scopeMessage", () => {
+  test("a page without scope sees everything", () => {
+    expect(scopeMessage(ev("s2"), undefined, look)).not.toBeNull();
+  });
+  test("session data of another workspace never reaches the page", () => {
+    expect(scopeMessage(ev("s1"), "wA", look)).not.toBeNull();
+    expect(scopeMessage(ev("s2"), "wA", look)).toBeNull();
+    expect(scopeMessage({ t: "diff", session: "s2", parts: [] }, "wA", look)).toBeNull();
+    expect(scopeMessage({ t: "comments", session: "s2", list: [] }, "wA", look)).toBeNull();
+    expect(scopeMessage({ t: "delivery", taskId: "t2", items: [] }, "wA", look)).toBeNull();
+    expect(scopeMessage({ t: "contract", taskId: "t2", versions: [] }, "wA", look)).toBeNull();
+  });
+  test("sessions from before workspaces existed stay visible", () => {
+    expect(scopeMessage(ev("legacy"), "wA", look)).not.toBeNull();
+  });
+  test("lists are trimmed to the workspace", () => {
+    const sessions = scopeMessage({ t: "sessions", list: [{ id: "s1", workspaceId: "wA" }, { id: "s2", workspaceId: "wB" }] as SessionSummary[] }, "wA", look);
+    expect(sessions && sessions.t === "sessions" && sessions.list.map((s) => s.id)).toEqual(["s1"]);
+    const tasks = scopeMessage({ t: "tasks", list: [{ id: "t1", workspaceId: "wA" }, { id: "t2", workspaceId: "wB" }] as TaskInfo[] }, "wA", look);
+    expect(tasks && tasks.t === "tasks" && tasks.list.map((t) => t.id)).toEqual(["t1"]);
+    const handoffs = scopeMessage({ t: "handoffs", list: [{ id: "h1", taskId: "t1" }, { id: "h2", taskId: "t2" }] as never }, "wA", look);
+    expect(handoffs && handoffs.t === "handoffs" && handoffs.list.map((h) => h.id)).toEqual(["h1"]);
+  });
+  test("an empty scope (workspace not known yet) shows no workspace's data", () => {
+    expect(scopeMessage(ev("s1"), "", look)).toBeNull();
+    expect(scopeMessage({ t: "repos", list: [] }, "", look)).not.toBeNull();
+  });
+});

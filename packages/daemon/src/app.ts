@@ -10,6 +10,7 @@ import { Coordinator } from "./coordination.js";
 import { DeliveryService } from "./delivery.js";
 import { ExtensionHost, readConfig } from "./extensions.js";
 import { repoRootOf } from "./git.js";
+import { type ScopeLookup, scopeMessage } from "./scope.js";
 import { Session } from "./session.js";
 import { Store, repoNameFromPath } from "./store.js";
 
@@ -33,7 +34,12 @@ export interface App {
   /** Set when this start created the first admin. */
   bootstrapToken: string | undefined;
 
+  /** Sends to one page, minus what its workspace scope hides (see scope.ts). */
   send(ws: WebSocket, msg: ServerMessage): void;
+  /** The workspace each page opened; absent until its `hello`. */
+  scopes: Map<WebSocket, string | undefined>;
+  /** Sends a page the sessions, tasks, handoffs and contracts of its workspace, and replays the events it has not seen. */
+  syncPage(ws: WebSocket, scope: string | undefined, cursors: Record<string, number>): void;
   broadcast(msg: ServerMessage): void;
   usersNow(): UserInfo[];
   pushUsers(): void;
@@ -66,7 +72,28 @@ export async function createApp(opts: { port: number; defaultRepo: string }): Pr
   const team = new Team(store, store.dataDir);
   const bootstrapToken = team.bootstrap(process.env.MAALEM_OWNER?.trim() || os.userInfo().username || "owner");
 
-  const send = (ws: WebSocket, msg: ServerMessage) => void (ws.readyState === ws.OPEN && ws.send(JSON.stringify(msg)));
+  const scopes = new Map<WebSocket, string | undefined>();
+  const look: ScopeLookup = {
+    sessionWorkspace: (id) => sessions.get(id)?.workspaceId,
+    taskWorkspace: (id) => store.listTasks().find((t) => t.id === id)?.workspaceId,
+  };
+  const send = (ws: WebSocket, msg: ServerMessage) => {
+    if (ws.readyState !== ws.OPEN) return;
+    const out = scopeMessage(msg, scopes.get(ws), look);
+    if (out) ws.send(JSON.stringify(out));
+  };
+  const syncPage = (ws: WebSocket, scope: string | undefined, cursors: Record<string, number>) => {
+    scopes.set(ws, scope);
+    send(ws, { t: "tasks", list: store.listTasks() });
+    send(ws, { t: "handoffs", list: store.listHandoffs() });
+    for (const t of store.listTasks()) send(ws, { t: "contract", taskId: t.id, versions: store.contractVersions(t.id) });
+    send(ws, { t: "sessions", list: listSessions() });
+    for (const sess of sessions.values()) {
+      const after = cursors[sess.id] ?? 0;
+      for (const ev of sess.events) if (ev.seq > after) send(ws, { t: "event", session: sess.id, ev, replay: true });
+      send(ws, { t: "comments", session: sess.id, list: store.listComments(sess.id) });
+    }
+  };
   const broadcast = (msg: ServerMessage) => clients.forEach((c) => send(c, msg));
   const usersNow = (): UserInfo[] => {
     const online = new Set([...who.values()].map((u) => u.id));
@@ -215,7 +242,7 @@ export async function createApp(opts: { port: number; defaultRepo: string }): Pr
 
   const app: App = {
     port: opts.port, defaultRepo: opts.defaultRepo, store, team, sessions, clients, who, coordinator, delivery, extHost, bootstrapToken,
-    send, broadcast, usersNow, pushUsers: () => broadcast({ t: "users", list: usersNow() }), settingSchema, settingsFor, pushSettings, dropUser,
+    send, scopes, syncPage, broadcast, usersNow, pushUsers: () => broadcast({ t: "users", list: usersNow() }), settingSchema, settingsFor, pushSettings, dropUser,
     pushComments, pushHandoffs, pushContract, pushDelivery, pushRepos, pushWorkspaces, pushTasks, listSessions, sessionDirs,
     registerRepo, workspaceFor, workspaceById, repoById, track,
   };

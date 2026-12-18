@@ -214,6 +214,15 @@ export const useMaalem = defineStore("maalem", () => {
     }
   }
 
+  /** Tells the daemon which workspace this window shows, so it only sends that workspace's sessions and tasks; "" (none known yet) shows no workspace's data. */
+  let scoped: string | undefined;
+  function syncScope() {
+    scoped = workspace.value?.id;
+    send({ t: "hello", workspaceId: workspace.value?.id ?? "", cursors });
+  }
+  watch(() => workspace.value?.id, (id) => {
+    if (connected.value && id !== scoped) syncScope();
+  });
   function connect() {
     const proto = location.protocol === "https:" ? "wss" : "ws";
     ws = new WebSocket(`${proto}://${location.host}/ws`);
@@ -221,7 +230,7 @@ export const useMaalem = defineStore("maalem", () => {
     ws.onopen = () => {
       opened = true;
       connected.value = true;
-      send({ t: "hello", cursors });
+      syncScope();
     };
     ws.onclose = async (e) => {
       connected.value = false;
