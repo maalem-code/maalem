@@ -65,7 +65,7 @@ Both are thin adapters (`ForgeAdapter`, `extensions/forge/src/model.ts`) behind 
 }
 ```
 
-Built-in extensions load unless listed in `disable`. The loaded extensions and their agents are listed in the Team page.
+`bun run e2e:acp-agent` is a working example: it declares `packages/daemon/fixtures/scripted-agent.ts` (a minimal ACP agent with no model) and drives a full session through it. Built-in extensions load unless listed in `disable`. The loaded extensions and their agents are listed in the Team page.
 
 ## Built-in extensions
 

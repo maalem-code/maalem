@@ -51,6 +51,10 @@ The application settings `update.autoCheck` (default on) and `update.prerelease`
 A release must be **published** (a draft is invisible to the updater) and contain the `latest*.yml` and `.blockmap` files; the workflow uploads them.
 Once signing secrets exist, build with `-c.extraMetadata.maalemSigned=true` so that macOS switches to in-app updates.
 
+## Testing the installers
+
+`docs/INSTALLER-TESTS.md` is the checklist (and the results table) for running the Windows and Linux installers once.
+
 ## Known limits
 
 - **Not signed.** macOS Gatekeeper will say the app is damaged or from an unidentified developer (right-click → Open, or
