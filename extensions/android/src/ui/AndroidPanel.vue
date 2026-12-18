@@ -171,9 +171,9 @@ const kb = (n: number) => (n > 1e6 ? `${(n / 1e6).toFixed(1)} Mo` : `${Math.ceil
           <li v-if="!status.avds.length" class="text-xs text-muted-foreground">Aucun AVD. Créez-en un avec Android Studio ou <code>avdmanager</code>.</li>
         </ul>
       </div>
-      <div class="flex min-h-0 flex-1 gap-4">
+      <div class="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto">
       <!-- the screen -->
-      <div class="flex min-w-0 flex-1 flex-col items-center justify-center gap-2">
+      <div class="flex min-w-0 shrink-0 flex-col items-center justify-center gap-2">
         <div v-if="!device" class="text-center text-muted-foreground">
           <p>Aucun appareil connecté.</p>
           <p class="text-xs">Démarrez un émulateur dans la barre ci-dessus.</p>
@@ -186,7 +186,7 @@ const kb = (n: number) => (n > 1e6 ? `${(n / 1e6).toFixed(1)} Mo` : `${Math.ceil
             :src="frame"
             alt="Écran de l'appareil"
             draggable="false"
-            class="min-h-0 max-w-full cursor-pointer select-none rounded-[1.5rem] border-4 border-zinc-700 object-contain shadow-lg"
+            class="max-h-[70vh] max-w-full cursor-pointer select-none rounded-[1.5rem] border-4 border-zinc-700 object-contain shadow-lg"
             style="touch-action: none"
             @pointerdown.prevent="onDown"
             @pointerup.prevent="onUp"
@@ -197,7 +197,7 @@ const kb = (n: number) => (n > 1e6 ? `${(n / 1e6).toFixed(1)} Mo` : `${Math.ceil
       </div>
 
       <!-- controls -->
-      <div v-if="device?.booted" class="flex w-72 shrink-0 flex-col gap-3 overflow-y-auto">
+      <div v-if="device?.booted" class="flex w-full max-w-xl shrink-0 flex-col gap-3 self-center">
         <template v-if="true">
           <section>
             <h3 class="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">Touches</h3>
