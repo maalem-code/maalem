@@ -36,7 +36,9 @@ only and rejects cross-origin WebSocket connections (`MAALEM_ALLOWED_ORIGINS` ad
 | `packages/daemon/src/git.ts` | worktree create/remove, diff against the session's base commit, status |
 | `packages/daemon/src/store.ts` | SQLite repository (`bun:sqlite`, versioned migrations): `sessions` + `events` tables |
 | `packages/daemon/src/session.ts` | worktree + (while running) one ACP agent process; persisted event log; permission queue; `restore()` / `resume()` / `suspend()` |
-| `packages/daemon/src/main.ts` | HTTP (static UI) + WebSocket; validates every incoming message with zod |
+| `packages/daemon/src/main.ts` | HTTP (static UI, `/api`, `/mcp`) + WebSocket; validates every incoming message with zod, then dispatches to `handlers/` |
+| `packages/daemon/src/app.ts` | the daemon's in-memory state (sessions, pages, push helpers, workspaces, extensions) |
+| `packages/daemon/src/handlers/` | what each client message does, one file per domain; typed so that each protocol message has exactly one handler |
 | `packages/ui` | Vue 3 app: Pinia store (`stores/maalem.ts`), transcript builder, unified-diff parser, `lib/highlight.ts` (Shiki), shadcn-vue components, `Markdown.vue`, `DiffView.vue`, `CodeView.vue` |
 | `scripts/spike-e2e.ts` | headless check: create session, auto-approve, read diff, verify replay |
 | `scripts/resume-e2e.ts` | spawns the daemon, restarts it (SIGINT then SIGKILL) and checks persistence + resume |

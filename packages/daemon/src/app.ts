@@ -1,0 +1,230 @@
+import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
+import os from "node:os";
+import type { RepoInfo, ServerMessage, SettingDef, UserInfo } from "@maalem/protocol";
+import { CORE_SETTINGS } from "@maalem/protocol";
+import type { WebSocket } from "ws";
+import { Team } from "./auth.js";
+import { BUILTIN } from "./builtin.js";
+import { Coordinator } from "./coordination.js";
+import { DeliveryService } from "./delivery.js";
+import { ExtensionHost, readConfig } from "./extensions.js";
+import { repoRootOf } from "./git.js";
+import { Session } from "./session.js";
+import { Store, repoNameFromPath } from "./store.js";
+
+/**
+ * Everything the daemon holds in memory, and the helpers that read or change it.
+ * main.ts owns the network (HTTP, WebSocket); handlers/ own what each client message does; this owns the state.
+ */
+export interface App {
+  port: number;
+  defaultRepo: string;
+  store: Store;
+  team: Team;
+  sessions: Map<string, Session>;
+  /** Open pages. */
+  clients: Set<WebSocket>;
+  /** Who is behind each open page. */
+  who: Map<WebSocket, UserInfo>;
+  coordinator: Coordinator;
+  delivery: DeliveryService;
+  extHost: ExtensionHost;
+  /** Set when this start created the first admin. */
+  bootstrapToken: string | undefined;
+
+  send(ws: WebSocket, msg: ServerMessage): void;
+  broadcast(msg: ServerMessage): void;
+  usersNow(): UserInfo[];
+  pushUsers(): void;
+  settingSchema(): SettingDef[];
+  settingsFor(u: UserInfo): ServerMessage;
+  pushSettings(only?: { user?: string }): void;
+  dropUser(id: string, except?: WebSocket): void;
+  pushComments(sid: string): void;
+  pushHandoffs(): void;
+  pushContract(taskId: string): void;
+  pushDelivery(taskId: string, only?: WebSocket): Promise<void>;
+  pushRepos(): void;
+  pushWorkspaces(): void;
+  pushTasks(): void;
+  listSessions(): ReturnType<Session["summary"]>[];
+  sessionDirs(s: Session): string[];
+  registerRepo(p: string): Promise<RepoInfo>;
+  workspaceFor(repoIds: string[], fallbackName?: string): string;
+  workspaceById(id: string): ReturnType<Store["listWorkspaces"]>[number];
+  repoById(id: string): RepoInfo;
+  /** Starts tracking a session: its events and state changes reach every page. */
+  track(s: Session): void;
+}
+
+export async function createApp(opts: { port: number; defaultRepo: string }): Promise<App> {
+  const store = new Store();
+  const sessions = new Map<string, Session>();
+  const clients = new Set<WebSocket>();
+  const who = new Map<WebSocket, UserInfo>();
+  const team = new Team(store, store.dataDir);
+  const bootstrapToken = team.bootstrap(process.env.MAALEM_OWNER?.trim() || os.userInfo().username || "owner");
+
+  const send = (ws: WebSocket, msg: ServerMessage) => void (ws.readyState === ws.OPEN && ws.send(JSON.stringify(msg)));
+  const broadcast = (msg: ServerMessage) => clients.forEach((c) => send(c, msg));
+  const usersNow = (): UserInfo[] => {
+    const online = new Set([...who.values()].map((u) => u.id));
+    return store.listUsers().map((u) => ({ ...u, online: online.has(u.id) }));
+  };
+  const listSessions = () => [...sessions.values()].map((s) => s.summary());
+  const sessionDirs = (s: Session) => [...new Set([s.cwd, ...s.mounts.map((m) => m.dir)])];
+
+  const pushComments = (sid: string) => broadcast({ t: "comments", session: sid, list: store.listComments(sid) });
+  const pushHandoffs = () => broadcast({ t: "handoffs", list: store.listHandoffs() });
+  const pushContract = (taskId: string) => broadcast({ t: "contract", taskId, versions: store.contractVersions(taskId) });
+  const pushRepos = () => broadcast({ t: "repos", list: store.listRepos() });
+  const pushWorkspaces = () => broadcast({ t: "workspaces", list: store.listWorkspaces() });
+  const pushTasks = () => broadcast({ t: "tasks", list: store.listTasks() });
+
+  const coordinator = new Coordinator({
+    store,
+    session: (id) => sessions.get(id),
+    sessions: () => [...sessions.values()],
+    taskTitle: (id) => store.listTasks().find((t) => t.id === id)?.title ?? id,
+    baseUrl: `http://127.0.0.1:${opts.port}`, // agents are local, whatever interface the UI is served on
+    changed: ({ handoffs, contractOf, sessions: sess }) => {
+      if (handoffs) pushHandoffs();
+      if (contractOf) pushContract(contractOf);
+      if (sess) broadcast({ t: "sessions", list: listSessions() });
+    },
+  });
+  Session.mcpServersFor = (id) => [coordinator.mcpServer(id)];
+  Session.onQuota = (pools) => broadcast({ t: "quota", pools });
+  Session.isOwnTool = (params) => coordinator.isOwnTool(params);
+
+  const delivery: DeliveryService = new DeliveryService({
+    store,
+    session: (id) => sessions.get(id),
+    tasks: () => store.listTasks(),
+    changed: (taskId) => {
+      if (taskId) void pushDelivery(taskId);
+    },
+  });
+  const pushDelivery = async (taskId: string, only?: WebSocket) => {
+    const items = await delivery.items(taskId).catch(() => []);
+    const msg: ServerMessage = { t: "delivery", taskId, items };
+    if (only) send(only, msg);
+    else broadcast(msg);
+  };
+
+  // Extensions: agents and everything else that is not the core (see docs/EXTENSIONS.md).
+  const extHost = new ExtensionHost({
+    dataDir: store.dataDir,
+    sessionDirs: (id) => {
+      const s = sessions.get(id);
+      return s ? sessionDirs(s) : [];
+    },
+    repos: () => store.listRepos().map((r) => ({ id: r.id, name: r.name, path: r.path })),
+    log: (m) => console.log(`maalem: ${m}`),
+  });
+  await extHost.load(BUILTIN, await readConfig(store.dataDir));
+  Session.agentFor = (id) => extHost.provider(id);
+
+  // Settings: the registry is the core's plus the extensions'; the user layer is the receiver's own.
+  const settingSchema = () => [...CORE_SETTINGS, ...extHost.settings()];
+  const settingsFor = (u: UserInfo): ServerMessage => ({ t: "settings", schema: settingSchema(), application: store.settingsOf("application", ""), user: store.settingsOf("user", u.id), workspaces: store.allWorkspaceSettings() });
+  const pushSettings = (only?: { user?: string }) => {
+    for (const [w, u] of who) if (!only?.user || u.id === only.user) send(w, settingsFor(u));
+  };
+  /** Close the pages of a user whose token just stopped being valid (not the one that asked, if it is them). */
+  const dropUser = (id: string, except?: WebSocket) => {
+    for (const [w, u] of who) if (u.id === id && w !== except) w.close(4401, "token changed");
+  };
+
+  /** Register a git repository once (by its top-level path); returns the existing entry if already known. */
+  async function registerRepo(p: string): Promise<RepoInfo> {
+    const root = await repoRootOf(p).catch(() => {
+      throw new Error(`not a git repository: ${p}`);
+    });
+    const known = store.listRepos();
+    const existing = known.find((r) => r.path === root);
+    if (existing) return existing;
+    const base = repoNameFromPath(root);
+    let name = base;
+    for (let i = 2; known.some((r) => r.name === name); i++) name = `${base}-${i}`;
+    const repo: RepoInfo = { id: randomUUID().slice(0, 8), name, path: root, createdAt: Date.now() };
+    store.insertRepo(repo);
+    pushRepos();
+    return repo;
+  }
+  /**
+   * The workspace holding all of these repositories (the tightest one), or a new one named after them.
+   * Keeps callers that predate workspaces (scripts, `--repo`) working, and adopts old data.
+   */
+  function workspaceFor(repoIds: string[], fallbackName = "Espace par défaut"): string {
+    const all = store.listWorkspaces();
+    const fits = all.filter((w) => repoIds.every((id) => w.repoIds.includes(id))).sort((a, b) => a.repoIds.length - b.repoIds.length);
+    if (fits[0]) return fits[0].id;
+    const names = repoIds.map((id) => store.listRepos().find((r) => r.id === id)?.name).filter(Boolean);
+    let name = names.join(" + ") || fallbackName;
+    for (let i = 2; all.some((w) => w.name === name); i++) name = `${names.join(" + ") || fallbackName} (${i})`;
+    const id = randomUUID().slice(0, 8);
+    store.insertWorkspace({ id, name, createdAt: Date.now() });
+    for (const r of repoIds) store.addWorkspaceRepo(id, r);
+    pushWorkspaces();
+    return id;
+  }
+  const workspaceById = (id: string) => {
+    const w = store.listWorkspaces().find((x) => x.id === id);
+    if (!w) throw new Error(`unknown workspace ${id}`);
+    return w;
+  };
+  const repoById = (id: string): RepoInfo => {
+    const r = store.listRepos().find((x) => x.id === id);
+    if (!r) throw new Error(`unknown repository ${id}`);
+    if (!existsSync(r.path)) throw new Error(`the folder ${r.path} no longer exists`);
+    return r;
+  };
+
+  // Debounced live diff refresh, so the Review tab follows the agent in real time.
+  const diffTimers = new Map<string, NodeJS.Timeout>();
+  function scheduleDiff(s: Session, delay = 400) {
+    clearTimeout(diffTimers.get(s.id));
+    diffTimers.set(
+      s.id,
+      setTimeout(async () => {
+        try {
+          broadcast({ t: "diff", session: s.id, parts: await s.diff() });
+        } catch {
+          /* worktree may be gone */
+        }
+      }, delay),
+    );
+  }
+  function track(s: Session) {
+    sessions.set(s.id, s);
+    s.onEvent((ev) => {
+      broadcast({ t: "event", session: s.id, ev });
+      if (ev.kind === "fs_write" || ev.kind === "turn_end") scheduleDiff(s);
+      if (ev.kind === "update") {
+        const u = ev.data as { sessionUpdate?: string; status?: string };
+        if (u.sessionUpdate === "tool_call_update" && u.status === "completed") scheduleDiff(s, 800);
+      }
+    });
+    s.onState(() => {
+      broadcast({ t: "sessions", list: listSessions() });
+      if (s.state === "idle") void coordinator.deliver(s); // approved messages from other sessions wait for a free moment
+    });
+  }
+
+  const app: App = {
+    port: opts.port, defaultRepo: opts.defaultRepo, store, team, sessions, clients, who, coordinator, delivery, extHost, bootstrapToken,
+    send, broadcast, usersNow, pushUsers: () => broadcast({ t: "users", list: usersNow() }), settingSchema, settingsFor, pushSettings, dropUser,
+    pushComments, pushHandoffs, pushContract, pushDelivery, pushRepos, pushWorkspaces, pushTasks, listSessions, sessionDirs,
+    registerRepo, workspaceFor, workspaceById, repoById, track,
+  };
+
+  // Bring back every session that was persisted: they start `suspended` (no agent process yet).
+  for (const row of store.listSessions()) track(Session.restore(row, store));
+  // Data from before workspaces: group each session / task under a workspace made of its repositories.
+  for (const sess of sessions.values()) if (!sess.workspaceId) sess.setWorkspace(workspaceFor(sess.mounts.map((m) => m.repoId)));
+  for (const t of store.listTasks()) if (!t.workspaceId) store.setTaskWorkspace(t.id, workspaceFor(t.repoIds));
+  if (opts.defaultRepo) await registerRepo(opts.defaultRepo).then((r) => workspaceFor([r.id], r.name)).catch((e) => console.warn(`default repo ignored: ${e instanceof Error ? e.message : e}`));
+  return app;
+}

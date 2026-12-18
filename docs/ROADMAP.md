@@ -1,0 +1,100 @@
+# Roadmap
+
+Where Maalem goes next, and how to decide what belongs. This is a plan, not a promise: each item says what it is for,
+how it respects the principles, where it lives, and how we know it is done.
+
+## The filter every feature goes through
+
+Maalem is an IDE where the human **supervises coding agents instead of coding**. A feature is welcome when it passes
+all of these:
+
+1. **It helps a person decide, not type.** It shows evidence (diffs, test results, timelines, costs) or gives control
+   (approve, refuse, queue, stop, compare). No code editor, no language server.
+2. **The event log stays the source of truth.** New facts are new event types folded by the UI, not hidden state.
+3. **The daemon is the authority.** Roles, confinement and limits are enforced server-side, never only in the UI.
+4. **The core knows no agent and no tool by name.** Anything that is not about sessions, review, coordination,
+   delivery, accounts or settings is an extension (`docs/EXTENSIONS.md`).
+5. **Teams first.** Anything a person does is attributed to them; anything that changes shared behaviour is a
+   setting at the right scope (`application`, `workspace`, `user`) and admin-gated when it affects others.
+6. **Honest about what ran.** A feature is not "done" until it ran for real; the rest is listed in `CLAUDE.md` gaps.
+
+## Phase 0: finish the foundations (before new features)
+
+Small, unglamorous, and what lets the rest go fast.
+
+| Item | Why | Done when |
+| --- | --- | --- |
+| Scope the event stream by workspace | Today every page receives every session's events, including other workspaces'. Wasteful and wrong for several teams on one daemon. | A page only receives sessions/tasks of the workspaces it opened (plus a cheap list for the selector); a test proves a page never gets another workspace's events. |
+| Run the Windows and Linux installers once | Packaging ran in CI only. | Launch both, confirm the daemon starts and the sign-in works; fix what breaks; list results in `docs/RELEASING.md`. |
+| First real update test | The updater is unproven end to end. | Publish `v0.1.3`, update from `v0.1.2` on Windows or Linux AppImage; macOS shows the notice. |
+| Real non-Claude agent | Only Claude has run for real; the ACP promise needs a second agent. | One other ACP agent completes a session end to end through `acp-custom`; documented in `docs/EXTENSIONS.md`. |
+| Real forge writes | GitHub/GitLab writes are unit-tested with fakes only. | Comment, approve and merge exercised on a throwaway repository. |
+
+## Phase 1: supervising many agents (the core promise)
+
+The human's scarce resource is attention. These make ten sessions manageable.
+
+1. **Attention inbox.** One list of what needs me: waiting for approval, turn finished, error, blocked by a handoff,
+   review comments answered. Badges in the sidebar, optional desktop notifications (Electron) and a "since you left"
+   digest. Core feature (it reads session state); notification channel is a setting (`user` scope).
+   *Done when:* with five sessions running, the inbox shows exactly the ones waiting on me and clears as I act.
+2. **Message queueing while the agent works.** Type the next instruction while a turn runs; it is sent when the turn
+   ends, can be reordered or cancelled, and shows who queued it. Core (session). New events: `prompt_queued`,
+   `prompt_dequeued`.
+   *Done when:* two queued prompts run in order, survive a daemon restart, and appear in the transcript.
+3. **Approval rules.** "Always allow reading inside the worktree", "always ask before network or deletes", per
+   workspace. Rules are explicit, listed, attributable, and never apply to `bypassPermissions` shortcuts that are
+   already admin-only. Daemon-enforced; rules live in the `workspace` settings scope.
+   *Done when:* a rule removes a repeated prompt, and the transcript shows which rule answered.
+4. **Evidence before delivery: checks.** A workspace declares commands (tests, typecheck, lint). Maalem runs them in
+   the session's worktree on demand or at turn end and shows results in Review next to the diff; delivery can require
+   them green (admin setting). The human still never edits: they read results and decide. Core runner, commands
+   configured per workspace; sandboxed like any preview process.
+   *Done when:* a failing check blocks "merge" unless an admin overrides, and the override is logged.
+5. **Audit timeline.** Who prompted, approved, refused, commented, merged, in order, per session and per task,
+   exportable (Markdown). The data already exists in the event log; this is a view plus an export, and the source of a
+   generated PR description.
+   *Done when:* a task's PR body is produced from the timeline and matches what happened.
+
+## Phase 2: getting better results from agents
+
+6. **Race and compare.** Start the same prompt on two sessions (two agents, or two models), each in its own worktree,
+   and review the diffs side by side; keep one, discard the other. Uses what already exists (worktrees, agent choice).
+   *Done when:* one action starts both, a side-by-side Review shows both diffs, and "keep" deletes the other session.
+7. **Reviewer session.** A second agent reads the first one's diff and writes review comments the human then
+   triages (accept, dismiss, send back). The human stays the arbiter; comments are marked as coming from an agent.
+   *Done when:* agent-written comments appear in the normal review flow with a distinct author.
+8. **Recipes.** Shared, named starting points: agent, mode, model, first prompt, task template ("add an endpoint with
+   tests"). Stored per workspace, shown in the new-session form. Setting-style scope rules apply.
+   *Done when:* a recipe creates a configured session in one click and is visible to the whole workspace.
+9. **Cost and quota view.** Usage per session, task, person and week, with budgets that warn (or stop) before a
+   limit. Builds on the existing quota events. Budgets are admin-set.
+   *Done when:* a session stops with a clear message when its budget is reached.
+
+## Phase 3: the environment around the agents
+
+10. **Agent confinement.** Today an agent is not confined to its worktree. Run agents with a restricted file/network
+    scope where the OS allows (macOS sandbox profile, Linux namespaces/bubblewrap), configurable per workspace, with
+    a visible "this agent can reach X" summary. Biggest security gain; cross-platform effort, so it starts as an
+    opt-in extension point on `AgentProvider`.
+11. **Remote daemon, done properly.** Reach a daemon on another machine safely: TLS guidance, SSO (OIDC) in place of
+    pasted tokens, per-user rate limits, and a desktop "connect to server" screen. This is the VS Code-remote story and
+    what makes the team promise real.
+12. **Extension contributions beyond Preview tabs.** Commands (palette), sidebar panels, status items, and settings
+    already exist; add the missing contribution points and a minimal registry (a signed index file on GitHub). Extensions
+    stay opt-in and unsandboxed until a permission model exists (see 10).
+13. **More Preview tabs as extensions.** Database inspector (read-only), log viewer, OpenAPI client already in core,
+    browser preview of the running app, CI status. Each is an extension; none touches the core.
+14. **Smooth Android video** (`screenrecord` + WebCodecs) and AVD creation, if the Android tab proves useful.
+
+## Not on the roadmap, on purpose
+
+- A text editor, a terminal for the user, language servers, refactoring tools: the human does not code here.
+- Agents that merge or deploy by themselves: delivery steps stay human decisions (admin for merge).
+- Telemetry. Maalem is open source and local-first; nothing phones home except the update check against GitHub.
+
+## Suggested order
+
+Phase 0 (a week) -> inbox + queueing + approval rules (the daily pain with many sessions) -> checks and audit
+timeline (trust in what ships) -> race/compare and reviewer session (quality) -> confinement and remote (scale).
+Recipes and cost view slot in whenever a team asks for them.

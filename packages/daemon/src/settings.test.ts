@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { CORE_SETTINGS, resolveSetting, type SettingDef, validateSetting } from "@maalem/protocol";
 import { Store } from "./store.js";
-import { mkdtempSync } from "node:fs";
+import { existsSync, mkdtempSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
@@ -57,5 +57,33 @@ describe("settings storage", () => {
     expect(store.allWorkspaceSettings()).toEqual({ w1: { "sessions.defaultAgent": "x" } });
     store.setSetting("user", "u1", "ui.zoom", null);
     expect(store.settingsOf("user", "u1")).toEqual({});
+  });
+});
+
+describe("schema versions", () => {
+  it("refuses data written by a newer version", () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), "maalem-newer-"));
+    const first = new Store(dir);
+    first.close();
+    const { Database } = require("bun:sqlite") as typeof import("bun:sqlite");
+    const db = new Database(path.join(dir, "maalem.db"));
+    db.exec("PRAGMA user_version = 9999");
+    db.close();
+    expect(() => new Store(dir)).toThrow("newer Maalem");
+  });
+  it("backs up existing data before migrating it", () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), "maalem-backup-"));
+    const { Database } = require("bun:sqlite") as typeof import("bun:sqlite");
+    const fresh = new Store(dir);
+    fresh.setSetting("application", "", "update.autoCheck", false);
+    fresh.close();
+    // pretend the data predates the last migration
+    const db = new Database(path.join(dir, "maalem.db"));
+    db.exec("DROP TABLE settings; PRAGMA user_version = 8");
+    db.close();
+    const upgraded = new Store(dir);
+    expect(existsSync(path.join(dir, "maalem.db.before-v8"))).toBe(true);
+    expect(upgraded.settingsOf("application", "")).toEqual({});
+    upgraded.close();
   });
 });

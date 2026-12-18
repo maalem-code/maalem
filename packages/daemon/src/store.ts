@@ -1,5 +1,5 @@
 import { Database } from "bun:sqlite";
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { createHash } from "node:crypto";
@@ -258,6 +258,13 @@ export class Store {
 
   private migrate(): void {
     const current = (this.db.query("PRAGMA user_version").get() as { user_version: number }).user_version;
+    // An older app opening data written by a newer one (after a downgrade) could silently corrupt it: refuse.
+    if (current > MIGRATIONS.length) throw new Error(`the data in ${this.dataDir} was written by a newer Maalem (schema ${current}, this version knows ${MIGRATIONS.length}): update Maalem, or use another data folder`);
+    // Before changing the schema of existing data, keep a copy of it (one per source version, never overwritten).
+    if (current > 0 && current < MIGRATIONS.length) {
+      const backup = path.join(this.dataDir, `maalem.db.before-v${current}`);
+      if (!existsSync(backup)) this.db.exec(`VACUUM INTO '${backup.replace(/'/g, "''")}'`);
+    }
     for (let v = current; v < MIGRATIONS.length; v++) {
       this.db.transaction(() => {
         const m = MIGRATIONS[v]!;
