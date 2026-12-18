@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ArrowLeft, Check, ExternalLink } from "@lucide/vue";
 import { computed, onMounted, watch } from "vue";
+import AgentIcon from "./AgentIcon.vue";
 import StateBadge from "./StateBadge.vue";
 import { Button } from "@/components/ui/button";
 import { parseDiff } from "@/lib/diff";
@@ -34,7 +35,7 @@ const lineClass = (t: string) => (t === "add" ? "bg-emerald-500/10 text-emerald-
     <div class="grid min-h-0 flex-1 gap-px bg-border" :style="{ gridTemplateColumns: `repeat(${racers.length}, minmax(0, 1fr))` }">
       <section v-for="r in racers" :key="r.id" class="flex min-h-0 flex-col bg-background">
         <div class="flex flex-wrap items-center gap-2 border-b px-3 py-2 text-xs">
-          <span class="font-medium">{{ label(r.agent) }}</span>
+          <span class="inline-flex items-center gap-1 font-medium"><AgentIcon :agent="r.agent" />{{ label(r.agent) }}</span>
           <StateBadge :state="r.state" />
           <span class="font-mono text-emerald-400">+{{ totals(r.id).adds }}</span>
           <span class="font-mono text-red-400">-{{ totals(r.id).dels }}</span>

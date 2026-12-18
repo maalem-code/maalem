@@ -12,6 +12,7 @@ import { type DiffFile, type DiffLine, parseDiff } from "@/lib/diff";
 import { highlightDiffFile, type ThemedToken } from "@/lib/highlight";
 import { anchorComments, lineKey } from "@/lib/review";
 import { cn } from "@/lib/utils";
+import AgentIcon from "./AgentIcon.vue";
 import { useMaalem } from "@/stores/maalem";
 
 const store = useMaalem();
@@ -131,7 +132,7 @@ const SIGN = { add: "+", del: "-", ctx: " ", hunk: "", meta: "" } as const;
       </div>
       <div v-if="reviewers.length" class="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
         Relectures :
-        <button v-for="r in reviewers" :key="r.id" type="button" class="flex items-center gap-1 rounded border px-1.5 py-0.5 hover:bg-accent" @click="store.select(r.id)"><Bot class="size-3" /> {{ store.agents.find((a) => a.id === r.agent)?.label ?? r.agent }} · {{ r.state === "working" || r.state === "starting" ? "travaille…" : "terminée" }}</button>
+        <button v-for="r in reviewers" :key="r.id" type="button" class="flex items-center gap-1 rounded border px-1.5 py-0.5 hover:bg-accent" @click="store.select(r.id)"><AgentIcon :agent="r.agent" /> {{ store.agents.find((a) => a.id === r.agent)?.label ?? r.agent }} · {{ r.state === "working" || r.state === "starting" ? "travaille…" : "terminée" }}</button>
       </div>
       <div v-if="store.sessionComments.length" class="sticky top-0 z-20 flex flex-col gap-2 rounded-lg border bg-card/95 p-3 shadow-lg backdrop-blur">
         <div class="flex flex-wrap items-center gap-2 text-sm">

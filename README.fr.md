@@ -67,3 +67,5 @@ Attention : un agent n'est pas confiné à son worktree et hérite de votre conf
 ## Contribuer et licence
 
 Voir [CONTRIBUTING.md](CONTRIBUTING.md), [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) et [SECURITY.md](SECURITY.md). Licence [MIT](LICENSE).
+
+Maalem est un projet indépendant, non affilié à Anthropic, ni parrainé ou approuvé par elle ; « Claude » et son symbole sont des marques d'Anthropic (voir `packages/ui/public/agents/README.md`).

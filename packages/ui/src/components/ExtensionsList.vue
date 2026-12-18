@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Puzzle } from "@lucide/vue";
 import { Badge } from "@/components/ui/badge";
+import AgentIcon from "./AgentIcon.vue";
 import { useMaalem } from "@/stores/maalem";
 
 /** What the daemon loaded: built-in and external extensions, and the agents they provide. */
@@ -24,7 +25,7 @@ const agentsOf = (id: string) => store.agents.filter((a) => a.extension === id);
         <p v-if="e.error" class="text-xs text-red-400">{{ e.error }}</p>
         <p v-if="agentsOf(e.id).length" class="text-xs text-muted-foreground">
           Agents :
-          <span v-for="a in agentsOf(e.id)" :key="a.id" class="mr-2">{{ a.label }}{{ a.available ? "" : ` (indisponible : ${a.reason})` }}</span>
+          <span v-for="a in agentsOf(e.id)" :key="a.id" class="mr-2 inline-flex items-center gap-1"><AgentIcon :agent="a.id" />{{ a.label }}{{ a.available ? "" : ` (indisponible : ${a.reason})` }}</span>
         </p>
       </li>
     </ul>

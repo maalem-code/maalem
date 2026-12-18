@@ -7,6 +7,7 @@ import GettingStarted from "./GettingStarted.vue";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { dismissWizard, markTested, testedAgents, wizardOpen } from "@/lib/onboarding";
+import AgentIcon from "./AgentIcon.vue";
 import { cn } from "@/lib/utils";
 import { useMaalem } from "@/stores/maalem";
 
@@ -101,7 +102,7 @@ function skip() {
           <label v-for="a in usable" :key="a.id" :class="cn('flex cursor-pointer items-start gap-3 rounded-lg border p-3', chosen === a.id && 'border-primary bg-primary/5', !a.available && 'opacity-80')">
             <input v-model="chosen" type="radio" name="agent" :value="a.id" class="mt-1" @change="result = null" />
             <span class="min-w-0 flex-1">
-              <span class="flex items-center gap-2 text-sm font-medium">{{ a.label }}
+              <span class="flex items-center gap-2 text-sm font-medium"><AgentIcon :agent="a.id" />{{ a.label }}
                 <span v-if="testedAgents.includes(a.id)" class="rounded bg-emerald-500/15 px-1.5 text-[10px] font-normal text-emerald-300">testé</span>
                 <span v-else-if="!a.available" class="rounded bg-amber-500/15 px-1.5 text-[10px] font-normal text-amber-300">indisponible</span>
               </span>

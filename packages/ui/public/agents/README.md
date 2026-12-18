@@ -1,0 +1,3 @@
+Agent icons: `<agent id>.svg` here is shown next to the agent's name. Without a file the interface shows a neutral icon.
+
+- `claude-code.svg`: the Claude symbol, taken from https://commons.wikimedia.org/wiki/File:Claude_AI_symbol.svg (a third-party upload dedicated to the public domain, CC0). CC0 covers copyright only: the symbol remains an Anthropic trademark, and Anthropic's guidelines (https://www.anthropic.com/legal/trademark-guidelines) require its permission and ask that it not suggest sponsorship or affiliation. Maalem is an independent project, not affiliated with or endorsed by Anthropic. If Anthropic objects, delete this file.

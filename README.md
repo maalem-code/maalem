@@ -71,3 +71,5 @@ Warning: an agent is not confined to its worktree and inherits your Claude confi
 ## Contributing and license
 
 See [CONTRIBUTING.md](CONTRIBUTING.md), [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) and [SECURITY.md](SECURITY.md). Licensed under the [MIT license](LICENSE).
+
+Maalem is an independent project. It is not affiliated with, sponsored or endorsed by Anthropic; "Claude" and its symbol are Anthropic trademarks (see `packages/ui/public/agents/README.md`).
