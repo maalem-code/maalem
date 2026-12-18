@@ -28,6 +28,8 @@ export interface SessionMeta {
   turns: number;
   /** The agent's guess at what the user will say next, until they say something. */
   suggestion?: string;
+  /** What the agent process was allowed to reach when it last started (`mode: off` = nothing is restricted). */
+  confinement?: { mode: "files" | "off"; writable?: string[]; denyRead?: string[] };
 }
 
 type Raw = Record<string, unknown>;
@@ -61,6 +63,7 @@ export function sessionMeta(events: SessionEvent[]): SessionMeta {
     const d = ev.data as Raw | null;
     if (!d) continue;
     if (ev.kind === "user_prompt") delete meta.suggestion;
+    if (ev.kind === "confinement") meta.confinement = { mode: d.mode === "files" ? "files" : "off", ...(Array.isArray(d.writable) ? { writable: d.writable.map(String) } : {}), ...(Array.isArray(d.denyRead) ? { denyRead: d.denyRead.map(String) } : {}) };
     if (ev.kind === "session_created" || ev.kind === "session_resumed") {
       const o = parseOptions(d.configOptions);
       if (o) meta.options = o;

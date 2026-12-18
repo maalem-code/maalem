@@ -1,7 +1,10 @@
 // A tiny ACP agent with no model behind it, to prove that the core works with something that is not Claude.
 // Prompt "write <path> <text>": asks permission, writes the file through the client, answers in a message.
 // A prompt that starts with "You are the reviewer": comments on the first added line of the diff it was given, through the review_comment MCP tool (and tries a file outside the diff, which must be refused).
+// Prompt "probe write|read <path>" or "probe sh <command>": tries it as the agent process itself and says whether the OS allowed it (used to test confinement).
 // Prompt "slow <ms> <text>": waits, then echoes (a turn that lasts, to test queueing). Anything else is echoed. It speaks ACP over stdio like any other agent: run it as `bun packages/daemon/fixtures/scripted-agent.ts`.
+import { execFileSync } from "node:child_process";
+import { readFileSync, writeFileSync } from "node:fs";
 import { Readable, Writable } from "node:stream";
 import * as acp from "@agentclientprotocol/sdk";
 
@@ -55,6 +58,20 @@ const app = acp
       const bad = await callTool(params.sessionId, { path: "not/in/the/diff.ts", line: 1, line_text: "x", text: "should be refused" });
       await say(`reviewed: ${good} | ${bad}`);
       return { stopReason: "end_turn" as const };
+    }
+    const probe = /^probe (write|read|sh) (.+)$/s.exec(asked.trim());
+    if (probe) {
+      const [, op, arg] = probe;
+      let result = "ok";
+      try {
+        if (op === "write") writeFileSync(arg!, "probe\n");
+        else if (op === "read") readFileSync(arg!);
+        else execFileSync("/bin/sh", ["-c", arg!], { stdio: "ignore" });
+      } catch (e) {
+        result = `denied (${(e as NodeJS.ErrnoException).code ?? "failed"})`;
+      }
+      await say(`probe ${op} ${arg}: ${result}`);
+      return { stopReason: "end_turn" as const, usage: await bill(client, params.sessionId) };
     }
     const slow = /^slow (\d+) (.*)$/s.exec(text(params.prompt as never).trim());
     if (slow) {

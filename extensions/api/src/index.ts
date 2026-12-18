@@ -44,6 +44,11 @@ export interface AgentProvider {
   /** Can it run on this machine right now? (binary installed, signed in…) Default: yes. */
   availability?(): Promise<{ ok: true } | { ok: false; reason: string }>;
   launch(ctx: { cwd: string }): AgentLaunch;
+  /**
+   * Where this agent keeps its own state (login, settings, caches), so it can still write there when Maalem confines it to the
+   * session's worktrees. `~` is the home folder; a trailing `*` also covers files that start with the name (backups).
+   */
+  confinement?: { writable?: string[] };
   /** Merged into the ACP client capabilities sent in `initialize`. */
   clientCapabilities?: Record<string, unknown>;
   /** Account quota: a request to ask for it and a notification the agent pushes (both carry `{ pools }`). */

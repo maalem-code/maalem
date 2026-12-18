@@ -15,6 +15,8 @@ export const claudeCode: AgentProvider = {
   description: "Anthropic's coding agent (uses the Claude Code login of this machine).",
   // The adapter is a Node program; run it with Node even if the daemon runs on Bun.
   launch: () => ({ command: "node", args: [ADAPTER_ENTRY] }),
+  // login, settings and history of Claude Code live in ~/.claude and ~/.claude.json (plus its dated backups)
+  confinement: { writable: ["~/.claude", "~/.claude.json*", "~/.config/claude"] },
   // the agent may predict the user's next message (offered in the composer, accepted with Tab)
   clientCapabilities: { session: { promptSuggestions: {} } },
   // quota/status and quota/status_update are unstable ACP methods of this adapter

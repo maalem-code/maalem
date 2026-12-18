@@ -9,6 +9,7 @@ import type { AgentProvider } from "@maalem/ext-api";
 import { applyQueueEvent, decide, describeGate, type CheckDef, type GateOutcome, toolCallPaths, type ApprovalRule, foldPromptQueue, MAX_QUEUED_PROMPTS, type MountInfo, type QueuedPrompt, type QuotaPoolInfo, type RepoInfo, type SessionEvent, type SessionState, type SessionSummary } from "@maalem/protocol";
 import { listCheckout, readConfined, type CheckoutFiles } from "./browse.js";
 import { runCommand } from "./checks.js";
+import { buildPolicy, confine, detectEngine, summarize } from "./confine.js";
 import { createWorktree, diffAgainstBase, git, removeWorktree, statusShort, type Worktree } from "./git.js";
 import type { SessionRow, Store } from "./store.js";
 
@@ -50,6 +51,10 @@ export class Session {
   /** The approval rules of a workspace (set by the app). */
   /** Why this session may not get a new prompt right now (a budget is used up), or undefined. Set by the app. */
   static budgetBlock?: (s: Session) => string | undefined;
+  /** Whether this session's agent must run confined (the workspace's setting). Set by the app. */
+  static confinementMode?: (s: Session) => "off" | "files";
+  /** Where the daemon keeps its data, which a confined agent may not read. */
+  static dataDir = "";
   static rulesFor?: (workspaceId: string | undefined) => ApprovalRule[];
   static isOwnTool?: (params: acp.RequestPermissionRequest) => boolean;
 
@@ -278,7 +283,19 @@ export class Session {
     this.expectedExit = false;
     const provider = Session.agentFor?.(this.agentId);
     if (!provider) throw new Error(`agent "${this.agentId}" is not available (is its extension enabled?)`);
-    const launch = provider.launch({ cwd: this.cwd });
+    let launch = provider.launch({ cwd: this.cwd });
+    if ((Session.confinementMode?.(this) ?? "off") === "files") {
+      const engine = detectEngine();
+      if (engine === "none") throw new Error("le confinement des agents est exigé pour ce workspace, mais cette machine ne sait pas confiner (macOS : sandbox-exec, Linux : bubblewrap) : désactivez le réglage « Confiner les agents » ou changez de machine");
+      const policy = buildPolicy({
+        cwd: this.cwd, dirs: this.mounts.map((m) => m.dir), gitDirs: this.mounts.map((m) => path.join(m.repoRoot, ".git")),
+        dataDir: Session.dataDir, worktreeParents: [...new Set(this.mounts.map((m) => path.join(path.dirname(m.repoRoot), ".maalem-worktrees")))], provider: provider.confinement?.writable,
+      });
+      launch = confine(launch, policy, engine);
+      this.emit("confinement", summarize(policy, engine));
+    } else {
+      this.emit("confinement", { mode: "off" });
+    }
     const child = spawn(launch.command, launch.args, {
       cwd: this.cwd,
       stdio: ["pipe", "pipe", "pipe"],

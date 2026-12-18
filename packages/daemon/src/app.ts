@@ -284,6 +284,8 @@ export async function createApp(opts: { port: number; defaultRepo: string }): Pr
       ],
     };
   };
+  Session.dataDir = store.dataDir;
+  Session.confinementMode = (s) => (workspaceSetting<string>(s.workspaceId, "agents.confinement") === "files" ? "files" : "off");
   Session.budgetBlock = (s) => {
     const { views, mode } = budgetsOf(s);
     if (mode !== "stop") return undefined;

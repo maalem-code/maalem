@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { GitBranch, History, Play, Swords } from "@lucide/vue";
+import { GitBranch, History, Play, ShieldCheck, Swords } from "@lucide/vue";
 import { PanelLeftOpen } from "@lucide/vue";
 import { onBeforeUnmount, onMounted, ref, watch } from "vue";
 import LoginView from "@/components/LoginView.vue";
@@ -97,6 +97,7 @@ onBeforeUnmount(() => removeEventListener("keydown", onKey));
                 <GitBranch class="size-3 shrink-0" /><span class="truncate">{{ store.selected.mounts[0]?.branch }}</span>
                 <span v-if="store.selected.mounts.length > 1" class="hidden truncate 2xl:inline"> · {{ store.selected.mounts.map((m) => m.name).join(" + ") }}</span>
               </span>
+              <span v-if="store.meta.confinement?.mode === 'files'" class="flex shrink-0 items-center gap-1 text-emerald-500" :title="`Agent confiné. Écriture : ${store.meta.confinement.writable?.join(', ')}.\nLecture interdite : ${store.meta.confinement.denyRead?.join(', ')}.\nLe réseau reste ouvert.`"><ShieldCheck class="size-3.5" />confiné</span>
               <Button v-if="store.selected.raceId" size="sm" variant="outline" class="h-6 shrink-0 px-2" title="Cette session court contre d'autres sur la même consigne" @click="store.showRace(store.selected.raceId)"><Swords class="size-3.5" /> Course</Button>
               <Button size="sm" variant="ghost" class="h-6 shrink-0 px-2" title="Historique : qui a fait quoi" @click="store.view = { kind: 'audit', scope: { session: store.selected.id } }"><History class="size-3.5" /> Historique</Button>
               <Button v-if="store.selected.resumable" size="sm" variant="outline" class="h-6 shrink-0" @click="store.resume()"><Play class="size-3.5" /> Reprendre</Button>
