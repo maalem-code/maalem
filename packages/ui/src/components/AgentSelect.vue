@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import { Check, ChevronDown } from "@lucide/vue";
 import { onBeforeUnmount, ref, watch } from "vue";
+import { useI18n } from "vue-i18n";
 import AgentIcon from "./AgentIcon.vue";
 
 /** A choice of agent, with each agent's icon (a native `<select>` cannot show images). `empty` adds a first, id-less choice ("" = default). */
 interface Choice { id: string; label: string; available?: boolean; reason?: string }
 const props = defineProps<{ modelValue: string; agents: Choice[]; empty?: string; title?: string }>();
 const emit = defineEmits<{ "update:modelValue": [value: string] }>();
+const { t } = useI18n();
 const open = ref(false);
 const root = ref<HTMLElement>();
 const current = () => props.agents.find((a) => a.id === props.modelValue);
@@ -23,7 +25,7 @@ function pick(id: string) {
 
 <template>
   <div ref="root" class="relative h-8 min-w-0" @keydown.esc="open = false">
-    <button type="button" :title="title" :aria-label="title ?? 'Agent'" aria-haspopup="listbox" :aria-expanded="open" class="flex h-full min-h-7 w-full items-center gap-1.5 rounded-md border bg-background px-2 text-xs" @click="open = !open">
+    <button type="button" :title="title" :aria-label="title ?? t('agentSelect.label')" aria-haspopup="listbox" :aria-expanded="open" class="flex h-full min-h-7 w-full items-center gap-1.5 rounded-md border bg-background px-2 text-xs" @click="open = !open">
       <AgentIcon v-if="current()" :agent="current()!.id" />
       <span class="min-w-0 flex-1 truncate text-left">{{ current()?.label ?? empty ?? modelValue }}</span>
       <ChevronDown class="size-3 shrink-0 opacity-60" />
@@ -43,7 +45,7 @@ function pick(id: string) {
         class="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50"
         @click="pick(a.id)"
       >
-        <AgentIcon :agent="a.id" /><span class="flex-1 truncate">{{ a.label }}<span v-if="a.available === false" class="text-muted-foreground"> (indisponible)</span></span><Check v-if="a.id === modelValue" class="size-3.5 shrink-0" />
+        <AgentIcon :agent="a.id" /><span class="flex-1 truncate">{{ a.label }}<span v-if="a.available === false" class="text-muted-foreground"> {{ t("agentSelect.unavailable") }}</span></span><Check v-if="a.id === modelValue" class="size-3.5 shrink-0" />
       </button>
     </div>
   </div>

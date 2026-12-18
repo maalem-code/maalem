@@ -1,4 +1,6 @@
-import { describeRule, type PermissionEventData, type PermissionOption, type SessionEvent } from "@maalem/protocol";
+import { formatTag, t } from "@/i18n";
+import { describeRule } from "@/lib/protocolText";
+import { type PermissionEventData, type PermissionOption, type SessionEvent } from "@maalem/protocol";
 
 export type TranscriptItem =
   | { kind: "user"; key: string; text: string; by?: string }
@@ -69,9 +71,9 @@ interface Update {
 /** A turn cut short by a daemon stop is not a failure of the agent: say what happened and offer to go on. */
 export function interruptedNote(key: string, reason: string): Extract<TranscriptItem, { kind: "note" }> {
   if (/^daemon (restarted|shutdown)/.test(reason)) {
-    return { kind: "note", key, text: "Tour interrompu : le démon a été arrêté pendant que l'agent travaillait. Ce qu'il avait déjà fait est conservé.", tone: "warn", action: "continue" };
+    return { kind: "note", key, text: t("transcriptLib.interrupted"), tone: "warn", action: "continue" };
   }
-  return { kind: "note", key, text: `Tour interrompu (${reason})`, tone: "error" };
+  return { kind: "note", key, text: t("transcriptLib.interruptedWith", { reason }), tone: "error" };
 }
 
 export type ToolItem = Extract<TranscriptItem, { kind: "tool" }>;
@@ -122,7 +124,7 @@ export function buildTranscript(events: SessionEvent[]): TranscriptItem[] {
         const chunk = Array.isArray(u.content) ? undefined : u.content?.text;
         if (u.sessionUpdate === "agent_message_chunk" && chunk && /Remote Control connected/.test(chunk)) {
           streaming = null;
-          out.push({ kind: "notice", key, title: "Remote Control connecté", url: chunk.match(/https?:\/\/\S+/)?.[0] });
+          out.push({ kind: "notice", key, title: t("transcriptLib.remoteControl"), url: chunk.match(/https?:\/\/\S+/)?.[0] });
           break;
         }
         if (u._meta?.claudeCode?.parentToolUseId && /^agent_(message|thought)_chunk$/.test(u.sessionUpdate ?? "")) break;
@@ -160,9 +162,9 @@ export function buildTranscript(events: SessionEvent[]): TranscriptItem[] {
       case "budget_reached": {
         const used = Number(d.used) || 0, limit = Number(d.limit) || 0;
         const cur = typeof d.currency === "string" ? d.currency : "USD";
-        const fmt = (n: number) => new Intl.NumberFormat("fr-FR", { style: "currency", currency: cur, maximumFractionDigits: 2 }).format(n);
-        const what = d.scope === "week" ? "de la semaine (workspace)" : "de la session";
-        out.push({ kind: "note", key, text: ev.kind === "budget_warning" ? `Budget ${what} bientôt atteint : ${fmt(used)} sur ${fmt(limit)}` : `Budget ${what} atteint : ${fmt(used)} sur ${fmt(limit)}${d.mode === "stop" ? ". La session n'accepte plus de consigne tant qu'un admin ne relève pas le budget." : " (mode prévenir : rien n'est bloqué)."}` });
+        const fmt = (n: number) => new Intl.NumberFormat(formatTag.value, { style: "currency", currency: cur, maximumFractionDigits: 2 }).format(n);
+        const scope = t(d.scope === "week" ? "transcriptLib.budgetScopeWeek" : "transcriptLib.budgetScopeSession");
+        out.push({ kind: "note", key, text: ev.kind === "budget_warning" ? t("transcriptLib.budgetWarning", { scope, used: fmt(used), limit: fmt(limit) }) : t("transcriptLib.budgetReached", { scope, used: fmt(used), limit: fmt(limit), suffix: t(d.mode === "stop" ? "transcriptLib.budgetStop" : "transcriptLib.budgetWarnOnly") }) });
         break;
       }
       case "auto_approved":
@@ -171,7 +173,7 @@ export function buildTranscript(events: SessionEvent[]): TranscriptItem[] {
         const r = d.rule as { tool: string; scope: string; action: string } | undefined;
         if (!r) break;
         const tc = d.toolCall as { title?: string | null; kind?: string | null } | undefined;
-        out.push({ kind: "note", key, text: `${ev.kind === "auto_approved" ? "Autorisé" : "Refusé"} par une règle (${describeRule(r as never)}) : ${tc?.title ?? tc?.kind ?? "action"}` });
+        out.push({ kind: "note", key, text: t(ev.kind === "auto_approved" ? "transcriptLib.autoApproved" : "transcriptLib.autoDenied", { rule: describeRule(r as never), what: tc?.title ?? tc?.kind ?? t("transcriptLib.action") }) });
         break;
       }
       case "permission": {
@@ -181,7 +183,7 @@ export function buildTranscript(events: SessionEvent[]): TranscriptItem[] {
           kind: "permission" as const,
           key,
           id: p.id,
-          title: p.toolCall?.title ?? p.toolCall?.kind ?? "action",
+          title: p.toolCall?.title ?? p.toolCall?.kind ?? t("transcriptLib.action"),
           rawInput: p.toolCall?.rawInput,
           toolKind: p.toolCall?.kind ?? undefined,
           diffs: ((p.toolCall as { content?: ToolContent[] } | undefined)?.content ?? []).flatMap((c) => (c.type === "diff" && c.path ? [{ path: c.path, oldText: c.oldText ?? "", newText: c.newText ?? "" }] : [])),
@@ -204,7 +206,7 @@ export function buildTranscript(events: SessionEvent[]): TranscriptItem[] {
       case "turn_end":
         streaming = null;
         // a normal end of turn is the absence of activity, not an event worth a line
-        if (d.stopReason !== "end_turn") out.push({ kind: "note", key, text: `fin du tour (${String(d.stopReason)})` });
+        if (d.stopReason !== "end_turn") out.push({ kind: "note", key, text: t("transcriptLib.turnEnd", { reason: String(d.stopReason) }) });
         break;
       case "error":
         out.push({ kind: "note", key, text: String(d.message), tone: "error" });
@@ -214,10 +216,10 @@ export function buildTranscript(events: SessionEvent[]): TranscriptItem[] {
         out.push(interruptedNote(key, String(d.reason)));
         break;
       case "session_resumed":
-        out.push({ kind: "note", key, text: "session reprise, contexte de l'agent restauré" });
+        out.push({ kind: "note", key, text: t("transcriptLib.resumed") });
         break;
       case "context_lost":
-        out.push({ kind: "note", key, text: "contexte de l'agent perdu: nouvelle conversation dans le même worktree", tone: "error" });
+        out.push({ kind: "note", key, text: t("transcriptLib.contextLost"), tone: "error" });
         break;
     }
   }

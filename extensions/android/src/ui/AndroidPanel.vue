@@ -2,8 +2,11 @@
 import { ArrowLeft, Circle, Globe, Home, Keyboard, Play, Power, Square, Terminal, Volume1, Volume2 } from "@lucide/vue";
 import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from "vue";
 import type { UiApi } from "@maalem/ext-api";
+import { useI18n } from "vue-i18n";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+
+const { t } = useI18n();
 
 /** What the daemon half answers (see ../daemon.ts). */
 interface Device {
@@ -152,35 +155,35 @@ function openUrl() {
   openUrlOn(serial.value, u);
 }
 const running = (avd: string) => status.value?.devices.some((d) => d.avd === avd);
-const kb = (n: number) => (n > 1e6 ? `${(n / 1e6).toFixed(1)} Mo` : `${Math.ceil(n / 1e3)} ko`);
+const kb = (n: number) => (n > 1e6 ? t("androidPanel.sizeMb", { n: (n / 1e6).toFixed(1) }) : t("androidPanel.sizeKb", { n: Math.ceil(n / 1e3) }));
 </script>
 
 <template>
   <div class="flex h-full min-h-0 flex-col p-2 text-sm">
-    <p v-if="!status" class="text-muted-foreground">Recherche du SDK Android…</p>
+    <p v-if="!status" class="text-muted-foreground">{{ t("androidPanel.searching") }}</p>
     <p v-else-if="!status.available" class="text-muted-foreground">{{ status.reason }}</p>
     <div v-else class="flex min-h-0 flex-1 flex-col gap-2">
       <!-- device bar: device, emulators, APK -->
       <div class="flex flex-wrap items-center gap-x-3 gap-y-1 border-b pb-2 text-xs">
-        <select v-if="status.devices.length" v-model="serial" title="Appareil" class="h-7 rounded-md border bg-background px-2 text-xs">
-          <option v-for="d in status.devices" :key="d.serial" :value="d.serial">{{ d.avd ?? d.model ?? d.serial }} · {{ d.booted ? "prêt" : d.state }}</option>
+        <select v-if="status.devices.length" v-model="serial" :title="t('androidPanel.device')" class="h-7 rounded-md border bg-background px-2 text-xs">
+          <option v-for="d in status.devices" :key="d.serial" :value="d.serial">{{ d.avd ?? d.model ?? d.serial }} · {{ d.booted ? t("androidPanel.ready") : d.state }}</option>
         </select>
-        <span v-else class="text-muted-foreground">Aucun appareil</span>
+        <span v-else class="text-muted-foreground">{{ t("androidPanel.noDevice") }}</span>
         <ul class="flex flex-wrap items-center gap-2">
           <li v-for="a in status.avds" :key="a" class="flex items-center gap-1.5">
             <Circle :class="cn('size-2 shrink-0', running(a) ? 'fill-emerald-500 text-emerald-500' : 'text-muted-foreground')" />
             <span class="font-mono" :title="a">{{ a }}</span>
-            <Button v-if="!running(a)" size="sm" variant="outline" class="h-6 px-2" @click="startAvd(a)"><Play class="size-3" /> Démarrer</Button>
-            <Button v-else-if="status.devices.find((d) => d.avd === a)" size="sm" variant="ghost" class="h-6 px-2" title="Éteindre l'émulateur" @click="stopDevice(status.devices.find((d) => d.avd === a)!.serial)"><Square class="size-3" /> Éteindre</Button>
+            <Button v-if="!running(a)" size="sm" variant="outline" class="h-6 px-2" @click="startAvd(a)"><Play class="size-3" /> {{ t("androidPanel.start") }}</Button>
+            <Button v-else-if="status.devices.find((d) => d.avd === a)" size="sm" variant="ghost" class="h-6 px-2" :title="t('androidPanel.stopEmulator')" @click="stopDevice(status.devices.find((d) => d.avd === a)!.serial)"><Square class="size-3" /> {{ t("androidPanel.stop") }}</Button>
           </li>
-          <li v-if="!status.avds.length" class="text-muted-foreground">Aucun AVD. Créez-en un avec Android Studio ou <code>avdmanager</code>.</li>
+          <li v-if="!status.avds.length" class="text-muted-foreground"><i18n-t keypath="androidPanel.noAvd" tag="span"><template #tool><code>avdmanager</code></template></i18n-t></li>
         </ul>
         <div v-if="device?.booted" class="ml-auto flex min-w-0 items-center gap-1">
-          <select v-model="apkPath" :disabled="!apks.length" title="APK compilé par la session" class="h-7 min-w-0 max-w-64 rounded-md border bg-background px-2 text-xs" @focus="findApks()">
-            <option v-if="!apks.length" value="">Aucun .apk dans les worktrees</option>
+          <select v-model="apkPath" :disabled="!apks.length" :title="t('androidPanel.apkTitle')" class="h-7 min-w-0 max-w-64 rounded-md border bg-background px-2 text-xs" @focus="findApks()">
+            <option v-if="!apks.length" value="">{{ t("androidPanel.noApk") }}</option>
             <option v-for="a in apks" :key="a.path" :value="a.path">{{ a.path.split("/").slice(-3).join("/") }} ({{ kb(a.size) }})</option>
           </select>
-          <Button size="sm" variant="outline" class="h-7 px-2" :disabled="!apkPath" @click="install(device!.serial, apkPath)">Installer</Button>
+          <Button size="sm" variant="outline" class="h-7 px-2" :disabled="!apkPath" @click="install(device!.serial, apkPath)">{{ t("androidPanel.install") }}</Button>
         </div>
       </div>
 
@@ -188,50 +191,50 @@ const kb = (n: number) => (n > 1e6 ? `${(n / 1e6).toFixed(1)} Mo` : `${Math.ceil
         <!-- the screen: takes everything left -->
         <div class="flex min-h-0 min-w-0 flex-1 flex-col items-center justify-center gap-1">
           <div v-if="!device" class="text-center text-muted-foreground">
-            <p>Aucun appareil connecté.</p>
-            <p class="text-xs">Démarrez un émulateur dans la barre ci-dessus.</p>
+            <p>{{ t("androidPanel.noneConnected") }}</p>
+            <p class="text-xs">{{ t("androidPanel.startHint") }}</p>
           </div>
-          <div v-else-if="!device.booted" class="text-muted-foreground">{{ device.state === "device" ? "Démarrage de l'appareil…" : `Appareil ${device.state}` }}</div>
+          <div v-else-if="!device.booted" class="text-muted-foreground">{{ device.state === "device" ? t("androidPanel.booting") : t("androidPanel.deviceState", { state: device.state }) }}</div>
           <template v-else>
             <img
               v-if="frame"
               ref="img"
               :src="frame"
-              alt="Écran de l'appareil"
+              :alt="t('androidPanel.screenAlt')"
               draggable="false"
               class="min-h-0 max-h-full max-w-full cursor-pointer select-none rounded-[1.5rem] border-4 border-zinc-700 object-contain shadow-lg"
               style="touch-action: none"
               @pointerdown.prevent="onDown"
               @pointerup.prevent="onUp"
             />
-            <p v-else class="text-muted-foreground">Capture de l'écran…</p>
+            <p v-else class="text-muted-foreground">{{ t("androidPanel.capturing") }}</p>
             <p v-if="frameError" class="text-xs text-destructive">{{ frameError }}</p>
           </template>
         </div>
 
         <!-- vertical controls -->
         <div v-if="device?.booted" class="flex w-8 shrink-0 flex-col items-center gap-1">
-          <Button size="icon" variant="outline" class="size-7" title="Retour" @click="key('back')"><ArrowLeft class="size-3.5" /></Button>
-          <Button size="icon" variant="outline" class="size-7" title="Accueil" @click="key('home')"><Home class="size-3.5" /></Button>
-          <Button size="icon" variant="outline" class="size-7" title="Applications récentes" @click="key('recents')"><Square class="size-3.5" /></Button>
-          <Button size="icon" variant="outline" class="size-7" title="Volume +" @click="key('volume_up')"><Volume2 class="size-3.5" /></Button>
-          <Button size="icon" variant="outline" class="size-7" title="Volume −" @click="key('volume_down')"><Volume1 class="size-3.5" /></Button>
-          <Button size="icon" variant="outline" class="size-7" title="Bouton marche" @click="key('power')"><Power class="size-3.5" /></Button>
+          <Button size="icon" variant="outline" class="size-7" :title="t('androidPanel.back')" @click="key('back')"><ArrowLeft class="size-3.5" /></Button>
+          <Button size="icon" variant="outline" class="size-7" :title="t('androidPanel.home')" @click="key('home')"><Home class="size-3.5" /></Button>
+          <Button size="icon" variant="outline" class="size-7" :title="t('androidPanel.recents')" @click="key('recents')"><Square class="size-3.5" /></Button>
+          <Button size="icon" variant="outline" class="size-7" :title="t('androidPanel.volUp')" @click="key('volume_up')"><Volume2 class="size-3.5" /></Button>
+          <Button size="icon" variant="outline" class="size-7" :title="t('androidPanel.volDown')" @click="key('volume_down')"><Volume1 class="size-3.5" /></Button>
+          <Button size="icon" variant="outline" class="size-7" :title="t('androidPanel.power')" @click="key('power')"><Power class="size-3.5" /></Button>
           <div class="my-1 h-px w-5 bg-border" />
-          <Button size="icon" :variant="panel === 'text' ? 'secondary' : 'ghost'" class="size-7" title="Saisir du texte" @click="toggle('text')"><Keyboard class="size-3.5" /></Button>
-          <Button size="icon" :variant="panel === 'url' ? 'secondary' : 'ghost'" class="size-7" title="Ouvrir une adresse" @click="toggle('url')"><Globe class="size-3.5" /></Button>
-          <Button size="icon" :variant="panel === 'log' ? 'secondary' : 'ghost'" class="size-7" title="Logcat" @click="toggle('log')"><Terminal class="size-3.5" /></Button>
+          <Button size="icon" :variant="panel === 'text' ? 'secondary' : 'ghost'" class="size-7" :title="t('androidPanel.typeText')" @click="toggle('text')"><Keyboard class="size-3.5" /></Button>
+          <Button size="icon" :variant="panel === 'url' ? 'secondary' : 'ghost'" class="size-7" :title="t('androidPanel.openUrl')" @click="toggle('url')"><Globe class="size-3.5" /></Button>
+          <Button size="icon" :variant="panel === 'log' ? 'secondary' : 'ghost'" class="size-7" :title="t('androidPanel.logcat')" @click="toggle('log')"><Terminal class="size-3.5" /></Button>
         </div>
       </div>
 
       <!-- hidden by default: opened from the side buttons -->
       <form v-if="device?.booted && panel === 'text'" class="flex gap-1" @submit.prevent="sendText">
-        <input v-model="text" placeholder="Texte à taper (champ actif)" title="Lettres, chiffres, espace et . , _ @ : / + = - seulement." class="h-7 min-w-0 flex-1 rounded-md border bg-background px-2 text-xs" />
-        <Button size="sm" type="submit" variant="outline" class="h-7">Taper</Button>
+        <input v-model="text" :placeholder="t('androidPanel.textPlaceholder')" :title="t('androidPanel.textHint')" class="h-7 min-w-0 flex-1 rounded-md border bg-background px-2 text-xs" />
+        <Button size="sm" type="submit" variant="outline" class="h-7">{{ t("androidPanel.type") }}</Button>
       </form>
       <form v-if="device?.booted && panel === 'url'" class="flex gap-1" @submit.prevent="openUrl">
-        <input v-model="url" placeholder="http://localhost:3000" title="« localhost » devient 10.0.2.2 (la machine du daemon) dans l'émulateur." class="h-7 min-w-0 flex-1 rounded-md border bg-background px-2 text-xs" />
-        <Button size="sm" type="submit" variant="outline" class="h-7">Ouvrir</Button>
+        <input v-model="url" placeholder="http://localhost:3000" :title="t('androidPanel.urlHint')" class="h-7 min-w-0 flex-1 rounded-md border bg-background px-2 text-xs" />
+        <Button size="sm" type="submit" variant="outline" class="h-7">{{ t("androidPanel.open") }}</Button>
       </form>
       <pre v-if="device?.booted && panel === 'log'" class="max-h-40 shrink-0 overflow-auto rounded border bg-muted/30 p-2 text-[10px] leading-4">{{ log || "…" }}</pre>
     </div>

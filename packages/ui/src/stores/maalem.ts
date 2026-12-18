@@ -4,6 +4,7 @@ import { mobileDetail } from "@/lib/mobile";
 import { defineStore } from "pinia";
 import { computed, ref, watch } from "vue";
 import { toast } from "vue-sonner";
+import { t } from "@/i18n";
 import { ATTENTION_LABEL, attentionItems } from "@/lib/attention";
 import { buildTranscript } from "@/lib/transcript";
 import { sessionMeta } from "@/lib/sessionmeta";
@@ -406,7 +407,7 @@ export const useMaalem = defineStore("maalem", () => {
     loginError.value = "";
     const r = await fetch("/api/login", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token }) }).catch(() => undefined);
     if (!r?.ok) {
-      loginError.value = r?.status === 429 ? "Trop d'essais, réessayez dans quelques minutes." : "Jeton invalide.";
+      loginError.value = r?.status === 429 ? t("store.tooManyAttempts") : t("store.invalidToken");
       return false;
     }
     await start();
@@ -441,9 +442,9 @@ export const useMaalem = defineStore("maalem", () => {
   }
   const userName = (id?: string) => {
     if (!id) return "";
-    if (id.startsWith("agent:")) return "Agent relecteur";
+    if (id.startsWith("agent:")) return t("store.reviewerAgent");
     const key = id.startsWith("user:") ? id.slice(5) : id;
-    return users.value.find((u) => u.id === key)?.name ?? "(ancien membre)";
+    return users.value.find((u) => u.id === key)?.name ?? t("store.formerMember");
   };
   const isAdmin = computed(() => me.value?.role === "admin");
   const showTeam = () => (view.value = { kind: "team" });
@@ -559,7 +560,7 @@ export const useMaalem = defineStore("maalem", () => {
     return new Promise<AgentCheckOut>((resolve) => {
       agentChecks.set(id, resolve);
       send({ t: "agent_check", id, agent, withReply });
-      setTimeout(() => agentChecks.delete(id) && resolve({ ok: false, steps: [], error: "Le test a expiré." }), 150_000);
+      setTimeout(() => agentChecks.delete(id) && resolve({ ok: false, steps: [], error: t("store.testExpired") }), 150_000);
     });
   }
   /** Clone a remote repository on the daemon's machine and add it to a workspace. */
@@ -568,7 +569,7 @@ export const useMaalem = defineStore("maalem", () => {
     return new Promise<{ repoId?: string; error?: string }>((resolve) => {
       clones.set(url, resolve);
       send({ t: "repo_clone", url, ...(workspaceId ? { workspaceId } : {}) });
-      setTimeout(() => clones.delete(url) && resolve({ error: "Le clonage a expiré (5 minutes)." }), 310_000);
+      setTimeout(() => clones.delete(url) && resolve({ error: t("store.cloneExpired") }), 310_000);
     });
   }
   /** Text search in the selected session's worktree, or in a repository's checkout. Resolves with the daemon's answer (an error is in the result). */
@@ -580,7 +581,7 @@ export const useMaalem = defineStore("maalem", () => {
     return new Promise<{ hits: SearchHit[]; truncated: boolean; error?: string }>((resolve) => {
       searches.set(id, resolve);
       send("session" in scope ? { t: "search", session: scope.session, id, ...o } : { t: "repo_search", repo: scope.repo, id, ...o });
-      setTimeout(() => searches.delete(id) && resolve({ hits: [], truncated: false, error: "La recherche a expiré." }), 20_000);
+      setTimeout(() => searches.delete(id) && resolve({ hits: [], truncated: false, error: t("store.searchExpired") }), 20_000);
     });
   }
   const refreshRepo = (id: string) => send({ t: "repo_files", repo: id });

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ChevronsDownUp, ChevronRight, Copy, ExternalLink, FolderGit2, FolderMinus, GitBranch, Plus, RefreshCw, Sparkles } from "@lucide/vue";
 import { computed, ref, watch } from "vue";
+import { useI18n } from "vue-i18n";
 import ExplorerSearch from "./ExplorerSearch.vue";
 import { copyText, openMenu } from "@/lib/contextmenu";
 import { reposOpen } from "@/lib/layout";
@@ -12,6 +13,7 @@ import { useEditor } from "@/stores/editor";
 import { useMaalem } from "@/stores/maalem";
 
 /** The workspace's repositories as an explorer: chevrons, indent guides, coloured files, keyboard navigation. */
+const { t } = useI18n();
 const store = useMaalem();
 const editor = useEditor();
 // Two sources: the registered repositories' checkouts, or the worktree of the selected session (what the agent sees).
@@ -77,14 +79,14 @@ function sessionMenu(e: MouseEvent, row: Row) {
   const cwd = store.selected?.cwd ?? "";
   openMenu(e, [
     row.node.dir
-      ? { label: row.open ? "Replier" : "Déplier", icon: ChevronRight, action: () => setSessionDir(p, !row.open) }
-      : { label: "Ouvrir", icon: ExternalLink, action: () => activateSession(row) },
-    row.node.dir && { label: "Tout replier", icon: ChevronsDownUp, action: () => (sessionDirs.value = new Set()) },
+      ? { label: row.open ? t("explorer.fold") : t("explorer.unfold"), icon: ChevronRight, action: () => setSessionDir(p, !row.open) }
+      : { label: t("explorer.open"), icon: ExternalLink, action: () => activateSession(row) },
+    row.node.dir && { label: t("explorer.foldAll"), icon: ChevronsDownUp, action: () => (sessionDirs.value = new Set()) },
     { separator: true },
-    cwd !== "" && { label: "Copier le chemin", icon: Copy, action: () => copyText(`${cwd}/${p}`, "Chemin copié"), hint: "absolu" },
-    { label: "Copier le chemin relatif", icon: Copy, action: () => copyText(p, "Chemin copié") },
+    cwd !== "" && { label: t("explorer.copyPath"), icon: Copy, action: () => copyText(`${cwd}/${p}`, t("explorer.pathCopied")), hint: t("explorer.pathHintAbsolute") },
+    { label: t("explorer.copyRelativePath"), icon: Copy, action: () => copyText(p, t("explorer.pathCopied")) },
     { separator: true },
-    { label: "Rafraîchir", icon: RefreshCw, action: () => store.loadFiles() },
+    { label: t("explorer.refresh"), icon: RefreshCw, action: () => store.loadFiles() },
   ]);
 }
 const isCurrentSession = (path: string) => {
@@ -161,26 +163,26 @@ function rowMenu(e: MouseEvent, id: string, row: Row) {
   const p = row.node.path;
   openMenu(e, [
     row.node.dir
-      ? { label: row.open ? "Replier" : "Déplier", icon: ChevronRight, action: () => setDir(id, p, !row.open) }
-      : { label: "Ouvrir", icon: ExternalLink, action: () => open(id, p) },
-    row.node.dir && { label: "Tout replier dans ce dépôt", icon: ChevronsDownUp, action: () => (openDirs.value = { ...openDirs.value, [id]: new Set() }) },
+      ? { label: row.open ? t("explorer.fold") : t("explorer.unfold"), icon: ChevronRight, action: () => setDir(id, p, !row.open) }
+      : { label: t("explorer.open"), icon: ExternalLink, action: () => open(id, p) },
+    row.node.dir && { label: t("explorer.foldAllInRepo"), icon: ChevronsDownUp, action: () => (openDirs.value = { ...openDirs.value, [id]: new Set() }) },
     { separator: true },
-    { label: "Copier le chemin", icon: Copy, action: () => copyText(absolute(id, p), "Chemin copié"), hint: "absolu" },
-    { label: "Copier le chemin relatif", icon: Copy, action: () => copyText(p, "Chemin copié") },
+    { label: t("explorer.copyPath"), icon: Copy, action: () => copyText(absolute(id, p), t("explorer.pathCopied")), hint: t("explorer.pathHintAbsolute") },
+    { label: t("explorer.copyRelativePath"), icon: Copy, action: () => copyText(p, t("explorer.pathCopied")) },
     { separator: true },
-    { label: "Rafraîchir le dépôt", icon: RefreshCw, action: () => store.refreshRepo(id) },
+    { label: t("explorer.refreshRepo"), icon: RefreshCw, action: () => store.refreshRepo(id) },
   ]);
 }
 function repoMenu(e: MouseEvent, id: string) {
   const r = repo(id);
   openMenu(e, [
-    { label: openRepos.value.has(id) ? "Replier" : "Déplier", icon: ChevronRight, action: () => toggleRepo(id) },
-        { label: "Rafraîchir", icon: RefreshCw, action: () => store.refreshRepo(id) },
+    { label: openRepos.value.has(id) ? t("explorer.fold") : t("explorer.unfold"), icon: ChevronRight, action: () => toggleRepo(id) },
+    { label: t("explorer.refresh"), icon: RefreshCw, action: () => store.refreshRepo(id) },
     { separator: true },
-    { label: "Nouvelle session sur ce dépôt", icon: Sparkles, action: () => store.createSession({ repoIds: [id], prompt: "" }) },
+    { label: t("explorer.newSessionOnRepo"), icon: Sparkles, action: () => store.createSession({ repoIds: [id], prompt: "" }) },
     { separator: true },
-    { label: "Copier le chemin", icon: Copy, action: () => r && copyText(r.path, "Chemin copié") },
-    store.isAdmin && store.workspace && { label: "Retirer du workspace", icon: FolderMinus, danger: true, action: () => store.removeWorkspaceRepo(store.workspace!.id, id) },
+    { label: t("explorer.copyPath"), icon: Copy, action: () => r && copyText(r.path, t("explorer.pathCopied")) },
+    store.isAdmin && store.workspace && { label: t("explorer.removeFromWorkspace"), icon: FolderMinus, danger: true, action: () => store.removeWorkspaceRepo(store.workspace!.id, id) },
   ]);
 }
 const changes = (id: string) => Object.keys(store.repoFiles[id]?.changed ?? {}).length;
@@ -194,24 +196,24 @@ const isCurrent = (id: string, path: string) => {
 
 <template>
   <div class="flex min-h-0 flex-1 flex-col">
-    <div class="flex shrink-0 gap-1 border-b px-2 py-1.5" role="tablist" aria-label="Source de l'explorateur">
-      <button type="button" role="tab" :aria-selected="mode === 'session'" :class="cn('flex h-7 flex-1 items-center justify-center gap-1.5 rounded text-xs', mode === 'session' ? 'bg-accent text-foreground' : 'text-muted-foreground hover:bg-accent/50')" @click="mode = 'session'"><GitBranch class="size-3.5" />Session</button>
-      <button type="button" role="tab" :aria-selected="mode === 'repos'" :class="cn('flex h-7 flex-1 items-center justify-center gap-1.5 rounded text-xs', mode === 'repos' ? 'bg-accent text-foreground' : 'text-muted-foreground hover:bg-accent/50')" @click="mode = 'repos'"><FolderGit2 class="size-3.5" />Dépôts</button>
+    <div class="flex shrink-0 gap-1 border-b px-2 py-1.5" role="tablist" :aria-label="t('explorer.sourceLabel')">
+      <button type="button" role="tab" :aria-selected="mode === 'session'" :class="cn('flex h-7 flex-1 items-center justify-center gap-1.5 rounded text-xs', mode === 'session' ? 'bg-accent text-foreground' : 'text-muted-foreground hover:bg-accent/50')" @click="mode = 'session'"><GitBranch class="size-3.5" />{{ t("explorer.session") }}</button>
+      <button type="button" role="tab" :aria-selected="mode === 'repos'" :class="cn('flex h-7 flex-1 items-center justify-center gap-1.5 rounded text-xs', mode === 'repos' ? 'bg-accent text-foreground' : 'text-muted-foreground hover:bg-accent/50')" @click="mode = 'repos'"><FolderGit2 class="size-3.5" />{{ t("explorer.repos") }}</button>
     </div>
 
     <ExplorerSearch ref="searchRef" :mode="mode" :class="searching ? 'min-h-0 flex-1' : 'shrink-0'" />
 
     <!-- the worktree of the selected session, changes coloured -->
     <section v-if="mode === 'session'" v-show="!searching" class="flex min-h-0 flex-1 flex-col">
-      <p v-if="!store.selected" class="px-3 py-3 text-xs text-muted-foreground">Aucune session sélectionnée : choisissez-en une avec l'icône du haut de la barre.</p>
+      <p v-if="!store.selected" class="px-3 py-3 text-xs text-muted-foreground">{{ t("explorer.noSession") }}</p>
       <template v-else>
         <div class="flex items-center gap-1 px-3 pb-1 pt-2 text-[11px] uppercase tracking-wide text-muted-foreground">
           <span class="min-w-0 truncate" :title="store.selected.title">{{ store.selected.title }}</span>
-          <span v-if="sessionChanges" class="ml-auto grid h-4 min-w-4 shrink-0 place-items-center rounded-full bg-amber-500/25 px-1 text-[10px] text-amber-200" :title="`${sessionChanges} fichier(s) modifié(s) par la session`">{{ sessionChanges }}</span>
-          <button type="button" :class="cn('rounded p-0.5 hover:bg-accent', !sessionChanges && 'ml-auto')" title="Rafraîchir" @click="store.loadFiles()"><RefreshCw class="size-3" /></button>
+          <span v-if="sessionChanges" class="ml-auto grid h-4 min-w-4 shrink-0 place-items-center rounded-full bg-amber-500/25 px-1 text-[10px] text-amber-200" :title="t('explorer.changedByTitle', { count: sessionChanges })">{{ sessionChanges }}</span>
+          <button type="button" :class="cn('rounded p-0.5 hover:bg-accent', !sessionChanges && 'ml-auto')" :title="t('explorer.refresh')" @click="store.loadFiles()"><RefreshCw class="size-3" /></button>
         </div>
         <div class="min-h-0 flex-1 overflow-y-auto pb-1 outline-none" tabindex="0" role="tree" @keydown="onSessionKey">
-          <p v-if="!store.files[store.selectedId!]" class="px-4 py-0.5 text-xs text-muted-foreground">Lecture…</p>
+          <p v-if="!store.files[store.selectedId!]" class="px-4 py-0.5 text-xs text-muted-foreground">{{ t("explorer.reading") }}</p>
           <button
             v-for="row in sessionRows"
             :id="`srow-${row.node.path}`"
@@ -241,12 +243,12 @@ const isCurrent = (id: string, path: string) => {
   <section v-else v-show="!searching" :class="cn('flex flex-col', reposOpen ? 'min-h-0 flex-1' : 'shrink-0')">
     <div class="flex items-center gap-1 px-2 pb-1 pt-2 text-[11px] uppercase tracking-wide text-muted-foreground">
       <button type="button" class="flex items-center gap-1.5 rounded px-1 uppercase tracking-wide hover:bg-accent/50" :aria-expanded="reposOpen" @click="reposOpen = !reposOpen">
-        <ChevronRight :class="cn('size-3 transition-transform', reposOpen && 'rotate-90')" /><FolderGit2 class="size-3.5" /> Dépôts
+        <ChevronRight :class="cn('size-3 transition-transform', reposOpen && 'rotate-90')" /><FolderGit2 class="size-3.5" /> {{ t("explorer.repos") }}
         <span class="tabular-nums">{{ store.wsRepos.length }}</span>
       </button>
-      <button type="button" class="ml-auto rounded p-0.5 hover:bg-accent" title="Gérer les dépôts du workspace" @click="store.showWorkspace()"><Plus class="size-3.5" /></button>
+      <button type="button" class="ml-auto rounded p-0.5 hover:bg-accent" :title="t('explorer.manageRepos')" @click="store.showWorkspace()"><Plus class="size-3.5" /></button>
     </div>
-    <p v-if="reposOpen && !store.wsRepos.length" class="px-3 pb-2 text-xs text-muted-foreground">Aucun dépôt. <button type="button" class="underline" @click="store.showWorkspace()">En ajouter</button></p>
+    <p v-if="reposOpen && !store.wsRepos.length" class="px-3 pb-2 text-xs text-muted-foreground">{{ t("explorer.noRepo") }} <button type="button" class="underline" @click="store.showWorkspace()">{{ t("explorer.addRepo") }}</button></p>
     <div v-show="reposOpen" class="min-h-0 flex-1 overflow-y-auto pb-1">
       <div v-for="r in store.wsRepos" :key="r.id">
         <div class="group flex h-[22px] items-center hover:bg-accent/40" @contextmenu="repoMenu($event, r.id)">
@@ -254,12 +256,12 @@ const isCurrent = (id: string, path: string) => {
             <ChevronRight :class="cn('size-3.5 shrink-0 transition-transform', openRepos.has(r.id) && 'rotate-90')" />
             <span class="truncate">{{ r.name }}</span>
           </button>
-          <button type="button" class="mr-1 hidden rounded p-0.5 text-muted-foreground hover:bg-accent group-hover:block" title="Rafraîchir" @click="store.refreshRepo(r.id)"><RefreshCw class="size-3" /></button>
-          <span v-if="changes(r.id)" class="mr-2 grid h-4 min-w-4 place-items-center rounded-full bg-amber-500/25 px-1 text-[10px] text-amber-200" :title="`${changes(r.id)} fichier(s) modifié(s) non commités`">{{ changes(r.id) }}</span>
+          <button type="button" class="mr-1 hidden rounded p-0.5 text-muted-foreground hover:bg-accent group-hover:block" :title="t('explorer.refresh')" @click="store.refreshRepo(r.id)"><RefreshCw class="size-3" /></button>
+          <span v-if="changes(r.id)" class="mr-2 grid h-4 min-w-4 place-items-center rounded-full bg-amber-500/25 px-1 text-[10px] text-amber-200" :title="t('explorer.uncommitted', { count: changes(r.id) })">{{ changes(r.id) }}</span>
         </div>
         <div v-if="openRepos.has(r.id)" class="outline-none" tabindex="0" role="tree" @keydown="onKey($event, r.id)">
-          <p v-if="!store.repoFiles[r.id]" class="px-7 py-0.5 text-xs text-muted-foreground">Lecture…</p>
-          <p v-else-if="!store.repoFiles[r.id]!.files.length" class="px-7 py-0.5 text-xs text-muted-foreground">Dépôt vide.</p>
+          <p v-if="!store.repoFiles[r.id]" class="px-7 py-0.5 text-xs text-muted-foreground">{{ t("explorer.reading") }}</p>
+          <p v-else-if="!store.repoFiles[r.id]!.files.length" class="px-7 py-0.5 text-xs text-muted-foreground">{{ t("explorer.emptyRepo") }}</p>
           <button
             v-for="row in rows[r.id]"
             :id="`row-${key(r.id, row.node.path)}`"

@@ -1,7 +1,9 @@
 <script setup lang="ts">
-import { buildPrBody, describeGate, type DeliveryItem } from "@maalem/protocol";
+import type { DeliveryItem } from "@maalem/protocol";
+import { describeGate, prBody } from "@/lib/protocolText";
 import { ArrowDown, ArrowUp, GitMerge, History, GitPullRequest, RefreshCw, Upload } from "@lucide/vue";
 import { computed, onMounted, reactive, watch } from "vue";
+import { useI18n } from "vue-i18n";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -10,6 +12,7 @@ import { cn } from "@/lib/utils";
 import { useMaalem } from "@/stores/maalem";
 
 const props = defineProps<{ taskId: string; taskTitle: string }>();
+const { t } = useI18n();
 const store = useMaalem();
 const items = computed(() => store.delivery[props.taskId] ?? []);
 const sessionIds = computed(() => [...new Set(items.value.map((i) => i.session))]);
@@ -33,7 +36,7 @@ function move(sid: string, by: number) {
   store.setTaskOrder(props.taskId, ids);
 }
 const title = (sid: string) => store.sessionLabel(sid);
-const STATE = { open: "à livrer", pushed: "poussé", pr: "PR ouverte", merged: "fusionné" } as const;
+const STATE = { open: "delivery.stateOpen", pushed: "delivery.statePushed", pr: "delivery.statePr", merged: "delivery.stateMerged" } as const;
 
 function commit(i: DeliveryItem) {
   store.deliver({ t: "delivery_commit", session: i.session, mount: i.mount, message: f(i).message });
@@ -57,7 +60,7 @@ const gate = (i: DeliveryItem) => {
 /** Fills the pull request description from what the session's log says happened. */
 function fillBody(i: DeliveryItem) {
   const task = store.taskOf(store.sessions.find((s) => s.id === i.session)?.taskId);
-  f(i).body = buildPrBody({ title: props.taskTitle, description: task?.description, sessions: [{ title: store.sessionLabel(i.session), events: store.events[i.session] ?? [] }] }, (id) => store.userName(id));
+  f(i).body = prBody({ title: props.taskTitle, description: task?.description, sessions: [{ title: store.sessionLabel(i.session), events: store.events[i.session] ?? [] }] }, (id) => store.userName(id));
 }
 const toggle = (i: DeliveryItem, what: string) => {
   const x = f(i);
@@ -69,22 +72,19 @@ const toggle = (i: DeliveryItem, what: string) => {
 <template>
   <section class="flex flex-col gap-3">
     <div class="flex items-center gap-2">
-      <h3 class="text-sm font-medium">Livraison</h3>
-      <Button size="icon" variant="ghost" class="ml-auto size-7" title="Relire l'état git" @click="refresh"><RefreshCw class="size-3.5" /></Button>
+      <h3 class="text-sm font-medium">{{ t("delivery.title") }}</h3>
+      <Button size="icon" variant="ghost" class="ml-auto size-7" :title="t('delivery.reread')" @click="refresh"><RefreshCw class="size-3.5" /></Button>
     </div>
-    <p class="text-xs text-muted-foreground">
-      Ordre d'atterrissage des sessions (le back avant le front, par exemple), puis pour chaque dépôt : commit, push, pull request ou fusion locale. Chaque étape est une action de votre part,
-      jamais celle d'un agent. Une PR ouverte compte comme livrée pour la suite de l'ordre.
-    </p>
-    <p v-if="!items.length" class="rounded border border-dashed p-3 text-xs text-muted-foreground">Aucune session de cette tâche n'a de dépôt monté.</p>
+    <p class="text-xs text-muted-foreground">{{ t("delivery.help") }}</p>
+    <p v-if="!items.length" class="rounded border border-dashed p-3 text-xs text-muted-foreground">{{ t("delivery.noMounts") }}</p>
 
     <div v-for="sid in sessionIds" :key="sid" class="rounded-lg border">
       <div class="flex items-center gap-2 border-b px-3 py-2 text-sm">
         <span class="font-mono text-xs text-muted-foreground">#{{ (items.find((i) => i.session === sid)?.rank ?? 0) + 1 }}</span>
         <span class="min-w-0 truncate font-medium">{{ title(sid) }}</span>
         <div class="ml-auto flex">
-          <Button size="icon" variant="ghost" class="size-7" title="Plus tôt" :disabled="sessionIds[0] === sid" @click="move(sid, -1)"><ArrowUp class="size-3.5" /></Button>
-          <Button size="icon" variant="ghost" class="size-7" title="Plus tard" :disabled="sessionIds.at(-1) === sid" @click="move(sid, 1)"><ArrowDown class="size-3.5" /></Button>
+          <Button size="icon" variant="ghost" class="size-7" :title="t('delivery.earlier')" :disabled="sessionIds[0] === sid" @click="move(sid, -1)"><ArrowUp class="size-3.5" /></Button>
+          <Button size="icon" variant="ghost" class="size-7" :title="t('delivery.later')" :disabled="sessionIds.at(-1) === sid" @click="move(sid, 1)"><ArrowDown class="size-3.5" /></Button>
         </div>
       </div>
 
@@ -93,51 +93,51 @@ const toggle = (i: DeliveryItem, what: string) => {
           <span class="font-medium">{{ i.mount }}</span>
           <code class="rounded bg-muted px-1 text-xs">{{ i.branch }}</code>
           <span class="text-xs text-muted-foreground">→ {{ i.target || "?" }}</span>
-          <Badge :variant="i.state === 'open' ? 'outline' : 'secondary'" class="text-[10px]">{{ STATE[i.state] }}</Badge>
-          <Badge v-if="i.mergeable === 'conflict'" variant="destructive" class="text-[10px]">conflit avec {{ i.target }}</Badge>
+          <Badge :variant="i.state === 'open' ? 'outline' : 'secondary'" class="text-[10px]">{{ t(STATE[i.state]) }}</Badge>
+          <Badge v-if="i.mergeable === 'conflict'" variant="destructive" class="text-[10px]">{{ t("delivery.conflict", { target: i.target }) }}</Badge>
           <span class="ml-auto text-xs text-muted-foreground">
-            {{ i.dirty ? `${i.changedFiles} fichier(s) non commités` : "propre" }} · {{ i.ahead }} commit(s)
+            {{ i.dirty ? t("delivery.dirtyFiles", { count: i.changedFiles }, i.changedFiles) : t("delivery.clean") }} · {{ t("delivery.commits", { count: i.ahead }, i.ahead) }}
           </span>
         </div>
 
         <p v-if="i.blockedBy.length" class="rounded border border-amber-500/30 bg-amber-500/10 px-2 py-1 text-xs text-amber-300">
-          Doit passer après : {{ [...new Set(i.blockedBy.map((b) => title(b.session)))].join(", ") }}.
-          <label class="ml-2 inline-flex cursor-pointer items-center gap-1"><input v-model="f(i).ignoreOrder" type="checkbox" class="accent-primary" /> ignorer l'ordre</label>
+          {{ t("delivery.mustLandAfter", { sessions: [...new Set(i.blockedBy.map((b) => title(b.session)))].join(", ") }) }}
+          <label class="ml-2 inline-flex cursor-pointer items-center gap-1"><input v-model="f(i).ignoreOrder" type="checkbox" class="accent-primary" /> {{ t("delivery.ignoreOrder") }}</label>
         </p>
-        <p v-if="i.busy" class="text-xs text-sky-300">L'agent travaille : les actions git reprennent à la fin de son tour.</p>
+        <p v-if="i.busy" class="text-xs text-sky-300">{{ t("delivery.busy") }}</p>
         <a v-if="i.prUrl" :href="i.prUrl" target="_blank" rel="noopener noreferrer" class="flex items-center gap-1 text-xs text-sky-300 underline"><GitPullRequest class="size-3.5" /> {{ i.prUrl }}</a>
-        <p v-if="i.mergedInto" class="flex items-center gap-1 text-xs text-emerald-300"><GitMerge class="size-3.5" /> fusionné dans {{ i.mergedInto }} du dépôt source</p>
+        <p v-if="i.mergedInto" class="flex items-center gap-1 text-xs text-emerald-300"><GitMerge class="size-3.5" /> {{ t("delivery.mergedInto", { target: i.mergedInto }) }}</p>
 
         <div v-if="i.state !== 'merged'" class="flex flex-wrap gap-2">
-          <Button size="sm" variant="outline" :disabled="i.busy || !i.dirty" @click="toggle(i, 'commit')">Commit…</Button>
-          <Button size="sm" variant="outline" :disabled="i.busy || i.dirty || !i.ahead || !i.remotes.length || i.state === 'pr'" :title="i.remotes.length ? '' : 'Aucun remote configuré'" @click="push(i)">
+          <Button size="sm" variant="outline" :disabled="i.busy || !i.dirty" @click="toggle(i, 'commit')">{{ t("delivery.commitButton") }}</Button>
+          <Button size="sm" variant="outline" :disabled="i.busy || i.dirty || !i.ahead || !i.remotes.length || i.state === 'pr'" :title="i.remotes.length ? '' : t('delivery.noRemote')" @click="push(i)">
             <Upload class="size-3.5" /> Push {{ i.remotes[0] ?? "" }}
           </Button>
-          <Button size="sm" variant="outline" :disabled="i.busy || i.state !== 'pushed'" @click="toggle(i, 'pr')"><GitPullRequest class="size-3.5" /> Pull request…</Button>
+          <Button size="sm" variant="outline" :disabled="i.busy || i.state !== 'pushed'" @click="toggle(i, 'pr')"><GitPullRequest class="size-3.5" /> {{ t("delivery.pullRequest") }}</Button>
           <Button size="sm" variant="outline" :disabled="i.busy || i.dirty || !i.ahead || i.mergeable === 'conflict' || !!i.mergeBlocked" :title="i.mergeBlocked ?? ''" @click="toggle(i, 'merge')">
-            <GitMerge class="size-3.5" /> Fusion locale…
+            <GitMerge class="size-3.5" /> {{ t("delivery.localMerge") }}
           </Button>
         </div>
-        <p v-if="i.mergeBlocked && i.ahead && !i.dirty" class="text-xs text-muted-foreground">Fusion locale impossible : {{ i.mergeBlocked }}.</p>
+        <p v-if="i.mergeBlocked && i.ahead && !i.dirty" class="text-xs text-muted-foreground">{{ t("delivery.mergeImpossible", { reason: i.mergeBlocked }) }}</p>
 
         <div v-if="f(i).open === 'commit'" class="flex flex-col gap-2">
-          <p class="text-xs text-muted-foreground">Tout le contenu du worktree (hors .gitignore) sera commité sur {{ i.branch }}. Relisez l'onglet Diff de la session avant.</p>
-          <Textarea v-model="f(i).message" rows="2" placeholder="Message de commit" class="text-xs" />
-          <Button size="sm" class="self-start" :disabled="!f(i).message.trim()" @click="commit(i)">Commiter</Button>
+          <p class="text-xs text-muted-foreground">{{ t("delivery.commitHelp", { branch: i.branch }) }}</p>
+          <Textarea v-model="f(i).message" rows="2" :placeholder="t('delivery.commitMessage')" class="text-xs" />
+          <Button size="sm" class="self-start" :disabled="!f(i).message.trim()" @click="commit(i)">{{ t("delivery.commitAction") }}</Button>
         </div>
         <div v-if="f(i).open === 'pr'" class="flex flex-col gap-2">
-          <Input v-model="f(i).title" placeholder="Titre" class="h-8 text-xs" />
-          <Textarea v-model="f(i).body" rows="4" placeholder="Description (ex. « Dépend de la PR du back »)" class="text-xs" />
-          <Button size="sm" variant="outline" class="self-start" title="Qui a demandé, autorisé, vérifié quoi : écrit à partir du journal de la session" @click="fillBody(i)"><History class="size-3.5" /> Remplir depuis l'historique</Button>
-          <Button size="sm" class="self-start" :disabled="!f(i).title.trim()" @click="pr(i)">Ouvrir la PR vers {{ i.target }}</Button>
+          <Input v-model="f(i).title" :placeholder="t('delivery.prTitle')" class="h-8 text-xs" />
+          <Textarea v-model="f(i).body" rows="4" :placeholder="t('delivery.prBody')" class="text-xs" />
+          <Button size="sm" variant="outline" class="self-start" :title="t('delivery.fillTitle')" @click="fillBody(i)"><History class="size-3.5" /> {{ t("delivery.fill") }}</Button>
+          <Button size="sm" class="self-start" :disabled="!f(i).title.trim()" @click="pr(i)">{{ t("delivery.openPr", { target: i.target }) }}</Button>
         </div>
         <div v-if="f(i).open === 'merge'" class="flex flex-col gap-2">
-          <p class="text-xs text-muted-foreground">Fusionne {{ i.branch }} dans {{ i.target }} <em>du dépôt source</em> (merge commit, sans fast-forward). Ce dépôt doit être propre.</p>
+          <p class="text-xs text-muted-foreground"><i18n-t keypath="delivery.mergeHelp" scope="global"><template #branch>{{ i.branch }}</template><template #target>{{ i.target }}</template><template #source><em>{{ t("delivery.mergeHelpSource") }}</em></template></i18n-t></p>
           <Input v-model="f(i).message" :placeholder="`Merge ${i.branch}`" class="h-8 text-xs" />
-          <p v-if="gate(i)" class="rounded border border-amber-500/40 bg-amber-500/10 px-2 py-1 text-xs text-amber-200">Les vérifications ne sont pas au vert — {{ gate(i) }}.</p>
-          <Input v-if="gate(i) && store.isAdmin" v-model="f(i).override" placeholder="Raison pour fusionner malgré tout (journalisée)" class="h-8 text-xs" />
-          <p v-else-if="gate(i)" class="text-xs text-muted-foreground">Seul un admin peut fusionner sans vérifications au vert.</p>
-          <Button size="sm" :class="cn('self-start')" :disabled="!!gate(i) && (!store.isAdmin || f(i).override.trim().length < 3)" @click="merge(i)">{{ gate(i) ? "Fusionner malgré tout" : "Fusionner" }} dans {{ i.target }}</Button>
+          <p v-if="gate(i)" class="rounded border border-amber-500/40 bg-amber-500/10 px-2 py-1 text-xs text-amber-200">{{ t("delivery.gateRed", { gate: gate(i) }) }}</p>
+          <Input v-if="gate(i) && store.isAdmin" v-model="f(i).override" :placeholder="t('delivery.overrideReason')" class="h-8 text-xs" />
+          <p v-else-if="gate(i)" class="text-xs text-muted-foreground">{{ t("delivery.adminOnlyOverride") }}</p>
+          <Button size="sm" :class="cn('self-start')" :disabled="!!gate(i) && (!store.isAdmin || f(i).override.trim().length < 3)" @click="merge(i)">{{ gate(i) ? t("delivery.mergeAnyway", { target: i.target }) : t("delivery.merge", { target: i.target }) }}</Button>
         </div>
       </div>
     </div>

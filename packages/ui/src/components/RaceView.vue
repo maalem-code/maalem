@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ArrowLeft, Check, ExternalLink } from "@lucide/vue";
 import { computed, onMounted, watch } from "vue";
+import { useI18n } from "vue-i18n";
 import AgentIcon from "./AgentIcon.vue";
 import StateBadge from "./StateBadge.vue";
 import { Button } from "@/components/ui/button";
@@ -8,6 +9,7 @@ import { parseDiff } from "@/lib/diff";
 import { cn } from "@/lib/utils";
 import { useMaalem } from "@/stores/maalem";
 
+const { t } = useI18n();
 const store = useMaalem();
 const raceId = computed(() => (store.view.kind === "race" ? store.view.id : ""));
 const racers = computed(() => store.raceOf(raceId.value));
@@ -29,8 +31,8 @@ const lineClass = (t: string) => (t === "add" ? "bg-emerald-500/10 text-emerald-
   <div class="flex h-full flex-col">
     <header class="flex items-center gap-2 border-b px-3 py-2">
       <Button size="sm" variant="ghost" @click="store.view = { kind: 'session' }"><ArrowLeft class="size-4" /></Button>
-      <h2 class="text-sm font-semibold">Course · même consigne, {{ racers.length }} concurrents</h2>
-      <span class="text-xs text-muted-foreground">Garder un concurrent supprime les autres sessions et leurs worktrees.</span>
+      <h2 class="text-sm font-semibold">{{ t("race.title", { count: racers.length }) }}</h2>
+      <span class="text-xs text-muted-foreground">{{ t("race.note") }}</span>
     </header>
     <div class="grid min-h-0 flex-1 gap-px bg-border" :style="{ gridTemplateColumns: `repeat(${racers.length}, minmax(0, 1fr))` }">
       <section v-for="r in racers" :key="r.id" class="flex min-h-0 flex-col bg-background">
@@ -39,17 +41,17 @@ const lineClass = (t: string) => (t === "add" ? "bg-emerald-500/10 text-emerald-
           <StateBadge :state="r.state" />
           <span class="font-mono text-emerald-400">+{{ totals(r.id).adds }}</span>
           <span class="font-mono text-red-400">-{{ totals(r.id).dels }}</span>
-          <span class="text-muted-foreground">{{ files(r.id).length }} fichier(s)</span>
+          <span class="text-muted-foreground">{{ t("race.files", { count: files(r.id).length }, files(r.id).length) }}</span>
           <div class="ml-auto flex gap-1">
-            <Button size="sm" variant="ghost" class="h-6 px-2" title="Ouvrir la session" @click="open(r.id)"><ExternalLink class="size-3.5" /></Button>
-            <Button size="sm" class="h-6 px-2" :disabled="r.state === 'working'" :title="r.state === 'working' ? 'Attendre la fin du tour' : 'Garder celle-ci, supprimer les autres'" @click="keep(r.id)"><Check class="size-3.5" /> Garder</Button>
+            <Button size="sm" variant="ghost" class="h-6 px-2" :title="t('race.openSession')" @click="open(r.id)"><ExternalLink class="size-3.5" /></Button>
+            <Button size="sm" class="h-6 px-2" :disabled="r.state === 'working'" :title="r.state === 'working' ? t('race.wait') : t('race.keepTitle')" @click="keep(r.id)"><Check class="size-3.5" /> {{ t("race.keep") }}</Button>
           </div>
         </div>
         <div class="min-h-0 flex-1 overflow-auto p-2 text-[11px] leading-snug">
-          <p v-if="!files(r.id).length" class="p-2 text-muted-foreground">{{ r.state === "working" ? "Travaille…" : "Aucun changement." }}</p>
+          <p v-if="!files(r.id).length" class="p-2 text-muted-foreground">{{ r.state === "working" ? t("race.working") : t("race.noChanges") }}</p>
           <div v-for="f in files(r.id)" :key="f.path" class="mb-2 overflow-hidden rounded border">
             <div class="flex items-center gap-2 bg-muted/40 px-2 py-1 font-mono"><span class="min-w-0 flex-1 truncate">{{ f.path }}</span><span class="text-emerald-400">+{{ f.adds }}</span><span class="text-red-400">-{{ f.dels }}</span></div>
-            <pre class="overflow-x-auto font-mono"><template v-for="(l, i) in f.lines.slice(0, 200)" :key="i"><span :class="cn('block whitespace-pre px-2', lineClass(l.type))">{{ l.text || " " }}</span></template><span v-if="f.lines.length > 200" class="block px-2 text-muted-foreground">… {{ f.lines.length - 200 }} lignes de plus (voir Review)</span></pre>
+            <pre class="overflow-x-auto font-mono"><template v-for="(l, i) in f.lines.slice(0, 200)" :key="i"><span :class="cn('block whitespace-pre px-2', lineClass(l.type))">{{ l.text || " " }}</span></template><span v-if="f.lines.length > 200" class="block px-2 text-muted-foreground">{{ t("race.moreLines", { count: f.lines.length - 200 }) }}</span></pre>
           </div>
         </div>
       </section>

@@ -76,8 +76,4 @@ export function toolCallPaths(toolCall: { locations?: { path?: string }[] | null
   return [...out];
 }
 
-/** French names of the tool kinds, for the interface. */
-export const TOOL_LABEL_FR: Record<ToolKind | "*", string> = { "*": "tout", read: "lecture", edit: "modification", delete: "suppression", move: "déplacement", search: "recherche", execute: "commande", think: "réflexion", fetch: "réseau", other: "autre" };
-
-export const describeRule = (r: Pick<ApprovalRule, "tool" | "scope" | "action">) =>
-  `${{ allow: "Toujours autoriser", ask: "Toujours demander", deny: "Toujours refuser" }[r.action]} · ${TOOL_LABEL_FR[r.tool]}${r.scope === "worktree" ? " dans le worktree" : ""}`;
+// The words for a rule ("Always allow · read in the worktree") belong to the interface: see `lib/protocolText.ts` in the UI.

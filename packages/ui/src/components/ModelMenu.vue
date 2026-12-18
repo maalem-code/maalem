@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Check, ChevronDown } from "@lucide/vue";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
+import { useI18n } from "vue-i18n";
 import PillSelect from "./PillSelect.vue";
 import { choiceLabel, choiceName, optionLabel, optionOf, type ConfigOption } from "@/lib/sessionmeta";
 import { cn } from "@/lib/utils";
@@ -8,6 +9,7 @@ import { useMaalem } from "@/stores/maalem";
 
 /** One popup for what shapes the answers: model, effort (a slider) and the on/off switches (Ultracode, fast mode…). */
 const store = useMaalem();
+const { t } = useI18n();
 const open = ref(false);
 const all = ref(false);
 const root = ref<HTMLElement>();
@@ -33,7 +35,7 @@ const shownModels = computed(() => {
   return cur && !head.includes(cur) ? [...head, cur] : head;
 });
 const hiddenCount = computed(() => (model.value?.options.length ?? 0) - shownModels.value.length);
-const modelLabel = (c: { value: string; name: string; description?: string }) => (c.value === "default" && c.description ? `${c.description} (défaut)` : c.name);
+const modelLabel = (c: { value: string; name: string; description?: string }) => (c.value === "default" && c.description ? t("modelMenu.defaultModel", { description: c.description }) : c.name);
 const effortIndex = computed(() => Math.max(0, effort.value?.options.findIndex((c) => c.value === String(effort.value!.currentValue)) ?? 0));
 const effortName = computed(() => (effort.value ? choiceLabel("effort", effort.value.options[effortIndex.value]!) : ""));
 const triggerLabel = computed(() => [model.value && choiceName(model.value), effort.value && effortName.value].filter(Boolean).join(" · "));
@@ -48,14 +50,14 @@ const pickModel = (v: string) => v !== String(model.value?.currentValue) && stor
 
 <template>
   <div v-if="model || effort || others.length" ref="root" class="relative" @keydown.esc="open = false">
-    <button type="button" :disabled="busy" :title="busy ? 'Modifiable entre deux tours' : 'Modèle et effort'" :aria-expanded="open" :class="cn('inline-flex h-6 max-w-56 items-center gap-1 rounded px-1.5 text-[11px] text-foreground/80 hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50', open && 'bg-accent')" @click="open = !open">
+    <button type="button" :disabled="busy" :title="busy ? t('modelMenu.busyTitle') : t('modelMenu.title')" :aria-expanded="open" :class="cn('inline-flex h-6 max-w-56 items-center gap-1 rounded px-1.5 text-[11px] text-foreground/80 hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50', open && 'bg-accent')" @click="open = !open">
       <span class="truncate">{{ triggerLabel }}</span>
       <ChevronDown class="size-2.5 shrink-0 opacity-60" />
     </button>
 
     <div v-if="open" class="absolute bottom-8 left-0 z-30 max-h-[70vh] w-72 overflow-y-auto rounded-xl border bg-popover p-1.5 text-popover-foreground shadow-xl">
       <template v-if="model">
-        <div class="px-2.5 pb-1 pt-1 text-[11px] text-muted-foreground">Modèle</div>
+        <div class="px-2.5 pb-1 pt-1 text-[11px] text-muted-foreground">{{ t("modelMenu.model") }}</div>
         <button v-for="c in shownModels" :key="c.value" type="button" class="flex w-full items-start gap-2 rounded-lg px-2.5 py-1.5 text-left hover:bg-accent" @click="pickModel(c.value)">
           <span class="min-w-0 flex-1">
             <span class="block text-[13px] leading-5">{{ modelLabel(c) }}</span>
@@ -64,14 +66,14 @@ const pickModel = (v: string) => v !== String(model.value?.currentValue) && stor
           <Check v-if="c.value === String(model.currentValue)" class="mt-1 size-3.5 shrink-0" />
         </button>
         <button v-if="hiddenCount > 0 || all" type="button" class="flex w-full items-center gap-1 rounded-lg px-2.5 py-1.5 text-left text-[13px] text-muted-foreground hover:bg-accent" @click="all = !all">
-          {{ all ? "Moins de modèles" : "Plus de modèles" }}
+          {{ all ? t("modelMenu.fewer") : t("modelMenu.more") }}
           <ChevronDown :class="cn('size-3', all && 'rotate-180')" />
         </button>
       </template>
 
       <div v-if="effort" class="mt-1 border-t px-2.5 pb-1.5 pt-2">
         <div class="mb-2 flex items-center justify-between text-[13px]">
-          <span>Effort</span>
+          <span>{{ t("modelMenu.effort") }}</span>
           <span class="text-xs text-muted-foreground">{{ effortName }}</span>
         </div>
         <div class="relative flex h-4 items-center justify-between rounded-full bg-muted px-1.5">

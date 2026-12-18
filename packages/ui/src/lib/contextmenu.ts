@@ -1,6 +1,7 @@
 import type { Component } from "vue";
 import { ref } from "vue";
 import { toast } from "vue-sonner";
+import { t } from "@/i18n";
 
 export type MenuItem =
   | { label: string; action: () => void; icon?: Component; danger?: boolean; disabled?: boolean; hint?: string }
@@ -21,11 +22,11 @@ export function openMenu(e: MouseEvent, items: (MenuItem | false | null | undefi
 }
 export const closeMenu = () => (menu.value = null);
 
-export async function copyText(text: string, what = "Copié") {
+export async function copyText(text: string, what?: string) {
   try {
     await navigator.clipboard.writeText(text);
-    toast.success(what);
+    toast.success(what ?? t("contextMenu.copied"));
   } catch {
-    toast.error("Copie impossible");
+    toast.error(t("contextMenu.copyFailed"));
   }
 }

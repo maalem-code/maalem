@@ -33,6 +33,7 @@ export type SettingDef = Base &
 export const CORE_SETTINGS: SettingDef[] = [
   { key: "ui.zoom", label: "Zoom de l'interface", description: "Échelle de tout le texte et des espacements, en pourcentage.", category: "Apparence", scopes: ["user"], type: "number", default: 100, min: 70, max: 160, step: 5 },
   { key: "ui.codeFontFamily", label: "Police du code", description: "Police à chasse fixe du code et des diffs (par exemple « JetBrains Mono »). Vide : Geist Mono. Elle doit être installée sur votre machine.", category: "Apparence", scopes: ["user"], type: "string", default: "", maxLength: 100 },
+  { key: "ui.language", label: "Langue de l'interface", description: "Langue des menus et des messages. Par défaut : anglais. « Automatique » suit celle du navigateur. Les textes qui ne sont pas encore traduits restent en français.", category: "Apparence", scopes: ["user"], type: "enum", default: "en", options: [{ value: "auto", label: "Automatique" }, { value: "fr", label: "Français" }, { value: "en", label: "English" }] },
   { key: "ui.notifications", label: "Notifications du bureau", description: "Afficher une notification quand une session attend votre approbation, tombe en erreur ou termine un tour, si vous n'êtes pas en train de la regarder. Le navigateur ou l'application demande l'autorisation la première fois.", category: "Apparence", scopes: ["user"], type: "boolean", default: false },
   { key: "sessions.defaultAgent", label: "Agent par défaut", description: "L'agent présélectionné quand on crée une session (identifiant fourni par une extension, par exemple claude-code).", category: "Sessions", scopes: ["application", "user", "workspace"], type: "string", default: "claude-code", maxLength: 60 },
   { key: "review.tree", label: "Arborescence de la revue", description: "Colonne de gauche de la vue Review. « Fichiers modifiés » : seulement ce que la session a changé, dans ses dossiers (comme GitHub). « Tous les fichiers » : tout le worktree, les fichiers modifiés en couleur (ajouté en vert, modifié en orange, supprimé en rouge).", category: "Revue", scopes: ["user"], type: "enum", default: "changed", options: [{ value: "changed", label: "Fichiers modifiés" }, { value: "all", label: "Tous les fichiers" }] },
@@ -52,19 +53,19 @@ export const CORE_SETTINGS: SettingDef[] = [
 export function validateSetting(def: SettingDef, value: unknown): SettingValue {
   switch (def.type) {
     case "boolean":
-      if (typeof value !== "boolean") throw new Error(`${def.key}: true ou false attendu`);
+      if (typeof value !== "boolean") throw new Error(`${def.key}: true or false expected`);
       return value;
     case "number":
-      if (typeof value !== "number" || !Number.isFinite(value)) throw new Error(`${def.key}: un nombre est attendu`);
-      if (value < def.min || value > def.max) throw new Error(`${def.key}: entre ${def.min} et ${def.max}`);
+      if (typeof value !== "number" || !Number.isFinite(value)) throw new Error(`${def.key}: a number is expected`);
+      if (value < def.min || value > def.max) throw new Error(`${def.key}: between ${def.min} and ${def.max}`);
       return value;
     case "string":
-      if (typeof value !== "string") throw new Error(`${def.key}: du texte est attendu`);
-      if (value.length > (def.maxLength ?? 500)) throw new Error(`${def.key}: ${def.maxLength ?? 500} caractères au plus`);
-      if (/[\u0000-\u001f]/.test(value)) throw new Error(`${def.key}: caractères de contrôle interdits`);
+      if (typeof value !== "string") throw new Error(`${def.key}: text is expected`);
+      if (value.length > (def.maxLength ?? 500)) throw new Error(`${def.key}: ${def.maxLength ?? 500} characters at most`);
+      if (/[\u0000-\u001f]/.test(value)) throw new Error(`${def.key}: control characters are not allowed`);
       return value;
     case "enum":
-      if (typeof value !== "string" || !def.options.some((o) => o.value === value)) throw new Error(`${def.key}: valeur inconnue`);
+      if (typeof value !== "string" || !def.options.some((o) => o.value === value)) throw new Error(`${def.key}: unknown value`);
       return value;
   }
 }

@@ -5,7 +5,7 @@ Guidance for Claude Code (and any coding agent) working in this repository.
 ## Language rules (read first)
 
 - **All code is in English**: identifiers, comments, log and error messages, test names, commit messages, branch names, PR titles and descriptions, and every new documentation file (`CONTRIBUTING.md`, `SECURITY.md`, `SPIKE.md`, …).
-- **Exception 1: the user interface text is French** for now (labels, tooltips, toasts, empty states). Keep it French and consistent with the existing vocabulary (Dépôts, Sessions, Tâches, Équipe, Aperçu, Livraison…). Do not translate it unless asked.
+- **Exception 1: the user interface text is written in French first, and English is the default language** (labels, tooltips, toasts, empty states) and is being moved to message files (`packages/ui/src/i18n/fr.ts`, with `en.ts`; see `docs/I18N.md`). New or changed UI text goes in those files, in French first, with its English; do not hardcode new French in a component. Keep the French consistent with the existing vocabulary (Dépôts, Sessions, Tâches, Équipe, Aperçu, Livraison…). `bun run i18n:audit` measures what is left.
 - **Exception 2: `README.fr.md`** is the French copy of `README.md`. When you change one, change the other.
 - Do not leave French in identifiers, comments or commit messages, even in code that renders French text.
 - The maintainer talks to you in French; answer them in French, but write the repository in English.

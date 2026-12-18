@@ -1,3 +1,4 @@
+import { t } from "@/i18n";
 import type { HandoffInfo, SessionSummary } from "@maalem/protocol";
 
 /** Why a session needs the human, most urgent first. */
@@ -45,9 +46,18 @@ export function attentionItems(i: AttentionInput): AttentionItem[] {
   return items.sort((a, b) => ORDER[a.kind] - ORDER[b.kind] || a.since - b.since);
 }
 
+/** One label per kind, read when used so it follows the language. */
 export const ATTENTION_LABEL: Record<AttentionKind, string> = {
-  approval: "attend votre approbation",
-  error: "en erreur",
-  handoff: "proposition à valider",
-  done: "a terminé",
+  get approval() {
+    return t("attention.approval");
+  },
+  get error() {
+    return t("attention.error");
+  },
+  get handoff() {
+    return t("attention.handoff");
+  },
+  get done() {
+    return t("attention.done");
+  },
 };

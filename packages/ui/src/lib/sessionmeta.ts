@@ -1,3 +1,4 @@
+import { formatTag, locale, t } from "@/i18n";
 import type { SessionEvent } from "@maalem/protocol";
 
 export interface ConfigChoice {
@@ -107,41 +108,42 @@ export const choiceName = (o: ConfigOption) => {
 };
 
 export function fmtTokens(n: number): string {
-  const fr = (x: number, d: number) => x.toFixed(d).replace(/\.0$/, "").replace(".", ",");
+  const fr = (x: number, d: number) => x.toFixed(d).replace(/\.0$/, "").replace(".", locale.value === "fr" ? "," : ".");
   if (n >= 1_000_000) return `${fr(n / 1_000_000, n >= 10_000_000 ? 0 : 1)} M`;
   if (n >= 1_000) return `${fr(n / 1_000, n >= 100_000 ? 0 : 1)} k`;
   return String(n);
 }
 export const fmtCost = (c: { amount: number; currency: string }) =>
-  new Intl.NumberFormat("fr-FR", { style: "currency", currency: c.currency, minimumFractionDigits: 2, maximumFractionDigits: c.amount < 1 ? 3 : 2 }).format(c.amount);
+  new Intl.NumberFormat(formatTag.value, { style: "currency", currency: c.currency, minimumFractionDigits: 2, maximumFractionDigits: c.amount < 1 ? 3 : 2 }).format(c.amount);
 
-const FR_MODE: Record<string, string> = { default: "Manuel", acceptEdits: "Accepter les modifications", plan: "Plan", auto: "Auto", bypassPermissions: "Sans confirmation" };
-const FR_EFFORT: Record<string, string> = { default: "Par défaut", low: "Faible", medium: "Moyen", high: "Élevé", xhigh: "Très élevé", max: "Max" };
+const MODES = ["default", "acceptEdits", "plan", "auto", "bypassPermissions"];
+const EFFORTS = ["default", "low", "medium", "high", "xhigh", "max"];
+const OPTIONS = ["model", "effort", "mode", "fast", "ultracode"];
 export function choiceLabel(optionId: string, c: ConfigChoice): string {
-  if (optionId === "mode") return FR_MODE[c.value] ?? c.name;
-  if (optionId === "effort") return FR_EFFORT[c.value] ?? c.name;
-  return c.value === "default" && c.description ? `Par défaut (${c.description})` : c.name;
+  if (optionId === "mode" && MODES.includes(c.value)) return t(`sessionMeta.mode.${c.value}`);
+  if (optionId === "effort" && EFFORTS.includes(c.value)) return t(`sessionMeta.effort.${c.value}`);
+  return c.value === "default" && c.description ? t("sessionMeta.defaultWith", { description: c.description }) : c.name;
 }
-export const optionLabel = (o: ConfigOption) => ({ model: "Modèle", effort: "Effort", mode: "Permissions", fast: "Mode rapide", ultracode: "Ultracode" })[o.id] ?? o.name;
+export const optionLabel = (o: ConfigOption) => (OPTIONS.includes(o.id) ? t(`sessionMeta.option.${o.id}`) : o.name);
 
-const FR_POOL: Record<string, string> = { plan: "Forfait", extra_usage: "Usage supplémentaire" };
-const FR_METER: Record<string, string> = { five_hour: "Limite sur 5 h", seven_day: "Limite hebdomadaire", seven_day_overage_included: "Limite hebdomadaire (dépassement inclus)", monthly_cap: "Plafond mensuel" };
+const POOLS = ["plan", "extra_usage"];
+const METERS = ["five_hour", "seven_day", "seven_day_overage_included", "monthly_cap"];
 /** The agent's labels are English: use ours for the pools and windows we know, its own wording for the rest. */
-export const poolLabel = (id: string, label?: string | null) => FR_POOL[id] ?? (label ? label.replace(/ weekly$/, " · hebdomadaire") : id);
-export const meterLabel = (id: string, label?: string | null) => FR_METER[id] ?? label ?? id;
+export const poolLabel = (id: string, label?: string | null) => (POOLS.includes(id) ? t(`sessionMeta.pool.${id}`) : label ? label.replace(/ weekly$/, t("sessionMeta.poolWeekly")) : id);
+export const meterLabel = (id: string, label?: string | null) => (METERS.includes(id) ? t(`sessionMeta.meter.${id}`) : (label ?? id));
 
 /** "il y a 12 min", "il y a 3 h", or the date once it is more than a day old; nothing while it is fresh (under 2 min). */
 export function ago(ts: number, now = Date.now()): string {
   const s = Math.round((now - ts) / 1000);
   if (s < 120) return "";
-  if (s < 3600) return `il y a ${Math.floor(s / 60)} min`;
-  if (s < 86400) return `il y a ${Math.floor(s / 3600)} h`;
-  return new Date(ts).toLocaleString("fr-FR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  if (s < 3600) return t("sessionMeta.agoMinutes", { n: Math.floor(s / 60) });
+  if (s < 86400) return t("sessionMeta.agoHours", { n: Math.floor(s / 3600) });
+  return new Date(ts).toLocaleString(formatTag.value, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 }
 
 /** "PT5H" -> "5 h", "P7D" -> "7 j" */
 export function windowLabel(w?: string | null): string {
   const m = w?.match(/^P(?:(\d+)D)?(?:T(?:(\d+)H)?)?$/);
   if (!m) return "";
-  return m[1] ? `${m[1]} j` : m[2] ? `${m[2]} h` : "";
+  return m[1] ? t("sessionMeta.windowDays", { n: m[1] }) : m[2] ? t("sessionMeta.windowHours", { n: m[2] }) : "";
 }

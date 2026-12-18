@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Check, FileText, Globe, Pencil, ShieldQuestion, Terminal, Wrench, X } from "@lucide/vue";
 import { computed } from "vue";
+import { useI18n } from "vue-i18n";
 import type { TranscriptItem } from "@/lib/transcript";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -10,14 +11,13 @@ import { useMaalem } from "@/stores/maalem";
 type Perm = Extract<TranscriptItem, { kind: "permission" }>;
 const props = defineProps<{ item: Perm }>();
 const store = useMaalem();
+const { t } = useI18n();
 
 const input = computed(() => (props.item.rawInput && typeof props.item.rawInput === "object" ? (props.item.rawInput as Record<string, unknown>) : {}));
 const roots = computed(() => [store.selected?.cwd ?? "", ...(store.selected?.mounts.map((m) => m.worktree) ?? [])]);
 const kind = computed(() => props.item.toolKind ?? "other");
-const what = computed(
-  () =>
-    ({ execute: "exécuter une commande", edit: "modifier un fichier", delete: "supprimer un fichier", move: "déplacer un fichier", read: "lire un fichier", search: "faire une recherche", fetch: "accéder au web" })[kind.value] ?? "utiliser un outil",
-);
+const KINDS = ["execute", "edit", "delete", "move", "read", "search", "fetch"];
+const what = computed(() => t(`permission.what.${KINDS.includes(kind.value) ? kind.value : "other"}`));
 const icon = computed(() => ({ execute: Terminal, edit: Pencil, delete: Pencil, move: Pencil, read: FileText, search: FileText, fetch: Globe })[kind.value] ?? Wrench);
 
 const command = computed(() => (typeof input.value.command === "string" ? input.value.command : ""));
@@ -40,7 +40,7 @@ const detail = computed(() => (command.value || changes.value.length ? "" : prop
 const reason = computed(() => (typeof input.value.description === "string" ? input.value.description : ""));
 
 const isAllow = (k: string) => k.startsWith("allow");
-const label = (o: { kind: string; name: string }) => (o.kind === "allow_once" ? "Autoriser" : o.kind === "reject_once" ? "Refuser" : o.kind === "allow_always" ? "Toujours autoriser" : o.kind === "reject_always" ? "Toujours refuser" : o.name);
+const label = (o: { kind: string; name: string }) => (o.kind === "allow_once" ? t("permission.allowOnce") : o.kind === "reject_once" ? t("permission.rejectOnce") : o.kind === "allow_always" ? t("permission.allowAlways") : o.kind === "reject_always" ? t("permission.rejectAlways") : o.name);
 // the main choice first, "always" variants and refusals after
 const ordered = computed(() => [...props.item.options].sort((a, b) => ["allow_once", "allow_always", "reject_once", "reject_always"].indexOf(a.kind) - ["allow_once", "allow_always", "reject_once", "reject_always"].indexOf(b.kind)));
 const outcome = computed(() => {
@@ -54,7 +54,7 @@ const outcome = computed(() => {
   <div v-if="item.resolved" class="flex items-center gap-2 px-1.5 text-[13px] text-muted-foreground">
     <Check v-if="outcome === 'allowed'" class="size-3.5 text-emerald-400" />
     <X v-else class="size-3.5 text-red-400" />
-    <span>{{ outcome === "allowed" ? "Autorisé" : outcome === "denied" ? "Refusé" : "Annulé" }}</span>
+    <span>{{ t(outcome === "allowed" ? "permission.allowed" : outcome === "denied" ? "permission.denied" : "permission.cancelled") }}</span>
     <span class="min-w-0 flex-1 truncate font-mono text-xs">{{ command || file || item.title }}</span>
     <span v-if="item.reason" class="shrink-0 text-xs">({{ item.reason }})</span>
   </div>
@@ -63,13 +63,13 @@ const outcome = computed(() => {
   <div v-else class="max-w-3xl overflow-hidden rounded-lg border border-amber-500/50 bg-amber-500/5">
     <div class="flex items-center gap-2 px-3 pt-2 text-[13px]">
       <ShieldQuestion class="size-4 shrink-0 text-amber-400" />
-      <span>L'agent demande l'autorisation de <strong class="font-medium">{{ what }}</strong></span>
+      <span>{{ t("permission.asks") }} <strong class="font-medium">{{ what }}</strong></span>
     </div>
     <div class="flex flex-col gap-1.5 px-3 py-2">
       <p v-if="reason" class="text-xs text-muted-foreground">{{ reason }}</p>
       <div v-if="command" class="flex gap-2 overflow-x-auto rounded-md border bg-background/60 px-3 py-2 font-mono text-xs whitespace-pre"><component :is="icon" class="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />{{ command }}</div>
       <div v-for="d in changes" :key="d.path" class="overflow-hidden rounded-md border bg-background/60 font-mono text-xs">
-        <div class="border-b px-3 py-1 text-muted-foreground">{{ d.path }}<span v-if="d.created" class="ml-2 text-emerald-400">nouveau fichier</span></div>
+        <div class="border-b px-3 py-1 text-muted-foreground">{{ d.path }}<span v-if="d.created" class="ml-2 text-emerald-400">{{ t("toolRow.newFile") }}</span></div>
         <div class="max-h-64 overflow-auto py-1">
           <template v-for="(r, i) in d.rows" :key="i">
             <div v-if="r.type === 'gap'" class="px-3 text-muted-foreground/60">⋯</div>
@@ -94,10 +94,10 @@ const outcome = computed(() => {
       >
         {{ label(o) }}
       </Button>
-      <Button size="sm" variant="ghost" class="ml-auto text-muted-foreground" @click="store.decide(item.id, null)">Annuler</Button>
+      <Button size="sm" variant="ghost" class="ml-auto text-muted-foreground" @click="store.decide(item.id, null)">{{ t("common.cancel") }}</Button>
     </div>
     <p v-for="o in item.options.filter((x) => x.kind === 'allow_always' || x.kind === 'reject_always')" :key="o.optionId" class="border-t border-amber-500/10 px-3 py-1 text-[11px] text-muted-foreground">
-      « {{ label(o) }} » : {{ o.name }}
+      {{ t("permission.optionNote", { label: label(o), name: o.name }) }}
     </p>
   </div>
 </template>

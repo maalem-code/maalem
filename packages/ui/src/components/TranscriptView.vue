@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { formatTag } from "@/i18n";
+import { useI18n } from "vue-i18n";
 import WorkingIndicator from "./WorkingIndicator.vue";
 import { Brain, CheckCircle2, Circle, CircleDot, Info, Loader2, X } from "@lucide/vue";
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
@@ -13,6 +15,7 @@ import { tailStart } from "@/lib/transcripttail";
 import { useMaalem } from "@/stores/maalem";
 
 const store = useMaalem();
+const { t } = useI18n();
 const box = ref<HTMLElement>();
 const allBlocks = computed(() => groupTools(store.transcript));
 // only the last turns are drawn; older ones on demand (a long session made opening it very slow)
@@ -41,8 +44,8 @@ function dismiss(k: string) {
 function textMenu(e: MouseEvent, text: string, what: string) {
   const sel = getSelection()?.toString().trim();
   openMenu(e, [
-    !!sel && { label: "Copier la sélection", action: () => copyText(sel) },
-    { label: `Copier ${what}`, action: () => copyText(text) },
+    !!sel && { label: t("transcriptView.copySelection"), action: () => copyText(sel) },
+    { label: t(what === "message" ? "transcriptView.copyMessage" : "transcriptView.copyReply"), action: () => copyText(text) },
   ]);
 }
 // a slow clock: "il y a 5 min" stays right while the page is open
@@ -50,7 +53,6 @@ const now = ref(Date.now());
 const clock = setInterval(() => (now.value = Date.now()), 30_000);
 onBeforeUnmount(() => clearInterval(clock));
 // "Reprendre le tour" is offered on the last interruption only, while nothing happened since
-const CONTINUE = "Le démon a été arrêté pendant ton tour précédent. Reprends là où tu t'étais arrêté, après avoir vérifié l'état actuel du worktree.";
 const resumable = computed(() => {
   const items = store.transcript;
   const last = items[items.length - 1];
@@ -86,27 +88,27 @@ const planIcon = (s: string) => (s === "completed" ? CheckCircle2 : s === "in_pr
 
 <template>
   <div ref="box" class="h-full overflow-y-auto px-4 py-3">
-    <p v-if="!store.transcript.length" class="text-sm text-muted-foreground">Aucun événement pour l'instant.</p>
+    <p v-if="!store.transcript.length" class="text-sm text-muted-foreground">{{ t("transcriptView.empty") }}</p>
     <div class="mx-auto flex max-w-3xl flex-col gap-2.5">
       <div v-if="tail.hiddenTurns" class="flex items-center justify-center gap-2 text-xs text-muted-foreground">
-        <span>{{ tail.hiddenTurns }} échange{{ tail.hiddenTurns > 1 ? "s" : "" }} plus ancien{{ tail.hiddenTurns > 1 ? "s" : "" }} masqué{{ tail.hiddenTurns > 1 ? "s" : "" }}</span>
-        <button type="button" class="rounded border px-2 py-0.5 hover:bg-accent" @click="showMore(false)">Voir 10 de plus</button>
-        <button type="button" class="rounded border px-2 py-0.5 hover:bg-accent" @click="showMore(true)">Tout voir</button>
+        <span>{{ t("transcriptView.hiddenTurns", { count: tail.hiddenTurns }) }}</span>
+        <button type="button" class="rounded border px-2 py-0.5 hover:bg-accent" @click="showMore(false)">{{ t("transcriptView.showMore") }}</button>
+        <button type="button" class="rounded border px-2 py-0.5 hover:bg-accent" @click="showMore(true)">{{ t("transcriptView.showAll") }}</button>
       </div>
       <template v-for="b in blocks" :key="b.kind === 'item' ? b.item.key : b.key">
         <ToolGroup v-if="b.kind === 'tools'" :tools="b.tools" :roots="roots" :live="working && b.key === lastKey || (working && b.tools.some((t) => t.key === lastKey))" />
         <template v-else>
-          <div v-if="b.item.kind === 'user'" class="flex flex-col items-end gap-1 self-end" @contextmenu="textMenu($event, (b.item as { text: string }).text, 'le message')" style="max-width: 85%">
+          <div v-if="b.item.kind === 'user'" class="flex flex-col items-end gap-1 self-end" @contextmenu="textMenu($event, (b.item as { text: string }).text, 'message')" style="max-width: 85%">
             <span v-if="b.item.by" class="text-[11px] text-muted-foreground">{{ store.userName(b.item.by) }}</span>
             <div class="rounded-xl bg-muted px-3 py-1.5 text-[13px] leading-relaxed whitespace-pre-wrap break-words">{{ b.item.text }}</div>
           </div>
-          <div v-else-if="b.item.kind === 'agent'" @contextmenu="textMenu($event, (b.item as { text: string }).text, 'la réponse')">
+          <div v-else-if="b.item.kind === 'agent'" @contextmenu="textMenu($event, (b.item as { text: string }).text, 'reply')">
             <Markdown :text="b.item.text" />
-            <p v-if="!(working && b.item.key === lastKey) && ago(b.item.ts, now)" class="mt-0.5 text-[11px] text-muted-foreground/70" :title="new Date(b.item.ts).toLocaleString('fr-FR')">{{ ago(b.item.ts, now) }}</p>
+            <p v-if="!(working && b.item.key === lastKey) && ago(b.item.ts, now)" class="mt-0.5 text-[11px] text-muted-foreground/70" :title="new Date(b.item.ts).toLocaleString(formatTag)">{{ ago(b.item.ts, now) }}</p>
           </div>
           <div v-else-if="b.item.kind === 'thought'" class="text-sm">
             <button type="button" class="flex items-center gap-1.5 text-muted-foreground hover:text-foreground" @click="openThoughts[b.item.key] = !openThoughts[b.item.key]">
-              <Brain class="size-3.5" /> Réflexion
+              <Brain class="size-3.5" /> {{ t("transcriptView.thought") }}
               <Loader2 v-if="working && b.item.key === lastKey" class="size-3 animate-spin" />
             </button>
             <div v-if="openThoughts[b.item.key]" class="mt-1.5 border-l-2 pl-3 italic text-muted-foreground whitespace-pre-wrap">{{ b.item.text }}</div>
@@ -122,13 +124,13 @@ const planIcon = (s: string) => (s === "completed" ? CheckCircle2 : s === "in_pr
             <span class="inline-flex max-w-full items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] text-muted-foreground">
               <Info class="size-3 shrink-0" />
               <span>{{ b.item.title }}</span>
-              <a v-if="b.item.url" :href="b.item.url" target="_blank" rel="noopener noreferrer" class="underline-offset-2 hover:text-foreground hover:underline" title="Continuer cette session depuis claude.ai/code ou l'app mobile">ouvrir</a>
-              <button type="button" class="grid size-4 place-items-center rounded-full hover:bg-accent" aria-label="Masquer" title="Masquer" @click="dismiss(b.item.key)"><X class="size-3" /></button>
+              <a v-if="b.item.url" :href="b.item.url" target="_blank" rel="noopener noreferrer" class="underline-offset-2 hover:text-foreground hover:underline" :title="t('transcriptView.openTitle')">{{ t("transcriptView.open") }}</a>
+              <button type="button" class="grid size-4 place-items-center rounded-full hover:bg-accent" :aria-label="t('transcriptView.dismiss')" :title="t('transcriptView.dismiss')" @click="dismiss(b.item.key)"><X class="size-3" /></button>
             </span>
           </div>
           <div v-else-if="b.item.kind === 'note'" :class="cn('text-center text-xs text-muted-foreground', b.item.tone === 'error' && 'text-red-400', b.item.tone === 'warn' && 'text-amber-300')">
             {{ b.item.text }}
-            <button v-if="b.item.action === 'continue' && b.item.key === resumable" type="button" class="ml-2 rounded border border-amber-300/40 px-2 py-0.5 text-amber-200 hover:bg-amber-300/10" @click="store.prompt(CONTINUE)">Reprendre le tour</button>
+            <button v-if="b.item.action === 'continue' && b.item.key === resumable" type="button" class="ml-2 rounded border border-amber-300/40 px-2 py-0.5 text-amber-200 hover:bg-amber-300/10" @click="store.prompt(t('transcriptView.resumePrompt'))">{{ t("transcriptView.resumeTurn") }}</button>
           </div>
         </template>
       </template>

@@ -2,8 +2,10 @@
 import { Copy, GitBranch, GitCommitHorizontal, RefreshCw } from "@lucide/vue";
 import type { UiApi } from "@maalem/ext-api";
 import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, reactive, ref, watch } from "vue";
+import { useI18n } from "vue-i18n";
 import HighlightedLine from "@/components/HighlightedLine.vue";
 import { Button } from "@/components/ui/button";
+import { formatTag } from "@/i18n";
 import { type DiffFile, parseDiff } from "@/lib/diff";
 import { highlightDiffFile, resolveLang, tokenize, type ThemedToken } from "@/lib/highlight";
 import { cn } from "@/lib/utils";
@@ -15,6 +17,7 @@ interface Commit { hash: string; parents: string[]; author: string; email: strin
 interface FileStat { path: string; adds: number | null; dels: number | null }
 interface BlameLine { line: number; hash: string; author: string; time: number; summary: string; text: string }
 
+const { t } = useI18n();
 const props = defineProps<{ api: UiApi }>();
 const api = props.api;
 
@@ -55,15 +58,15 @@ const branchHeads = computed(() => commits.value.flatMap((c) => c.refs.filter((r
 const short = (h: string) => h.slice(0, 7);
 function ago(sec: number): string {
   const s = Math.max(0, Date.now() / 1000 - sec);
-  if (s < 90) return "à l'instant";
-  if (s < 3600) return `${Math.round(s / 60)} min`;
-  if (s < 86400) return `${Math.round(s / 3600)} h`;
-  if (s < 86400 * 14) return `${Math.round(s / 86400)} j`;
-  if (s < 86400 * 60) return `${Math.round(s / 86400 / 7)} sem`;
-  if (s < 86400 * 730) return `${Math.round(s / 86400 / 30)} mois`;
-  return `${Math.round(s / 86400 / 365)} ans`;
+  if (s < 90) return t("extAgo.now");
+  if (s < 3600) return t("extAgo.min", { n: Math.round(s / 60) });
+  if (s < 86400) return t("extAgo.hour", { n: Math.round(s / 3600) });
+  if (s < 86400 * 14) return t("extAgo.day", { n: Math.round(s / 86400) });
+  if (s < 86400 * 60) return t("extAgo.week", { n: Math.round(s / 86400 / 7) });
+  if (s < 86400 * 730) return t("extAgo.month", { n: Math.round(s / 86400 / 30) });
+  return t("extAgo.year", { n: Math.round(s / 86400 / 365) });
 }
-const full = (sec: number) => new Date(sec * 1000).toLocaleString("fr-FR");
+const full = (sec: number) => new Date(sec * 1000).toLocaleString(formatTag.value);
 const refClass = (r: Ref) =>
   r.kind === "tag" ? "border-amber-500/50 text-amber-400"
   : r.kind === "remote" ? "border-violet-500/50 text-violet-300"
@@ -160,7 +163,7 @@ function setMode(m: "diff" | "blame") {
     if (file) { activeFile.value = file; loadBlame(file); }
   } else pickFile(activeFile.value);
 }
-const copy = (t: string) => navigator.clipboard?.writeText(t).then(() => api.toast.success("Hash copié"));
+const copy = (text: string) => navigator.clipboard?.writeText(text).then(() => api.toast.success(t("gitPanel.hashCopied")));
 
 watch(() => api.setting<number>("git.pollSeconds"), () => { if (timer) start(); });
 watch(repoId, () => { commits.value = []; selected.value = ""; detail.value = null; hasMore.value = false; if (repoId.value) reload(); });
@@ -190,18 +193,18 @@ const blameStart = (i: number) => i === 0 || blame.value[i]!.hash !== blame.valu
         <option v-for="r in repos" :key="r.id" :value="r.id">{{ r.name }}</option>
       </select>
       <span v-for="u in remoteUrls" :key="u" class="max-w-[28rem] truncate font-mono text-[11px] text-muted-foreground" :title="u">{{ u }}</span>
-      <span v-if="repoId && !remoteUrls.length && !loading" class="text-[11px] text-muted-foreground">pas de remote</span>
-      <span class="ml-auto text-[11px] text-muted-foreground">{{ commits.length }} commits{{ hasMore ? "+" : "" }} · mis à jour automatiquement</span>
-      <Button size="sm" variant="ghost" title="Actualiser" class="h-7 px-2" @click="reload"><RefreshCw :class="cn('size-3.5', loading && 'animate-spin')" /></Button>
+      <span v-if="repoId && !remoteUrls.length && !loading" class="text-[11px] text-muted-foreground">{{ t("gitPanel.noRemote") }}</span>
+      <span class="ml-auto text-[11px] text-muted-foreground">{{ t("gitPanel.commitCount", { count: commits.length, plus: hasMore ? "+" : "" }, commits.length) }} · {{ t("gitPanel.autoUpdated") }}</span>
+      <Button size="sm" variant="ghost" :title="t('gitPanel.refresh')" class="h-7 px-2" @click="reload"><RefreshCw :class="cn('size-3.5', loading && 'animate-spin')" /></Button>
     </div>
 
-    <div v-if="!repos.length" class="p-4 text-xs text-muted-foreground">Ce workspace n'a aucun dépôt.</div>
+    <div v-if="!repos.length" class="p-4 text-xs text-muted-foreground">{{ t("gitPanel.noRepo") }}</div>
     <div v-else-if="error" class="p-4 text-xs text-red-400">{{ error }}</div>
 
     <template v-else>
       <!-- graph -->
       <div class="min-h-24 flex-[2] overflow-auto border-b" style="min-height: 7rem">
-        <div v-if="!commits.length && !loading" class="p-4 text-xs text-muted-foreground">Aucun commit dans ce dépôt.</div>
+        <div v-if="!commits.length && !loading" class="p-4 text-xs text-muted-foreground">{{ t("gitPanel.noCommit") }}</div>
         <ul>
           <li
             v-for="(c, i) in commits"
@@ -221,12 +224,12 @@ const blameStart = (i: number) => i === 0 || blame.value[i]!.hash !== blame.valu
             <span class="w-14 shrink-0 font-mono text-xs text-muted-foreground">{{ short(c.hash) }}</span>
           </li>
         </ul>
-        <div v-if="hasMore" class="p-2 text-center"><Button size="sm" variant="ghost" @click="more">Charger plus</Button></div>
+        <div v-if="hasMore" class="p-2 text-center"><Button size="sm" variant="ghost" @click="more">{{ t("gitPanel.loadMore") }}</Button></div>
       </div>
 
       <!-- selected commit -->
       <div class="flex min-h-0 flex-[3] flex-col">
-        <div v-if="!selected" class="p-4 text-xs text-muted-foreground">Choisissez un commit.</div>
+        <div v-if="!selected" class="p-4 text-xs text-muted-foreground">{{ t("gitPanel.pickCommit") }}</div>
         <template v-else>
           <div class="border-b px-3 py-2">
             <div class="flex items-start gap-2">
@@ -235,9 +238,9 @@ const blameStart = (i: number) => i === 0 || blame.value[i]!.hash !== blame.valu
                 <div class="whitespace-pre-wrap break-words font-medium">{{ detail?.body.split("\n")[0] ?? current?.subject }}</div>
                 <div v-if="detail && detail.body.includes('\n')" class="mt-1 max-h-32 overflow-y-auto whitespace-pre-wrap break-words text-xs text-muted-foreground">{{ detail.body.split("\n").slice(1).join("\n").trim() }}</div>
                 <div class="mt-1 flex flex-wrap items-center gap-x-3 text-[11px] text-muted-foreground">
-                  <button class="inline-flex items-center gap-1 font-mono hover:text-foreground" title="Copier le hash complet" @click="copy(selected)"><Copy class="size-3" />{{ short(selected) }}</button>
+                  <button class="inline-flex items-center gap-1 font-mono hover:text-foreground" :title="t('gitPanel.copyHash')" @click="copy(selected)"><Copy class="size-3" />{{ short(selected) }}</button>
                   <span v-if="current">{{ current.author }} &lt;{{ current.email }}&gt; · {{ full(current.time) }}</span>
-                  <span v-if="current?.parents.length">parent{{ current.parents.length > 1 ? "s" : "" }} :
+                  <span v-if="current?.parents.length">{{ t("gitPanel.parents", current.parents.length) }} :
                     <button v-for="p in current.parents" :key="p" class="mr-1 font-mono hover:text-foreground" @click="select(p)">{{ short(p) }}</button>
                   </span>
                 </div>
@@ -247,8 +250,8 @@ const blameStart = (i: number) => i === 0 || blame.value[i]!.hash !== blame.valu
               <Button size="sm" :variant="mode === 'diff' ? 'secondary' : 'ghost'" class="h-7" @click="setMode('diff')">Diff</Button>
               <Button size="sm" :variant="mode === 'blame' ? 'secondary' : 'ghost'" class="h-7" @click="setMode('blame')">Blame</Button>
               <select v-if="mode === 'blame'" :value="activeFile ?? ''" class="h-7 min-w-0 max-w-[24rem] flex-1 rounded-md border bg-background px-2 font-mono text-xs" @change="pickFile(($event.target as HTMLSelectElement).value)">
-                <optgroup label="Modifiés par ce commit"><option v-for="f in detail?.files ?? []" :key="f.path" :value="f.path">{{ f.path }}</option></optgroup>
-                <optgroup v-if="allFiles.length" label="Tous les fichiers"><option v-for="f in allFiles" :key="'a' + f" :value="f">{{ f }}</option></optgroup>
+                <optgroup :label="t('gitPanel.changedByCommit')"><option v-for="f in detail?.files ?? []" :key="f.path" :value="f.path">{{ f.path }}</option></optgroup>
+                <optgroup v-if="allFiles.length" :label="t('gitPanel.allFiles')"><option v-for="f in allFiles" :key="'a' + f" :value="f">{{ f }}</option></optgroup>
               </select>
             </div>
           </div>
@@ -256,19 +259,19 @@ const blameStart = (i: number) => i === 0 || blame.value[i]!.hash !== blame.valu
           <div class="flex min-h-0 flex-1">
             <!-- changed files -->
             <ul v-if="mode === 'diff'" class="max-h-full w-56 shrink-0 overflow-y-auto border-r text-xs">
-              <li :class="cn('cursor-pointer px-2 py-1 hover:bg-muted/50', activeFile === null && 'bg-primary/15')" @click="pickFile(null)">Tous les fichiers ({{ detail?.files.length ?? "…" }})</li>
+              <li :class="cn('cursor-pointer px-2 py-1 hover:bg-muted/50', activeFile === null && 'bg-primary/15')" @click="pickFile(null)">{{ t("gitPanel.allFilesCount", { count: detail?.files.length ?? "…" }) }}</li>
               <li v-for="f in detail?.files ?? []" :key="f.path" :class="cn('flex cursor-pointer items-center gap-1 px-2 py-1 hover:bg-muted/50', activeFile === f.path && 'bg-primary/15')" :title="f.path" @click="pickFile(f.path)">
                 <span class="min-w-0 flex-1 truncate font-mono">{{ f.path }}</span>
                 <span v-if="f.adds !== null" class="text-emerald-400">+{{ f.adds }}</span>
                 <span v-if="f.dels !== null" class="text-red-400">−{{ f.dels }}</span>
-                <span v-if="f.adds === null" class="text-muted-foreground">bin</span>
+                <span v-if="f.adds === null" class="text-muted-foreground">{{ t("gitPanel.binary") }}</span>
               </li>
             </ul>
 
             <div class="min-w-0 flex-1 overflow-auto font-mono text-xs">
               <!-- diff -->
               <template v-if="mode === 'diff'">
-                <div v-if="!diffFiles.length" class="p-3 text-muted-foreground">{{ detail && !detail.files.length ? "Commit sans changement de fichier." : "Chargement…" }}</div>
+                <div v-if="!diffFiles.length" class="p-3 text-muted-foreground">{{ detail && !detail.files.length ? t("gitPanel.noFileChange") : t("common.loading") }}</div>
                 <div v-for="f in diffFiles" :key="f.path" class="mb-3 min-w-max">
                   <div class="sticky top-0 z-10 flex gap-2 border-b bg-muted px-3 py-1"><span class="font-semibold">{{ f.path }}</span><span class="text-emerald-400">+{{ f.adds }}</span><span class="text-red-400">−{{ f.dels }}</span></div>
                   <div
@@ -282,13 +285,13 @@ const blameStart = (i: number) => i === 0 || blame.value[i]!.hash !== blame.valu
                     <span class="whitespace-pre pr-4"><HighlightedLine :tokens="diffTokens[`${selected}:${f.path}`]?.[i]" :text="l.text" /></span>
                   </div>
                 </div>
-                <div v-if="diffTruncated" class="p-3 text-amber-400">Diff tronqué (trop volumineux) : choisissez un fichier.</div>
+                <div v-if="diffTruncated" class="p-3 text-amber-400">{{ t("gitPanel.diffTruncated") }}</div>
               </template>
 
               <!-- blame -->
               <template v-else>
-                <div v-if="blameLoading" class="p-3 text-muted-foreground">Chargement…</div>
-                <div v-else-if="!blame.length" class="p-3 text-muted-foreground">Choisissez un fichier texte.</div>
+                <div v-if="blameLoading" class="p-3 text-muted-foreground">{{ t("common.loading") }}</div>
+                <div v-else-if="!blame.length" class="p-3 text-muted-foreground">{{ t("gitPanel.pickTextFile") }}</div>
                 <div v-for="(l, i) in blame" :key="i" class="flex min-w-max" :style="{ background: `hsl(${blameHue(l.hash)} 40% 50% / 0.07)` }">
                   <button class="flex w-64 shrink-0 items-center gap-2 border-r px-2 text-left hover:bg-muted/60" :class="blameStart(i) ? 'border-t border-t-border/60' : ''" :title="`${l.summary}\n${l.author} · ${full(l.time)}`" @click="select(l.hash)">
                     <template v-if="blameStart(i)">
@@ -301,7 +304,7 @@ const blameStart = (i: number) => i === 0 || blame.value[i]!.hash !== blame.valu
                   <span class="w-10 shrink-0 select-none px-1 text-right text-muted-foreground/60">{{ l.line }}</span>
                   <span class="whitespace-pre pl-2 pr-4"><HighlightedLine :tokens="blameTokens[i]" :text="l.text" /></span>
                 </div>
-                <div v-if="blameTruncated" class="p-3 text-amber-400">Fichier tronqué à 5000 lignes.</div>
+                <div v-if="blameTruncated" class="p-3 text-amber-400">{{ t("gitPanel.fileTruncated") }}</div>
               </template>
             </div>
           </div>

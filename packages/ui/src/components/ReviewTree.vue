@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ChevronRight, ListTree, Files } from "@lucide/vue";
 import { computed, ref, watch } from "vue";
+import { useI18n } from "vue-i18n";
 import { fileIcon } from "@/lib/fileicon";
 import { buildTree, dirsWithChanges, flatten } from "@/lib/filetree";
 import type { DiffFile } from "@/lib/diff";
@@ -11,6 +12,7 @@ import { useMaalem } from "@/stores/maalem";
 /** The review's left column: what the session changed, in its folders; or the whole worktree with the changes coloured. */
 const props = defineProps<{ files: DiffFile[] }>();
 const emit = defineEmits<{ goto: [path: string] }>();
+const { t } = useI18n();
 const store = useMaalem();
 const editor = useEditor();
 
@@ -72,9 +74,9 @@ const letter = (path: string) => ({ added: "A", deleted: "D", renamed: "R", modi
 <template>
   <div class="flex h-full min-h-0 flex-col text-[13px]">
     <div class="flex shrink-0 items-center gap-1 border-b px-2 py-1.5 text-[11px] uppercase tracking-wide text-muted-foreground">
-      <span class="mr-auto">{{ mode === "all" ? "Tous les fichiers" : "Fichiers modifiés" }}</span>
-      <button type="button" :class="cn('rounded p-1 hover:bg-accent', mode === 'changed' && 'bg-accent text-foreground')" title="Fichiers modifiés seulement" @click="setMode('changed')"><ListTree class="size-3.5" /></button>
-      <button type="button" :class="cn('rounded p-1 hover:bg-accent', mode === 'all' && 'bg-accent text-foreground')" title="Tous les fichiers, modifiés en couleur" @click="setMode('all')"><Files class="size-3.5" /></button>
+      <span class="mr-auto">{{ mode === "all" ? t("reviewTree.all") : t("reviewTree.changed") }}</span>
+      <button type="button" :class="cn('rounded p-1 hover:bg-accent', mode === 'changed' && 'bg-accent text-foreground')" :title="t('reviewTree.changedOnly')" @click="setMode('changed')"><ListTree class="size-3.5" /></button>
+      <button type="button" :class="cn('rounded p-1 hover:bg-accent', mode === 'all' && 'bg-accent text-foreground')" :title="t('reviewTree.allColoured')" @click="setMode('all')"><Files class="size-3.5" /></button>
     </div>
     <div class="min-h-0 flex-1 overflow-y-auto py-1" role="tree">
       <button
@@ -100,7 +102,7 @@ const letter = (path: string) => ({ added: "A", deleted: "D", renamed: "R", modi
         </template>
         <span v-else-if="r.node.dir && r.node.changes" class="ml-auto size-1.5 shrink-0 rounded-full bg-amber-300" />
       </button>
-      <p v-if="!rows.length" class="px-3 py-2 text-xs text-muted-foreground">Rien à afficher.</p>
+      <p v-if="!rows.length" class="px-3 py-2 text-xs text-muted-foreground">{{ t("reviewTree.empty") }}</p>
     </div>
   </div>
 </template>

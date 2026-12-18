@@ -1,4 +1,5 @@
 import { computed, ref } from "vue";
+import { t } from "@/i18n";
 
 /** What a newcomer has done so far: each step of the first-steps checklist is derived, nothing here is stored except the agent test and the choice to hide the wizard. */
 export interface Progress {
@@ -13,10 +14,10 @@ export interface Step {
   done: boolean;
 }
 export const stepsOf = (p: Progress): Step[] => [
-  { id: "agent", label: "Choisir et tester un agent", done: p.agentTested },
-  { id: "workspace", label: "Créer un workspace", done: p.workspace },
-  { id: "repo", label: "Ajouter un dépôt", done: p.repo },
-  { id: "session", label: "Lancer une première session", done: p.session },
+  { id: "agent", label: t("onboardingSteps.agent"), done: p.agentTested },
+  { id: "workspace", label: t("onboardingSteps.workspace"), done: p.workspace },
+  { id: "repo", label: t("onboardingSteps.repo"), done: p.repo },
+  { id: "session", label: t("onboardingSteps.session"), done: p.session },
 ];
 /** The first thing left to do (null when everything is done). */
 export const nextStep = (p: Progress): Step | null => stepsOf(p).find((s) => !s.done) ?? null;

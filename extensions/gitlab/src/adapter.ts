@@ -97,13 +97,13 @@ export function gitlabAdapter(opts: GitlabOptions): ForgeAdapter {
   /** The API root of the project that `dir` is a checkout of. */
   async function project(dir: string): Promise<{ base: string; id: string }> {
     const r = parseRemote(await opts.remoteUrl(dir));
-    if (!r) throw new Error("remote « origin » illisible");
-    if (r.host !== "gitlab.com" && !opts.hosts().includes(r.host)) throw new Error(`${r.host} n'est pas un hôte GitLab déclaré (extensions.config.gitlab.hosts dans config.json)`);
+    if (!r) throw new Error("remote origin is unreadable");
+    if (r.host !== "gitlab.com" && !opts.hosts().includes(r.host)) throw new Error(`${r.host} is not a declared GitLab host (extensions.config.gitlab.hosts in config.json)`);
     return { base: opts.apiBase(r.host), id: encodeURIComponent(r.path) };
   }
   async function api(dir: string, method: string, path: string, body?: unknown): Promise<any> {
     const token = opts.token();
-    if (!token) throw new Error("GITLAB_TOKEN n'est pas défini");
+    if (!token) throw new Error("GITLAB_TOKEN is not set");
     const { base, id } = await project(dir);
     const res = await opts.fetch(`${base}/projects/${id}/${path}`, {
       method,
@@ -129,7 +129,7 @@ export function gitlabAdapter(opts: GitlabOptions): ForgeAdapter {
   return {
     capabilities: CAPS,
     async available() {
-      return opts.token() ? { ok: true } : { ok: false, reason: "définissez GITLAB_TOKEN (jeton d'accès personnel, portée api) dans l'environnement du daemon, puis relancez-le" };
+      return opts.token() ? { ok: true } : { ok: false, reason: "set GITLAB_TOKEN (personal access token, api scope) in the daemon's environment, then restart it" };
     },
     async list(dir, state) {
       const q = (s: string) => api(dir, "GET", `merge_requests?state=${s}&per_page=50&order_by=updated_at&sort=desc`) as Promise<any[]>;
@@ -166,7 +166,7 @@ export function gitlabAdapter(opts: GitlabOptions): ForgeAdapter {
     async inline(dir, n, c) {
       const m = await api(dir, "GET", `${mr(n)}/changes`);
       const refs = m.diff_refs;
-      if (!refs) throw new Error("références de diff indisponibles (MR vide ?)");
+      if (!refs) throw new Error("diff references unavailable (empty MR?)");
       const change = (m.changes ?? []).find((x: any) => x.new_path === c.path || x.old_path === c.path);
       await api(dir, "POST", `${mr(n)}/discussions`, {
         body: c.body,
@@ -174,7 +174,7 @@ export function gitlabAdapter(opts: GitlabOptions): ForgeAdapter {
       });
     },
     async review(dir, n, r) {
-      if (r.verdict === "request_changes") throw new Error("GitLab n'a pas de « demander des modifications »");
+      if (r.verdict === "request_changes") throw new Error("GitLab has no request-changes review");
       if (r.verdict === "approve") {
         if (r.body) await api(dir, "POST", `${mr(n)}/notes`, { body: r.body });
         await api(dir, "POST", `${mr(n)}/approve`, {});

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildTranscript } from "./transcript";
+import { setLocale } from "@/i18n";
 import { compactDiff, groupSummary, groupTools, relativize, toolLabel, type ToolItem } from "./toolview";
 
 const tool = (o: Partial<ToolItem>): ToolItem => ({ kind: "tool", key: "1", title: "", toolKind: "other", status: "completed", diffs: [], children: [], startedAt: 0, ...o });
@@ -52,5 +53,18 @@ describe("buildTranscript tools", () => {
     expect(t).toMatchObject({ title: "ls", status: "completed", name: "Bash", input: { command: "ls" }, output: "a\nb" });
     expect(e!.diffs).toEqual([{ path: "/x/a.ts", oldText: "a", newText: "b" }]);
     expect(e!.path).toBe("/x/a.ts");
+  });
+});
+
+describe("English", () => {
+  it("summarises and labels in English with plurals", () => {
+    setLocale("en");
+    try {
+      const tools = [tool({ toolKind: "read", key: "1" }), tool({ toolKind: "read", key: "2" }), tool({ toolKind: "execute", key: "3" })];
+      expect(groupSummary(tools)).toBe("2 reads, 1 command");
+      expect(toolLabel(tool({ toolKind: "read", title: "Read", path: "/a/b.ts" }), []).verb).toBe("Read");
+    } finally {
+      setLocale("fr");
+    }
   });
 });

@@ -82,7 +82,7 @@ describe("gitlab adapter against a fake server", () => {
     expect(await make().available()).toEqual({ ok: true });
     await expect(make(null).list("/d", "open")).rejects.toThrow("GITLAB_TOKEN");
     const other = gitlabAdapter({ ...defaultOptions(() => []), token: () => "t", remoteUrl: async () => "git@evil.example:group/proj.git", apiBase: () => "http://127.0.0.1:1" });
-    await expect(other.list("/d", "open")).rejects.toThrow("hôte GitLab");
+    await expect(other.list("/d", "open")).rejects.toThrow("declared GitLab host");
     await expect(make().comment("/d", 9, "x")).rejects.toThrow("403 Forbidden");
     await expect(make().review("/d", 5, { verdict: "request_changes", body: "x" })).rejects.toThrow();
   });

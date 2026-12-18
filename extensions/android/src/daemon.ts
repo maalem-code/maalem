@@ -29,7 +29,7 @@ export default defineExtension({
         start: async (d, req) => {
           const { avd } = z.object({ avd: z.string().max(64) }).parse(d);
           await startEmulator(avd);
-          req.reply("result", { ok: true, message: `Démarrage de ${avd}…` });
+          req.reply("result", { ok: true, message: `Starting ${avd}…` });
         },
         stop: async (d, req) => {
           await stopEmulator(Serial.parse(d).serial);
@@ -61,7 +61,7 @@ export default defineExtension({
           if (!roots.some((x) => apk.startsWith(x + path.sep))) throw new Error("this APK is not inside the session's worktrees");
           const out = await installApk(serial, apk);
           const ok = /success/i.test(out);
-          req.reply("result", { ok, message: ok ? `${path.basename(apk)} installé` : out });
+          req.reply("result", { ok, message: ok ? `${path.basename(apk)} installed` : out });
         },
       },
       routes: {

@@ -14,7 +14,7 @@ const MergeReq = Num.extend({ method: z.enum(["merge", "squash", "rebase"]) });
 const MAX_DIFF = 1_500_000;
 
 /** Everything we post goes out under the account of the machine; say who actually wrote it. */
-export const signed = (body: string, req: ExtRequest) => `${body}\n\n<sub>Posté depuis Maalem par ${req.user.name}</sub>`;
+export const signed = (body: string, req: ExtRequest) => `${body}\n\n<sub>Posted from Maalem by ${req.user.name}</sub>`;
 
 function repoDir(ctx: DaemonContext, id: string): string {
   const r = ctx.repos().find((x) => x.id === id);
@@ -71,15 +71,15 @@ export function createForgeExtension(opts: { id: string; name: string; version: 
           },
           async review(data, req) {
             const { repo, number, verdict, body } = ReviewReq.parse(data);
-            if (verdict === "request_changes" && !adapter.capabilities.requestChanges) throw new Error("ce forge n'a pas de « demander des modifications » : commentez");
-            if (verdict !== "approve" && !body) throw new Error("un commentaire est nécessaire");
+            if (verdict === "request_changes" && !adapter.capabilities.requestChanges) throw new Error("this forge has no \"request changes\": leave a comment");
+            if (verdict !== "approve" && !body) throw new Error("a comment is required");
             await adapter.review(repoDir(ctx, repo), number, { verdict, body: body ? signed(body, req) : "" });
             req.reply("done", { repo, number, action: verdict });
           },
           async merge(data, req) {
             admin(req, "fusionner");
             const { repo, number, method } = MergeReq.parse(data);
-            if (!adapter.capabilities.mergeMethods.includes(method)) throw new Error(`méthode « ${method} » non disponible`);
+            if (!adapter.capabilities.mergeMethods.includes(method)) throw new Error(`merge method "${method}" is not available`);
             await adapter.merge(repoDir(ctx, repo), number, method);
             ctx.log(`${req.user.name} merged #${number} (${method}) in ${repo}`);
             req.reply("done", { repo, number, action: "merge" });

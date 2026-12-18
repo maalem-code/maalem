@@ -47,9 +47,14 @@ import { sidebarOpen } from "@/lib/layout";
 import { linksOpen } from "@/lib/history";
 import { wizardDismissed, wizardOpen } from "@/lib/onboarding";
 import { useEditor } from "@/stores/editor";
+import { setLocale } from "@/i18n";
 import { useMaalem } from "@/stores/maalem";
+import { useI18n } from "vue-i18n";
 
 const store = useMaalem();
+const { t } = useI18n();
+// the interface language follows the user setting (`auto` = the browser's)
+watch(() => store.setting<string>("ui.language"), (l) => setLocale(l), { immediate: true });
 const editor = useEditor();
 
 // the left bar: docked, or hidden and shown over the page while the mouse is on it
@@ -129,7 +134,7 @@ onBeforeUnmount(() => removeEventListener("keydown", onKey));
       </template>
       <template v-else>
         <header class="flex shrink-0 items-center border-b px-1 py-1">
-          <button type="button" class="flex min-h-10 items-center gap-1 rounded-md pr-3 text-sm text-muted-foreground active:bg-accent" @click="(store.view = { kind: 'session' }), (mobileDetail = false)"><ChevronLeft class="size-6" />Retour</button>
+          <button type="button" class="flex min-h-10 items-center gap-1 rounded-md pr-3 text-sm text-muted-foreground active:bg-accent" @click="(store.view = { kind: 'session' }), (mobileDetail = false)"><ChevronLeft class="size-6" />{{ t("app.back") }}</button>
         </header>
         <div class="min-h-0 flex-1 overflow-y-auto">
           <component :is="extView.view" v-if="extView" :key="extView.key" :api="extView.api" />
@@ -171,13 +176,13 @@ onBeforeUnmount(() => removeEventListener("keydown", onKey));
               v-focus
               class="min-w-0 flex-1 rounded border bg-background px-1.5 py-0.5 font-medium"
               maxlength="200"
-              aria-label="Nom de la session"
+              :aria-label="t('app.renameLabel')"
               @keydown.enter.prevent="commitRename"
               @keydown.esc.prevent="store.renaming = null"
               @blur="commitRename"
             />
-            <span v-else class="min-w-0 truncate font-medium" :title="store.selected.title + ' (double-clic pour renommer)'" @dblclick="store.renaming = store.selected.id">{{ store.selected.title }}</span>
-            <span v-if="store.selected.createdBy" class="hidden truncate text-muted-foreground xl:inline">par {{ store.userName(store.selected.createdBy) }}</span>
+            <span v-else class="min-w-0 truncate font-medium" :title="t('app.renameTitle', { title: store.selected.title })" @dblclick="store.renaming = store.selected.id">{{ store.selected.title }}</span>
+            <span v-if="store.selected.createdBy" class="hidden truncate text-muted-foreground xl:inline">{{ t("app.by", { name: store.userName(store.selected.createdBy) }) }}</span>
             <!-- everything on the right gives way before it can overlap the title -->
             <div class="ml-auto flex min-w-0 items-center justify-end gap-2 overflow-hidden">
               <StateBadge :state="store.selected.state" class="shrink-0" />
@@ -185,11 +190,11 @@ onBeforeUnmount(() => removeEventListener("keydown", onKey));
                 <GitBranch class="size-3 shrink-0" /><span class="truncate">{{ store.selected.mounts[0]?.branch }}</span>
                 <span v-if="store.selected.mounts.length > 1" class="hidden truncate 2xl:inline"> · {{ store.selected.mounts.map((m) => m.name).join(" + ") }}</span>
               </span>
-              <span v-if="store.meta.confinement?.mode === 'files'" class="flex shrink-0 items-center gap-1 text-emerald-500" :title="`Agent confiné. Écriture : ${store.meta.confinement.writable?.join(', ')}.\nLecture interdite : ${store.meta.confinement.denyRead?.join(', ')}.\nLe réseau reste ouvert.`"><ShieldCheck class="size-3.5" />confiné</span>
-              <Button v-if="store.selected.raceId" size="sm" variant="outline" class="h-6 shrink-0 px-2" title="Cette session court contre d'autres sur la même consigne" @click="store.showRace(store.selected.raceId)"><Swords class="size-3.5" /> Course</Button>
-              <Button size="sm" variant="ghost" class="h-6 shrink-0 px-2" :title="`Liens avec d'autres sessions`" :aria-pressed="linksOpen" @click="linksOpen = !linksOpen"><Link2 class="size-3.5" /> Liens<span v-if="store.linksOf(store.selected.id).length" class="tabular-nums">· {{ store.linksOf(store.selected.id).length }}</span></Button>
-              <Button size="sm" variant="ghost" class="h-6 shrink-0 px-2" title="Historique : qui a fait quoi" @click="store.view = { kind: 'audit', scope: { session: store.selected.id } }"><History class="size-3.5" /> Historique</Button>
-              <Button v-if="store.selected.resumable" size="sm" variant="outline" class="h-6 shrink-0" @click="store.resume()"><Play class="size-3.5" /> Reprendre</Button>
+              <span v-if="store.meta.confinement?.mode === 'files'" class="flex shrink-0 items-center gap-1 text-emerald-500" :title="t('app.confinedTitle', { writable: store.meta.confinement.writable?.join(', ') ?? '', denyRead: store.meta.confinement.denyRead?.join(', ') ?? '' })"><ShieldCheck class="size-3.5" />{{ t("app.confined") }}</span>
+              <Button v-if="store.selected.raceId" size="sm" variant="outline" class="h-6 shrink-0 px-2" :title="t('app.raceTitle')" @click="store.showRace(store.selected.raceId)"><Swords class="size-3.5" /> {{ t("app.race") }}</Button>
+              <Button size="sm" variant="ghost" class="h-6 shrink-0 px-2" :title="t('app.linksTitle')" :aria-pressed="linksOpen" @click="linksOpen = !linksOpen"><Link2 class="size-3.5" /> {{ t("app.links") }}<span v-if="store.linksOf(store.selected.id).length" class="tabular-nums">· {{ store.linksOf(store.selected.id).length }}</span></Button>
+              <Button size="sm" variant="ghost" class="h-6 shrink-0 px-2" :title="t('app.historyTitle')" @click="store.view = { kind: 'audit', scope: { session: store.selected.id } }"><History class="size-3.5" /> {{ t("app.history") }}</Button>
+              <Button v-if="store.selected.resumable" size="sm" variant="outline" class="h-6 shrink-0" @click="store.resume()"><Play class="size-3.5" /> {{ t("app.resume") }}</Button>
             </div>
           </header>
           <SessionLinks />
@@ -201,7 +206,7 @@ onBeforeUnmount(() => removeEventListener("keydown", onKey));
     </div>
     <!-- hidden bar: a strip on the left edge reveals it over the page -->
     <template v-if="store.auth === 'ready' && !isMobile && !sidebarOpen">
-      <div class="fixed inset-y-0 left-12 z-30 flex w-4 items-center justify-center bg-muted/40 text-muted-foreground hover:bg-muted" title="Afficher la barre latérale" @mouseenter="peek = true" @click="sidebarOpen = true"><ChevronRight class="size-4" /></div>
+      <div class="fixed inset-y-0 left-12 z-30 flex w-4 items-center justify-center bg-muted/40 text-muted-foreground hover:bg-muted" :title="t('app.showSidebar')" @mouseenter="peek = true" @click="sidebarOpen = true"><ChevronRight class="size-4" /></div>
       <aside v-if="peek" class="fixed inset-y-0 left-12 z-40 w-80 border-r bg-background shadow-2xl" @mouseleave="peek = false"><SessionSidebar /></aside>
     </template>
   </div>

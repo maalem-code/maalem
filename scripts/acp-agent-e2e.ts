@@ -272,12 +272,13 @@ try {
   await p.until("comment event", () => kinds(p, "review_comment").length === 1);
   const resolved = kinds(p, "permission_resolved").filter((x) => x.data.optionId);
   check(resolved.length > 0 && resolved.every((x) => typeof x.data.by === "string"), "approvals given by a person carry their author");
-  const texts = foldAudit(p.events[sid] ?? [], () => "Tester").map((x) => x.text);
-  const has = (needle: string) => texts.some((t) => t.includes(needle));
-  check(has("Tester a envoyé un message") && has("Tester a autorisé") && has("Une règle (") && has("Tester a commenté notes/a.txt:1") && has("a validé les changements (commit)") && has("a fusionné malgré des vérifications non vertes") && has("a fusionné dans le dépôt source"), "the audit timeline tells who prompted, approved, commented, committed, overrode and merged", texts.join(" | "));
-  const md = auditMarkdown("e2e", [{ title: "s", entries: foldAudit(p.events[sid] ?? [], () => "Tester") }]);
-  const body = buildPrBody({ title: "e2e", sessions: [{ title: "s", events: p.events[sid] ?? [] }] }, () => "Tester");
-  check(md.includes("Tester a fusionné dans le dépôt source") && body.includes("⚠️ Fusion malgré des vérifications non vertes par Tester : known failing check, reviewed by hand") && body.includes("❌ always-fails"), "the Markdown export and the generated pull request body reflect the log", body.slice(0, 400));
+  const entries = foldAudit(p.events[sid] ?? [], () => "Tester");
+  const codes = entries.map((x) => x.code);
+  const has = (code: string) => codes.includes(code);
+  check(has("prompt.sent") && has("approval.allowed") && has("approval.ruleAllowed") && entries.some((x) => x.code === "review.commented" && x.params.where === "notes/a.txt:1" && x.params.name === "Tester") && has("delivery.commit") && has("check.override") && has("delivery.merge"), "the audit timeline tells who prompted, approved, commented, committed, overrode and merged", codes.join(" | "));
+  const md = auditMarkdown("e2e", [{ title: "s", entries }], { text: (x) => `${x.code} ${String(x.params.name ?? "")}`, labels: { heading: (t) => t, generated: (w) => w, none: "none" } });
+  const body = buildPrBody({ title: "e2e", sessions: [{ title: "s", events: p.events[sid] ?? [] }] }, () => "Tester", (k) => k);
+  check(md.includes("delivery.merge Tester") && body.includes("⚠️ Fusion malgré des vérifications non vertes par Tester : known failing check, reviewed by hand") && body.includes("❌ always-fails"), "the Markdown export and the generated pull request body reflect the log", body.slice(0, 400));
 
   // ---- race: one prompt, two sessions, keep one
   const nSessions = p.sessions.length;
@@ -295,7 +296,7 @@ try {
   p.send({ t: "race_keep", session: keep.id });
   await p.until("race decided", () => p.sessions.length === nSessions + 1);
   check(!p.sessions.some((x: any) => x.id === drop.id) && p.sessions.find((x: any) => x.id === keep.id)?.raceId === undefined && gone(drop.cwd), "keeping one removes the other and its worktree", JSON.stringify({ dropGone: !p.sessions.some((x: any) => x.id === drop.id), race: p.sessions.find((x: any) => x.id === keep.id)?.raceId, dir: gone(drop.cwd) }));
-  check(foldAudit(p.events[keep.id] ?? [], () => "Tester").some((x) => x.text.includes("a gardé cette session de la course")), "the audit says who kept which session");
+  check(foldAudit(p.events[keep.id] ?? [], () => "Tester").some((x) => x.code.startsWith("race.kept")), "the audit says who kept which session");
   p.errors.length = 0;
   p.send({ t: "race_keep", session: keep.id });
   await p.until("keep twice refused", () => p.errors.length > 0);
@@ -328,8 +329,8 @@ try {
   p.send({ t: "review_send", session: author, general: "" });
   await p.until("author got the review", () => p.turnEnds(author) === 2);
   check((p.events[author] ?? []).some((e: any) => e.kind === "user_prompt" && String(e.data.text).includes("Please add a test for this line.")), "once accepted, the comment reaches the author agent through the normal review");
-  const story = foldAudit(p.events[author] ?? [], () => "Tester").map((x) => x.text);
-  check(story.some((t) => t.includes("a demandé une relecture à un agent")) && story.some((t) => t.includes("Un agent relecteur a proposé un commentaire sur rv/z.txt")), "the audit shows who asked for the review and that the comment came from an agent", story.join(" | "));
+  const story = foldAudit(p.events[author] ?? [], () => "Tester");
+  check(story.some((x) => x.code === "review.requestedAgent") && story.some((x) => x.code === "review.proposed" && x.actor.kind === "agent" && String(x.params.where).startsWith("rv/z.txt")), "the audit shows who asked for the review and that the comment came from an agent", story.map((x) => x.code).join(" | "));
 
   // ---- recipes: a named starting point creates a configured session (agent, prompt, task) in one message
   p.send({ t: "recipe_add", workspaceId: ws.id, name: "Write a note", description: "demo", agent: "scripted", prompt: "write rc/{{input}}.txt made from a recipe", taskTitle: "Note {{input}}" });
@@ -393,7 +394,7 @@ try {
   check(true, "in « warn » mode nothing is blocked even over budget");
   const usage = foldUsage(p.events[bs] ?? []);
   check(Math.abs(usage.cost - 2.0) < 1e-9 && usage.tokens.total === 75 && usage.entries.length === 5, "the usage folded from the log adds up (5 turns × 0.40 and 15 tokens)", JSON.stringify([usage.cost, usage.tokens.total]));
-  check(foldAudit(p.events[bs] ?? [], () => "Tester").some((x) => x.text.includes("Budget de la session atteint")), "the audit timeline mentions the budget");
+  check(foldAudit(p.events[bs] ?? [], () => "Tester").some((x) => x.code.startsWith("budget.reached") && x.params.scope === "session"), "the audit timeline mentions the budget");
   p.send({ t: "setting_set", scope: "workspace", workspaceId: ws.id, key: "budget.session.cost", value: null });
   p.send({ t: "setting_set", scope: "workspace", workspaceId: ws.id, key: "budget.mode", value: null });
 } catch (e) {

@@ -1,5 +1,6 @@
 import { computed, ref, watch } from "vue";
 import { activityItems } from "@/extensions/host";
+import { t } from "@/i18n";
 import { sidebarOpen } from "@/lib/layout";
 import { isMobile } from "@/lib/mobile";
 import { useMaalem } from "@/stores/maalem";
@@ -24,10 +25,11 @@ export const activityHidden = ref<string[]>(read("maalem.activity.hidden", []));
 watch(activityOrder, (v) => localStorage.setItem("maalem.activity.order", JSON.stringify(v)), { deep: true });
 watch(activityHidden, (v) => localStorage.setItem("maalem.activity.hidden", JSON.stringify(v)), { deep: true });
 
-export const CORE_ITEMS: { key: CorePanel; label: string }[] = [
-  { key: "sessions", label: "Sessions" },
-  { key: "explorer", label: "Explorateur" },
-  { key: "tasks", label: "Tâches" },
+/** `label` is read when needed so that it follows the language. */
+export const CORE_ITEMS: { key: CorePanel; readonly label: string }[] = [
+  { key: "sessions", get label() { return t("activity.sessions"); } },
+  { key: "explorer", get label() { return t("activity.explorer"); } },
+  { key: "tasks", get label() { return t("activity.tasks"); } },
 ];
 
 /** Every icon of the top group, in the order the reader chose (core ones first by default, then the extensions'). */

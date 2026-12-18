@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ArrowUp, ChevronRight, ChevronsUp, Square, X } from "@lucide/vue";
 import { computed, nextTick, onMounted, ref, watch } from "vue";
+import { useI18n } from "vue-i18n";
 import AgentMap from "./AgentMap.vue";
 import SessionOptions from "./SessionOptions.vue";
 import UsageChip from "./UsageChip.vue";
@@ -8,16 +9,17 @@ import { cn } from "@/lib/utils";
 import { useMaalem } from "@/stores/maalem";
 
 const store = useMaalem();
+const { t } = useI18n();
 const text = ref("");
 const area = ref<HTMLTextAreaElement>();
 const modes = ref<InstanceType<typeof SessionOptions>>();
 const busy = computed(() => store.selected?.state === "working" || store.selected?.state === "waiting-approval");
 
 const placeholder = computed(() => {
-  if (busy.value) return "L’agent travaille… Entrée met votre message en file d'attente";
+  if (busy.value) return t("composer.busy");
   if (suggestion.value) return ""; // drawn over the field instead, with its button
-  if (store.selected?.resumable) return "Envoyer un message reprend la session…";
-  return "Demandez quelque chose à l’agent…";
+  if (store.selected?.resumable) return t("composer.resume");
+  return t("composer.ask");
 });
 
 // what the agent predicts the user will say: shown as a ghost, Tab takes it
@@ -60,13 +62,13 @@ function submit() {
 
 <template>
   <div class="px-3 pb-2 pt-1">
-    <ul v-if="store.queue.length" class="mx-auto mb-1 max-w-3xl space-y-0.5" aria-label="Messages en file d'attente">
+    <ul v-if="store.queue.length" class="mx-auto mb-1 max-w-3xl space-y-0.5" :aria-label="t('composer.queueLabel')">
       <li v-for="(q, i) in store.queue" :key="q.id" class="flex items-center gap-1.5 rounded-lg border border-dashed bg-card/30 px-2 py-1 text-[12px] text-muted-foreground">
         <span class="shrink-0 tabular-nums">{{ i + 1 }}</span>
         <span class="min-w-0 flex-1 truncate text-foreground/80" :title="q.text">{{ q.text }}</span>
         <span v-if="q.by" class="shrink-0">{{ store.userName(q.by) }}</span>
-        <button v-if="i > 0" type="button" class="rounded p-0.5 hover:bg-accent" title="Passer en premier" @click="store.moveQueued(q.id, 0)"><ChevronsUp class="size-3.5" /></button>
-        <button type="button" class="rounded p-0.5 hover:bg-accent" title="Retirer de la file" @click="store.cancelQueued(q.id)"><X class="size-3.5" /></button>
+        <button v-if="i > 0" type="button" class="rounded p-0.5 hover:bg-accent" :title="t('composer.moveFirst')" @click="store.moveQueued(q.id, 0)"><ChevronsUp class="size-3.5" /></button>
+        <button type="button" class="rounded p-0.5 hover:bg-accent" :title="t('composer.removeFromQueue')" @click="store.cancelQueued(q.id)"><X class="size-3.5" /></button>
       </li>
     </ul>
     <div class="mx-auto max-w-3xl rounded-xl border bg-card/60 px-2 pb-1 pt-1.5 focus-within:ring-1 focus-within:ring-ring">
@@ -74,7 +76,7 @@ function submit() {
       <!-- the suggestion is drawn over the empty field, with its button right after the text -->
       <div v-if="suggestion && !text" class="pointer-events-none absolute inset-x-0 top-0 flex items-center gap-1 px-1.5 py-0.5 text-[13px] leading-5">
         <span class="min-w-0 truncate text-foreground/60">{{ suggestion }}</span>
-        <button type="button" class="pointer-events-auto grid h-6 w-9 shrink-0 place-items-center rounded-full border text-muted-foreground hover:bg-accent hover:text-foreground" title="Utiliser cette suggestion (Tab)" aria-label="Utiliser la suggestion" @click="takeAndFocus"><ChevronRight class="size-3.5" /></button>
+        <button type="button" class="pointer-events-auto grid h-6 w-9 shrink-0 place-items-center rounded-full border text-muted-foreground hover:bg-accent hover:text-foreground" :title="t('composer.takeSuggestionTitle')" :aria-label="t('composer.takeSuggestion')" @click="takeAndFocus"><ChevronRight class="size-3.5" /></button>
       </div>
       <textarea
         ref="area"
@@ -89,7 +91,7 @@ function submit() {
       />
       </div>
       <div class="flex items-center gap-0.5">
-        <kbd v-if="suggestion && !text && !touch" class="mr-1 rounded border px-1 text-[10px] leading-4 text-muted-foreground">Tab ↹ pour accepter</kbd>
+        <kbd v-if="suggestion && !text && !touch" class="mr-1 rounded border px-1 text-[10px] leading-4 text-muted-foreground">{{ t("composer.tabToAccept") }}</kbd>
         <SessionOptions v-if="store.selected" part="left" />
         <AgentMap v-if="store.selected" />
         <div class="ml-auto flex items-center gap-0.5">
@@ -99,8 +101,8 @@ function submit() {
             v-if="busy"
             type="button"
             class="ml-1 grid size-6 place-items-center rounded-md bg-foreground text-background hover:opacity-90"
-            title="Interrompre l'agent"
-            aria-label="Interrompre"
+            :title="t('composer.interrupt')"
+            :aria-label="t('composer.interrupt')"
             @click="store.cancel()"
           >
             <Square class="size-3 fill-current" />
@@ -109,8 +111,8 @@ function submit() {
             type="button"
             :class="cn('ml-1 grid size-6 place-items-center rounded-md bg-primary text-primary-foreground transition-opacity', !text.trim() && 'opacity-40')"
             :disabled="!text.trim()"
-            title="Envoyer (Entrée)"
-            aria-label="Envoyer"
+            :title="t('composer.send')"
+            :aria-label="t('composer.send')"
             @click="submit"
           >
             <ArrowUp class="size-3.5" />

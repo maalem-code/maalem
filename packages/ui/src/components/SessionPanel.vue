@@ -5,10 +5,12 @@ import PreviewView from "./PreviewView.vue";
 import TranscriptPanel from "./TranscriptPanel.vue";
 import type { Panel } from "@/lib/editorlayout";
 import { useMaalem } from "@/stores/maalem";
+import { useI18n } from "vue-i18n";
 
 /** One of the three views of the selected session. Kept alive by its group, hence the activation hooks. */
 const props = defineProps<{ panel: Panel }>();
 const store = useMaalem();
+const { t } = useI18n();
 const shown = ref(true);
 onActivated(() => (shown.value = true));
 onDeactivated(() => (shown.value = false));
@@ -24,7 +26,7 @@ watch(
 </script>
 
 <template>
-  <div v-if="!store.selected" class="grid h-full place-items-center text-sm text-muted-foreground">Créez ou sélectionnez une session.</div>
+  <div v-if="!store.selected" class="grid h-full place-items-center text-sm text-muted-foreground">{{ t("sessionPanel.empty") }}</div>
   <TranscriptPanel v-else-if="panel === 'transcript'" />
   <DiffView v-else-if="panel === 'review'" />
   <PreviewView v-else :key="store.selectedId ?? undefined" />

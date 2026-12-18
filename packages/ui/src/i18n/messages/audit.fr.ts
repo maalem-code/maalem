@@ -1,0 +1,81 @@
+/** French messages of the "audit" area (see docs/I18N.md). Top-level keys are namespaces owned by this file only. */
+export const auditFr = {
+  /** One sentence per entry code of `foldAudit` (packages/protocol/src/audit.ts); `{name}` is the actor. */
+  audit: {
+    anAction: "une action",
+    actor: { agent: "Un agent relecteur", system: "Maalem" },
+    scope: { week: "de la semaine", session: "de la session" },
+    handoffKind: { contract: "contrat", message: "message" },
+    status: { passed: "réussie", failed: "en échec", timeout: "délai dépassé", error: "erreur" },
+    tool: { "*": "tout", read: "lecture", edit: "modification", delete: "suppression", move: "déplacement", search: "recherche", execute: "commande", think: "réflexion", fetch: "réseau", other: "autre" },
+    ruleAction: { allow: "Toujours autoriser", ask: "Toujours demander", deny: "Toujours refuser" },
+    ruleScopeWorktree: " dans le worktree",
+    rule: "{action} · {tool}{scope}",
+    prompt: {
+      sent: "{name} a envoyé un message",
+      queued: "{name} a mis un message en file d'attente",
+      dequeued: "{name} a retiré un message de la file d'attente",
+    },
+    approval: {
+      asked: "L'agent demande l'autorisation : {title}",
+      allowed: "{name} a autorisé : {title}",
+      refused: "{name} a refusé : {title}",
+      cancelled: "{name} a annulé : {title}",
+      ruleAllowed: "Une règle ({rule}) a autorisé : {title}",
+      ruleRefused: "Une règle ({rule}) a refusé : {title}",
+    },
+    check: {
+      started: "{name} a lancé la vérification « {check} »",
+      finished: "Vérification « {check} » : {status}",
+      override: "{name} a fusionné malgré des vérifications non vertes",
+    },
+    review: {
+      commented: "{name} a commenté {where}",
+      proposed: "{name} a proposé un commentaire sur {where}",
+      requested: "{name} a demandé une relecture à un agent",
+      requestedAgent: "{name} a demandé une relecture à un agent ({agent})",
+      deleted: "{name} a supprimé un commentaire de revue",
+      deletedAt: "{name} a supprimé un commentaire de revue sur {path}",
+    },
+    delivery: {
+      commit: "{name} a validé les changements (commit){mount}",
+      push: "{name} a poussé la branche{mount}",
+      pr: "{name} a ouvert une pull request{mount}",
+      merge: "{name} a fusionné dans le dépôt source{mount}",
+      other: "{name} a fait « {action} »{mount}",
+    },
+    budget: {
+      warning: "Budget {scope} à {pct} %",
+      reachedStop: "Budget {scope} atteint : la session n'accepte plus de consigne",
+      reachedWarn: "Budget {scope} atteint (mode prévenir : rien n'est bloqué)",
+    },
+    race: {
+      kept: "{name} a gardé cette session de la course",
+      keptDiscarded: "{name} a gardé cette session de la course et écarté : {discarded}",
+    },
+    handoff: {
+      approved: "{name} a approuvé une proposition de {kind}",
+      refused: "{name} a refusé une proposition de {kind}",
+    },
+    turn: {
+      end: "Fin du tour",
+      endTools: "Fin du tour : {count} appel(s) d'outil ({tools})",
+    },
+    error: "Erreur",
+    interrupted: "Tour interrompu",
+  },
+  auditView: {
+    session: "Session « {title} »",
+    task: "Tâche « {title} »",
+    title: "Historique · {heading}",
+    copy: "Copier",
+    export: "Exporter (.md)",
+    intro: "Qui a demandé, autorisé, commenté, vérifié et livré quoi, dans l'ordre. Tout vient du journal de la session ; les actions de l'agent sont résumées à la fin de chaque tour.",
+    empty: "Aucun événement.",
+    copied: "Historique copié",
+    copyFailed: "Copie impossible",
+    mdHeading: "Historique : {title}",
+    mdGenerated: "Généré par Maalem le {when} UTC à partir du journal des sessions.",
+    file: "historique",
+  },
+};

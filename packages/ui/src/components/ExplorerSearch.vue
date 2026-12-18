@@ -2,6 +2,7 @@
 import { CaseSensitive, ChevronRight, Ellipsis, Regex, WholeWord, X } from "@lucide/vue";
 import type { SearchHit } from "@maalem/protocol";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
+import { useI18n } from "vue-i18n";
 import { fileIcon } from "@/lib/fileicon";
 import { cn } from "@/lib/utils";
 import { useEditor } from "@/stores/editor";
@@ -9,6 +10,7 @@ import { useMaalem } from "@/stores/maalem";
 
 /** Search of the explorer: file names (instant, from the listing) and file contents with include/exclude globs (by the daemon, `git grep`). */
 const props = defineProps<{ mode: "session" | "repos" }>();
+const { t } = useI18n();
 const store = useMaalem();
 const editor = useEditor();
 
@@ -115,29 +117,29 @@ defineExpose({ clear: () => (query.value = ""), active });
           v-model="query"
           type="text"
           class="h-7 w-full rounded-md border bg-background pl-2 pr-[4.5rem] text-xs"
-          placeholder="Rechercher (nom ou contenu)"
-          aria-label="Rechercher dans les fichiers"
+          :placeholder="t('explorerSearch.placeholder')"
+          :aria-label="t('explorerSearch.ariaSearch')"
           @keydown.esc="query = ''"
         />
         <div class="absolute right-1 top-1 flex items-center gap-0.5">
-          <button type="button" :class="toggleBtn(caseSensitive)" title="Respecter la casse" aria-label="Respecter la casse" :aria-pressed="caseSensitive" @click="caseSensitive = !caseSensitive"><CaseSensitive class="size-3.5" /></button>
-          <button type="button" :class="toggleBtn(wholeWord)" title="Mot entier" aria-label="Mot entier" :aria-pressed="wholeWord" @click="wholeWord = !wholeWord"><WholeWord class="size-3.5" /></button>
-          <button type="button" :class="toggleBtn(regex)" title="Expression régulière" aria-label="Expression régulière" :aria-pressed="regex" @click="regex = !regex"><Regex class="size-3.5" /></button>
+          <button type="button" :class="toggleBtn(caseSensitive)" :title="t('explorerSearch.matchCase')" :aria-label="t('explorerSearch.matchCase')" :aria-pressed="caseSensitive" @click="caseSensitive = !caseSensitive"><CaseSensitive class="size-3.5" /></button>
+          <button type="button" :class="toggleBtn(wholeWord)" :title="t('explorerSearch.wholeWord')" :aria-label="t('explorerSearch.wholeWord')" :aria-pressed="wholeWord" @click="wholeWord = !wholeWord"><WholeWord class="size-3.5" /></button>
+          <button type="button" :class="toggleBtn(regex)" :title="t('explorerSearch.regex')" :aria-label="t('explorerSearch.regex')" :aria-pressed="regex" @click="regex = !regex"><Regex class="size-3.5" /></button>
         </div>
       </div>
-      <button type="button" class="flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground" :aria-expanded="details" @click="details = !details"><Ellipsis class="size-3.5" />fichiers à inclure / exclure</button>
+      <button type="button" class="flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground" :aria-expanded="details" @click="details = !details"><Ellipsis class="size-3.5" />{{ t("explorerSearch.includeExclude") }}</button>
       <template v-if="details">
-        <input v-model="include" class="h-7 w-full rounded-md border bg-background px-2 text-xs" placeholder="Inclure : *.ts, src/" aria-label="Fichiers à inclure" />
-        <input v-model="exclude" class="h-7 w-full rounded-md border bg-background px-2 text-xs" placeholder="Exclure : *.test.ts, docs/" aria-label="Fichiers à exclure" />
+        <input v-model="include" class="h-7 w-full rounded-md border bg-background px-2 text-xs" :placeholder="t('explorerSearch.includePlaceholder')" :aria-label="t('explorerSearch.includeLabel')" />
+        <input v-model="exclude" class="h-7 w-full rounded-md border bg-background px-2 text-xs" :placeholder="t('explorerSearch.excludePlaceholder')" :aria-label="t('explorerSearch.excludeLabel')" />
       </template>
     </div>
 
     <div v-if="active" class="min-h-0 flex-1 overflow-y-auto pb-2 text-[13px]" aria-live="polite">
-      <p v-if="!places.length" class="px-3 py-2 text-xs text-muted-foreground">{{ mode === "session" ? "Aucune session sélectionnée." : "Aucun dépôt." }}</p>
+      <p v-if="!places.length" class="px-3 py-2 text-xs text-muted-foreground">{{ mode === "session" ? t("explorerSearch.noSession") : t("explorerSearch.noRepo") }}</p>
       <p v-if="error" class="px-3 py-2 text-xs text-red-400">{{ error }}</p>
 
       <section v-if="nameHits.length">
-        <div class="px-3 pb-0.5 pt-2 text-[11px] uppercase tracking-wide text-muted-foreground">Fichiers <span class="tabular-nums">{{ nameHits.length }}</span></div>
+        <div class="px-3 pb-0.5 pt-2 text-[11px] uppercase tracking-wide text-muted-foreground">{{ t("explorerSearch.files") }} <span class="tabular-nums">{{ nameHits.length }}</span></div>
         <button v-for="n in nameHits" :key="`${n.place.key}\0${n.path}`" type="button" class="flex h-[22px] w-full items-center gap-1.5 px-3 text-left hover:bg-accent/40" :title="n.path" @click="n.place.open(n.path)">
           <component :is="fileIcon(base(n.path)).icon" :class="cn('size-3.5 shrink-0', fileIcon(base(n.path)).color)" />
           <span class="truncate">{{ base(n.path) }}</span>
@@ -147,12 +149,12 @@ defineExpose({ clear: () => (query.value = ""), active });
 
       <section>
         <div class="flex items-center gap-1 px-3 pb-0.5 pt-2 text-[11px] uppercase tracking-wide text-muted-foreground">
-          Contenu
+          {{ t("explorerSearch.content") }}
           <span v-if="loading">…</span>
-          <span v-else class="normal-case tabular-nums">{{ total }} résultat{{ total > 1 ? "s" : "" }} dans {{ groups.length }} fichier{{ groups.length > 1 ? "s" : "" }}</span>
-          <button v-if="query" type="button" class="ml-auto rounded p-0.5 hover:bg-accent" title="Effacer la recherche" aria-label="Effacer la recherche" @click="query = ''"><X class="size-3.5" /></button>
+          <span v-else class="normal-case tabular-nums">{{ t("explorerSearch.resultsIn", { results: t("explorerSearch.results", { count: total }, total), files: t("explorerSearch.inFiles", { count: groups.length }, groups.length) }) }}</span>
+          <button v-if="query" type="button" class="ml-auto rounded p-0.5 hover:bg-accent" :title="t('explorerSearch.clear')" :aria-label="t('explorerSearch.clear')" @click="query = ''"><X class="size-3.5" /></button>
         </div>
-        <p v-if="!loading && !groups.length && !error" class="px-3 py-1 text-xs text-muted-foreground">Aucun résultat dans le contenu.</p>
+        <p v-if="!loading && !groups.length && !error" class="px-3 py-1 text-xs text-muted-foreground">{{ t("explorerSearch.noContentResult") }}</p>
         <div v-for="g in groups" :key="gk(g)">
           <button type="button" class="flex h-[22px] w-full items-center gap-1 px-2 text-left hover:bg-accent/40" :title="g.path" :aria-expanded="!folded.has(gk(g))" @click="toggle(g)">
             <ChevronRight :class="cn('size-3.5 shrink-0 transition-transform', !folded.has(gk(g)) && 'rotate-90')" />
@@ -168,7 +170,7 @@ defineExpose({ clear: () => (query.value = ""), active });
             </button>
           </template>
         </div>
-        <p v-if="truncated" class="px-3 py-1 text-xs text-amber-300">Résultats limités aux 1000 premiers : affinez la recherche.</p>
+        <p v-if="truncated" class="px-3 py-1 text-xs text-amber-300">{{ t("explorerSearch.truncated") }}</p>
       </section>
     </div>
   </div>

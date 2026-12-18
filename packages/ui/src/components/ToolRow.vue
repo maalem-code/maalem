@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { Bot, ChevronRight, FileText, Globe, Loader2, Pencil, Search, Terminal, Wrench, X } from "@lucide/vue";
 import { computed, ref } from "vue";
+import { useI18n } from "vue-i18n";
 import { cn } from "@/lib/utils";
 import { categoryOf, compactDiff, relativize, toolLabel, type ToolItem } from "@/lib/toolview";
 
 const props = defineProps<{ tool: ToolItem; roots: string[] }>();
+const { t } = useI18n();
 
 const cat = computed(() => categoryOf(props.tool));
 const label = computed(() => toolLabel(props.tool, props.roots));
@@ -31,7 +33,7 @@ const command = computed(() => (cat.value === "run" ? String(props.tool.input?.c
     </button>
     <div v-if="shown" class="ml-6 mt-1 mb-1.5 flex flex-col gap-2">
       <div v-for="d in diffs" :key="d.path" class="overflow-hidden rounded-md border bg-card/50 font-mono text-xs">
-        <div class="border-b px-2.5 py-1 text-muted-foreground">{{ d.path }}<span v-if="d.created" class="ml-2 text-emerald-400">nouveau fichier</span></div>
+        <div class="border-b px-2.5 py-1 text-muted-foreground">{{ d.path }}<span v-if="d.created" class="ml-2 text-emerald-400">{{ t("toolRow.newFile") }}</span></div>
         <div class="max-h-72 overflow-auto py-1">
           <template v-for="(r, i) in d.rows" :key="i">
             <div v-if="r.type === 'gap'" class="px-2.5 text-muted-foreground/60">⋯</div>

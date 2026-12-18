@@ -2,6 +2,7 @@
 import type { ApiOperation, ApiResult } from "@maalem/protocol";
 import { Loader2, Plus, Send, Trash2 } from "@lucide/vue";
 import { computed, reactive, ref, watch } from "vue";
+import { useI18n } from "vue-i18n";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -12,6 +13,7 @@ import { useMaalem } from "@/stores/maalem";
 
 const props = defineProps<{ base: string }>();
 const store = useMaalem();
+const { t } = useI18n();
 const sid = computed(() => store.selectedId ?? "");
 
 const source = ref("");
@@ -45,7 +47,8 @@ const groups = computed(() => {
   const m = new Map<string, ApiOperation[]>();
   for (const o of loaded.value?.spec.operations ?? []) {
     if (q && !`${o.method} ${o.path} ${o.summary} ${o.id}`.toLowerCase().includes(q)) continue;
-    (m.get(o.tag || "Autres") ?? m.set(o.tag || "Autres", []).get(o.tag || "Autres")!).push(o);
+    const tag = o.tag || t("apiClient.otherTag");
+    (m.get(tag) ?? m.set(tag, []).get(tag)!).push(o);
   }
   return [...m];
 });
@@ -86,21 +89,21 @@ function replay(h: (typeof history.value)[number]) {
 const pretty = computed(() => (out.value?.result ? prettyBody(out.value.result.headers, out.value.result.body) : undefined));
 const tone = (s: number) => (s < 300 ? "text-emerald-400" : s < 400 ? "text-sky-400" : s < 500 ? "text-amber-400" : "text-red-400");
 const METHOD_TONE: Record<string, string> = { GET: "text-emerald-400", POST: "text-sky-400", PUT: "text-amber-400", PATCH: "text-amber-300", DELETE: "text-red-400" };
-const size = (n: number) => (n < 1024 ? `${n} o` : `${(n / 1024).toFixed(1)} Ko`);
+const size = (n: number) => (n < 1024 ? t("apiClient.bytes", { n }) : t("apiClient.kilobytes", { n: (n / 1024).toFixed(1) }));
 </script>
 
 <template>
   <div class="flex h-full min-h-0">
     <aside class="flex w-72 shrink-0 flex-col border-r">
       <form class="flex flex-col gap-1.5 border-b p-2" @submit.prevent="source.trim() && store.loadApi(source.trim())">
-        <Input v-model="source" class="h-8 font-mono text-xs" placeholder="openapi.yaml ou http://127.0.0.1:3000/openapi.json" />
-        <Button type="submit" size="sm" variant="outline" :disabled="!source.trim()">Charger la spécification</Button>
-        <p class="text-[11px] text-muted-foreground">Fichier du worktree (JSON ou YAML, OpenAPI 3 ou Swagger 2), ou URL locale. Sans spécification, saisissez une requête à la main.</p>
+        <Input v-model="source" class="h-8 font-mono text-xs" :placeholder="t('apiClient.sourcePlaceholder')" />
+        <Button type="submit" size="sm" variant="outline" :disabled="!source.trim()">{{ t("apiClient.loadSpec") }}</Button>
+        <p class="text-[11px] text-muted-foreground">{{ t("apiClient.specHint") }}</p>
       </form>
       <template v-if="loaded">
         <div class="border-b px-3 py-2">
           <p class="truncate text-sm font-medium">{{ loaded.spec.title }} <span class="text-xs text-muted-foreground">{{ loaded.spec.version }}</span></p>
-          <Input v-model="filter" class="mt-1.5 h-7 text-xs" placeholder="Filtrer les opérations…" />
+          <Input v-model="filter" class="mt-1.5 h-7 text-xs" :placeholder="t('apiClient.filterPlaceholder')" />
         </div>
         <nav class="min-h-0 flex-1 overflow-y-auto pb-2">
           <div v-for="[tag, ops] in groups" :key="tag">
@@ -120,8 +123,8 @@ const size = (n: number) => (n < 1024 ? `${n} o` : `${(n / 1024).toFixed(1)} Ko`
         </nav>
       </template>
       <div v-else class="min-h-0 flex-1 overflow-y-auto">
-        <p class="px-3 pt-3 text-[11px] uppercase tracking-wide text-muted-foreground">Historique</p>
-        <p v-if="!history.length" class="px-3 py-2 text-xs text-muted-foreground">Aucune requête envoyée.</p>
+        <p class="px-3 pt-3 text-[11px] uppercase tracking-wide text-muted-foreground">{{ t("apiClient.history") }}</p>
+        <p v-if="!history.length" class="px-3 py-2 text-xs text-muted-foreground">{{ t("apiClient.noRequests") }}</p>
         <button v-for="(h, i) in history" :key="i" type="button" class="flex w-full items-center gap-2 px-3 py-1 text-left text-xs hover:bg-accent/50" @click="replay(h)">
           <span :class="cn('w-12 shrink-0 font-mono text-[10px] font-semibold', METHOD_TONE[h.method] ?? '')">{{ h.method }}</span>
           <span class="truncate font-mono">{{ h.url.replace(/^https?:\/\//, "") }}</span>
@@ -133,16 +136,16 @@ const size = (n: number) => (n < 1024 ? `${n} o` : `${(n / 1024).toFixed(1)} Ko`
     <section class="flex min-w-0 flex-1 flex-col overflow-y-auto">
       <div class="flex flex-col gap-3 border-b p-3">
         <div v-if="loaded" class="flex items-center gap-2 text-xs">
-          <span class="text-muted-foreground">Serveur</span>
+          <span class="text-muted-foreground">{{ t("apiClient.server") }}</span>
           <Input v-model="origin" class="h-7 font-mono text-xs" placeholder="http://127.0.0.1:3000" />
           <span v-if="loaded.spec.servers[0]" class="shrink-0 text-muted-foreground">+ {{ loaded.spec.servers[0].replace(/^https?:\/\/[^/]+/, "") || "/" }}</span>
         </div>
         <form class="flex gap-2" @submit.prevent="send">
           <select v-model="method" class="h-9 rounded-md border bg-background px-2 font-mono text-xs"><option v-for="m in ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS']" :key="m">{{ m }}</option></select>
           <Input v-model="url" class="h-9 font-mono text-xs" placeholder="http://127.0.0.1:3000/hello" />
-          <Button type="submit" :disabled="busy || !url.trim()"><Loader2 v-if="busy" class="size-4 animate-spin" /><Send v-else class="size-4" /> Envoyer</Button>
+          <Button type="submit" :disabled="busy || !url.trim()"><Loader2 v-if="busy" class="size-4 animate-spin" /><Send v-else class="size-4" /> {{ t("apiClient.send") }}</Button>
         </form>
-        <p v-if="op && buildUrl('', op, values).missing.length" class="text-xs text-amber-300">Paramètre(s) de chemin à renseigner : {{ buildUrl("", op, values).missing.join(", ") }}</p>
+        <p v-if="op && buildUrl('', op, values).missing.length" class="text-xs text-amber-300">{{ t("apiClient.missingPathParams", { names: buildUrl("", op, values).missing.join(", ") }) }}</p>
 
         <div v-if="op?.params.length" class="grid grid-cols-[auto_1fr] items-center gap-x-3 gap-y-1.5 text-xs">
           <template v-for="p in op.params" :key="paramKey(p)">
@@ -152,31 +155,31 @@ const size = (n: number) => (n < 1024 ? `${n} o` : `${(n / 1024).toFixed(1)} Ko`
         </div>
         <div class="flex flex-col gap-1.5">
           <div v-for="(h, i) in headers" :key="i" class="flex gap-2">
-            <Input v-model="h.name" class="h-7 w-40 font-mono text-xs" placeholder="En-tête" />
-            <Input v-model="h.value" class="h-7 font-mono text-xs" placeholder="valeur (ex. Bearer …)" />
+            <Input v-model="h.name" class="h-7 w-40 font-mono text-xs" :placeholder="t('apiClient.headerPlaceholder')" />
+            <Input v-model="h.value" class="h-7 font-mono text-xs" :placeholder="t('apiClient.headerValuePlaceholder')" />
             <Button type="button" size="icon" variant="ghost" class="size-7" @click="headers.splice(i, 1)"><Trash2 class="size-3.5" /></Button>
           </div>
-          <Button type="button" size="sm" variant="ghost" class="self-start" @click="headers.push({ name: '', value: '' })"><Plus class="size-3.5" /> En-tête</Button>
+          <Button type="button" size="sm" variant="ghost" class="self-start" @click="headers.push({ name: '', value: '' })"><Plus class="size-3.5" /> {{ t("apiClient.addHeader") }}</Button>
         </div>
-        <Textarea v-if="method !== 'GET' && method !== 'HEAD'" v-model="body" rows="6" class="font-mono text-xs" placeholder="Corps de la requête (JSON…)" />
-        <p class="text-[11px] text-muted-foreground">Les requêtes partent du daemon et n'atteignent que cette machine (localhost, 127.x.x.x). Les redirections ne sont pas suivies. Les en-têtes d'authentification ne sont pas conservés dans l'historique.</p>
+        <Textarea v-if="method !== 'GET' && method !== 'HEAD'" v-model="body" rows="6" class="font-mono text-xs" :placeholder="t('apiClient.bodyPlaceholder')" />
+        <p class="text-[11px] text-muted-foreground">{{ t("apiClient.localOnly") }}</p>
       </div>
 
       <div class="flex min-h-0 flex-1 flex-col gap-2 p-3">
-        <p v-if="!out" class="text-sm text-muted-foreground">La réponse s'affichera ici.</p>
+        <p v-if="!out" class="text-sm text-muted-foreground">{{ t("apiClient.responseHere") }}</p>
         <p v-else-if="out.error" class="rounded border border-red-500/40 bg-red-500/10 p-3 text-sm text-red-300">{{ out.error }}</p>
         <template v-else-if="out.result">
           <div class="flex flex-wrap items-center gap-3 text-sm">
             <span :class="cn('font-mono text-base font-semibold', tone(out.result.status))">{{ out.result.status }} {{ out.result.statusText }}</span>
             <span class="text-xs text-muted-foreground">{{ out.result.ms }} ms · {{ size(out.result.size) }}</span>
-            <button type="button" class="ml-auto text-xs text-muted-foreground underline" @click="showHeaders = !showHeaders">{{ showHeaders ? "Masquer" : "Voir" }} les en-têtes ({{ out.result.headers.length }})</button>
+            <button type="button" class="ml-auto text-xs text-muted-foreground underline" @click="showHeaders = !showHeaders">{{ t(showHeaders ? "apiClient.hideHeaders" : "apiClient.showHeaders", { count: out.result.headers.length }) }}</button>
           </div>
           <dl v-if="showHeaders" class="grid grid-cols-[auto_1fr] gap-x-3 rounded border p-2 font-mono text-[11px]">
             <template v-for="h in out.result.headers" :key="h.name + h.value"><dt class="text-muted-foreground">{{ h.name }}</dt><dd class="break-all">{{ h.value }}</dd></template>
           </dl>
-          <p v-if="out.result.binary" class="text-sm text-muted-foreground">Réponse binaire, non affichée.</p>
-          <p v-if="out.result.truncated" class="text-xs text-amber-300">Réponse tronquée à 2 Mo.</p>
-          <pre v-if="!out.result.binary" class="min-h-0 flex-1 overflow-auto whitespace-pre-wrap break-words rounded border bg-muted/30 p-3 font-mono text-xs">{{ pretty?.text || "(corps vide)" }}</pre>
+          <p v-if="out.result.binary" class="text-sm text-muted-foreground">{{ t("apiClient.binary") }}</p>
+          <p v-if="out.result.truncated" class="text-xs text-amber-300">{{ t("apiClient.truncated") }}</p>
+          <pre v-if="!out.result.binary" class="min-h-0 flex-1 overflow-auto whitespace-pre-wrap break-words rounded border bg-muted/30 p-3 font-mono text-xs">{{ pretty?.text || t("apiClient.emptyBody") }}</pre>
         </template>
       </div>
     </section>

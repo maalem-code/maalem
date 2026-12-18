@@ -2,6 +2,7 @@
 import AgentSelect from "./AgentSelect.vue";
 import { Bot, Check, ChevronDown, FileDiff, MessageSquarePlus, RotateCcw, Send, X } from "@lucide/vue";
 import { computed, reactive, ref, watch } from "vue";
+import { useI18n } from "vue-i18n";
 import ChecksPanel from "./ChecksPanel.vue";
 import ReviewTree from "./ReviewTree.vue";
 import HighlightedLine from "./HighlightedLine.vue";
@@ -16,6 +17,7 @@ import { cn } from "@/lib/utils";
 import AgentIcon from "./AgentIcon.vue";
 import { useMaalem } from "@/stores/maalem";
 
+const { t } = useI18n();
 const store = useMaalem();
 const state = computed(() => (store.selectedId ? store.diffs[store.selectedId] : undefined));
 // One diff per repository; with several repos, file paths are qualified `<repo>/<path>` (same as the daemon's file API).
@@ -115,59 +117,59 @@ const SIGN = { add: "+", del: "-", ctx: " ", hunk: "", meta: "" } as const;
   <aside v-if="files.length" class="hidden w-64 shrink-0 border-r md:block"><ReviewTree :files="files" @goto="goto" /></aside>
   <div ref="main" class="min-w-0 flex-1 overflow-y-auto p-3 md:p-6">
     <div class="mx-auto max-w-5xl"><ChecksPanel /></div>
-    <p v-if="!state" class="text-sm text-muted-foreground">Chargement du diff…</p>
+    <p v-if="!state" class="text-sm text-muted-foreground">{{ t("diffView.loading") }}</p>
     <div v-else-if="!files.length" class="text-sm text-muted-foreground">
-      Aucune modification pour l'instant.
+      {{ t("diffView.noChanges") }}
       <pre class="mt-2 font-mono text-xs">{{ statusText }}</pre>
     </div>
     <div v-else class="mx-auto flex max-w-5xl flex-col gap-4">
       <div class="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-muted-foreground">
-        <FileDiff class="size-4" /> {{ files.length }} fichier(s)
+        <FileDiff class="size-4" /> {{ t("diffView.files", { count: files.length }) }}
         <span class="font-mono text-emerald-400">+{{ totals.adds }}</span>
         <span class="font-mono text-red-400">−{{ totals.dels }}</span>
         <div v-if="!store.selected?.reviewOf" class="ml-auto flex items-center gap-1.5">
-          <AgentSelect v-if="usableAgents.length > 1" v-model="reviewAgent" :agents="usableAgents" title="Agent qui relit" class="!h-7 w-44" />
-          <Button size="sm" variant="outline" class="h-7" :disabled="!canReview" :title="reviewing ? 'Une relecture est en cours' : 'Un autre agent lit ce diff et propose des commentaires que vous triez'" @click="store.startReview(reviewAgent)"><Bot class="size-4" /> {{ reviewing ? "Relecture en cours…" : "Faire relire par un agent" }}</Button>
+          <AgentSelect v-if="usableAgents.length > 1" v-model="reviewAgent" :agents="usableAgents" :title="t('diffView.reviewerAgent')" class="!h-7 w-44" />
+          <Button size="sm" variant="outline" class="h-7" :disabled="!canReview" :title="reviewing ? t('diffView.reviewRunningTitle') : t('diffView.reviewByAgentTitle')" @click="store.startReview(reviewAgent)"><Bot class="size-4" /> {{ reviewing ? t("diffView.reviewRunning") : t("diffView.reviewByAgent") }}</Button>
         </div>
-        <span v-else class="ml-auto text-xs">Session relectrice : ses commentaires arrivent dans la session relue.</span>
+        <span v-else class="ml-auto text-xs">{{ t("diffView.reviewerSession") }}</span>
       </div>
       <div v-if="reviewers.length" class="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-        Relectures :
-        <button v-for="r in reviewers" :key="r.id" type="button" class="flex items-center gap-1 rounded border px-1.5 py-0.5 hover:bg-accent" @click="store.select(r.id)"><AgentIcon :agent="r.agent" /> {{ store.agents.find((a) => a.id === r.agent)?.label ?? r.agent }} · {{ r.state === "working" || r.state === "starting" ? "travaille…" : "terminée" }}</button>
+        {{ t("diffView.reviews") }}
+        <button v-for="r in reviewers" :key="r.id" type="button" class="flex items-center gap-1 rounded border px-1.5 py-0.5 hover:bg-accent" @click="store.select(r.id)"><AgentIcon :agent="r.agent" /> {{ store.agents.find((a) => a.id === r.agent)?.label ?? r.agent }} · {{ r.state === "working" || r.state === "starting" ? t("diffView.working") : t("diffView.done") }}</button>
       </div>
       <div v-if="store.sessionComments.length" class="sticky top-0 z-20 flex flex-col gap-2 rounded-lg border bg-card/95 p-3 shadow-lg backdrop-blur">
         <div class="flex flex-wrap items-center gap-2 text-sm">
           <MessageSquarePlus class="size-4 text-amber-400" />
-          <span v-if="store.proposedComments.length" class="flex items-center gap-1.5 rounded bg-violet-500/15 px-1.5 py-0.5 text-violet-300"><Bot class="size-3.5" /> {{ store.proposedComments.length }} proposé(s) par un agent <button type="button" class="underline" @click="acceptAll">Tout accepter</button></span>
-          <span>{{ store.openComments.length }} à envoyer</span>
-          <span class="text-muted-foreground">· {{ store.sessionComments.filter((c) => c.status === "sent").length }} envoyé(s)</span>
+          <span v-if="store.proposedComments.length" class="flex items-center gap-1.5 rounded bg-violet-500/15 px-1.5 py-0.5 text-violet-300"><Bot class="size-3.5" /> {{ t("diffView.proposedByAgent", { count: store.proposedComments.length }) }} <button type="button" class="underline" @click="acceptAll">{{ t("diffView.acceptAll") }}</button></span>
+          <span>{{ t("diffView.toSend", { count: store.openComments.length }) }}</span>
+          <span class="text-muted-foreground">· {{ t("diffView.sent", { count: store.sessionComments.filter((c) => c.status === "sent").length }) }}</span>
           <label v-if="resolvedCount" class="ml-auto flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground">
-            <input v-model="showResolved" type="checkbox" class="accent-primary" /> afficher les {{ resolvedCount }} résolu(s)
+            <input v-model="showResolved" type="checkbox" class="accent-primary" /> {{ t("diffView.showResolved", { count: resolvedCount }) }}
           </label>
         </div>
         <template v-if="store.openComments.length">
-          <Textarea v-model="general" rows="2" placeholder="Remarque générale (optionnelle)…" class="min-h-0 text-sm" />
+          <Textarea v-model="general" rows="2" :placeholder="t('diffView.generalPlaceholder')" class="min-h-0 text-sm" />
           <div class="flex items-center justify-end gap-3">
-            <span v-if="!canSend" class="text-xs text-muted-foreground">L'agent doit être inactif pour recevoir la revue.</span>
-            <Button size="sm" :disabled="!canSend" @click="sendReview"><Send class="size-4" /> Envoyer la revue à l'agent</Button>
+            <span v-if="!canSend" class="text-xs text-muted-foreground">{{ t("diffView.agentMustBeIdle") }}</span>
+            <Button size="sm" :disabled="!canSend" @click="sendReview"><Send class="size-4" /> {{ t("diffView.sendReview") }}</Button>
           </div>
         </template>
         <div v-if="anchored.orphans.length" class="flex flex-col gap-1.5 border-t pt-2">
-          <p class="text-xs text-muted-foreground">Hors du diff actuel (code modifié depuis, souvent déjà traité) :</p>
+          <p class="text-xs text-muted-foreground">{{ t("diffView.orphans") }}</p>
           <div v-for="c in anchored.orphans" :key="c.id" class="flex items-start gap-2 rounded border bg-muted/30 px-2 py-1.5 text-xs">
             <div class="min-w-0 flex-1">
               <p class="truncate font-mono text-muted-foreground">{{ c.path }}:{{ c.line }} · {{ c.lineText.trim() }}</p>
               <p v-if="c.author" class="text-[11px] text-muted-foreground">{{ store.userName(c.author) }}</p>
               <p class="whitespace-pre-wrap break-words text-sm">{{ c.text }}</p>
             </div>
-            <Badge variant="outline" class="text-[10px]">{{ c.status === "proposed" ? "proposé" : c.status === "sent" ? "envoyé" : c.status === "resolved" ? "résolu" : "à envoyer" }}</Badge>
+            <Badge variant="outline" class="text-[10px]">{{ c.status === "proposed" ? t("diffView.statusProposed") : c.status === "sent" ? t("diffView.statusSent") : c.status === "resolved" ? t("diffView.statusResolved") : t("diffView.statusOpen") }}</Badge>
             <template v-if="c.status === 'proposed'">
-                  <button type="button" class="flex shrink-0 items-center gap-1 self-start whitespace-nowrap rounded border px-1.5 py-0.5 text-[11px] text-emerald-400 hover:bg-accent" title="Garder ce commentaire : il sera envoyé à l'agent avec votre revue" @click="store.setCommentStatus(c.id, 'open')"><Check class="size-3.5" /> Accepter</button>
-                  <button type="button" class="flex shrink-0 items-center gap-1 self-start whitespace-nowrap rounded border px-1.5 py-0.5 text-[11px] text-muted-foreground hover:bg-accent" title="Écarter ce commentaire" @click="store.setCommentStatus(c.id, 'resolved')"><X class="size-3.5" /> Écarter</button>
+                  <button type="button" class="flex shrink-0 items-center gap-1 self-start whitespace-nowrap rounded border px-1.5 py-0.5 text-[11px] text-emerald-400 hover:bg-accent" :title="t('diffView.acceptTitle')" @click="store.setCommentStatus(c.id, 'open')"><Check class="size-3.5" /> {{ t("diffView.accept") }}</button>
+                  <button type="button" class="flex shrink-0 items-center gap-1 self-start whitespace-nowrap rounded border px-1.5 py-0.5 text-[11px] text-muted-foreground hover:bg-accent" :title="t('diffView.dismissTitle')" @click="store.setCommentStatus(c.id, 'resolved')"><X class="size-3.5" /> {{ t("diffView.dismiss") }}</button>
                 </template>
-                <button v-else-if="c.status !== 'resolved'" type="button" class="text-muted-foreground hover:text-foreground" title="Marquer comme résolu" @click="store.setCommentStatus(c.id, 'resolved')"><Check class="size-4" /></button>
-            <button v-else type="button" class="text-muted-foreground hover:text-foreground" title="Rouvrir" @click="store.setCommentStatus(c.id, 'open')"><RotateCcw class="size-4" /></button>
-            <button type="button" class="text-muted-foreground hover:text-foreground" title="Supprimer" @click="store.removeComment(c.id)"><X class="size-4" /></button>
+                <button v-else-if="c.status !== 'resolved'" type="button" class="text-muted-foreground hover:text-foreground" :title="t('diffView.markResolved')" @click="store.setCommentStatus(c.id, 'resolved')"><Check class="size-4" /></button>
+            <button v-else type="button" class="text-muted-foreground hover:text-foreground" :title="t('diffView.reopen')" @click="store.setCommentStatus(c.id, 'open')"><RotateCcw class="size-4" /></button>
+            <button type="button" class="text-muted-foreground hover:text-foreground" :title="t('diffView.remove')" @click="store.removeComment(c.id)"><X class="size-4" /></button>
           </div>
         </div>
       </div>
@@ -188,7 +190,7 @@ const SIGN = { add: "+", del: "-", ctx: " ", hunk: "", meta: "" } as const;
                     v-if="anchorOf(f.path, l)"
                     type="button"
                     class="absolute left-1 top-0.5 hidden size-4 items-center justify-center rounded bg-primary text-primary-foreground group-hover:flex"
-                    title="Commenter cette ligne"
+                    :title="t('diffView.commentLine')"
                     @click="startDraft(anchorOf(f.path, l)!)"
                   >
                     <MessageSquarePlus class="size-3" />
@@ -208,22 +210,22 @@ const SIGN = { add: "+", del: "-", ctx: " ", hunk: "", meta: "" } as const;
                 <div class="min-w-0 flex-1">
                   <p v-if="c.author" class="text-[11px] text-muted-foreground">{{ store.userName(c.author) }}</p>
                   <p class="whitespace-pre-wrap break-words">{{ c.text }}</p>
-                  <p v-if="moved" class="mt-0.5 text-[11px] text-muted-foreground">ligne déplacée (commentée à la ligne {{ c.line }})</p>
+                  <p v-if="moved" class="mt-0.5 text-[11px] text-muted-foreground">{{ t("diffView.lineMoved", { line: c.line }) }}</p>
                 </div>
-                <Badge variant="outline" class="h-5 text-[10px]">{{ c.status === "proposed" ? "proposé" : c.status === "sent" ? "envoyé" : c.status === "resolved" ? "résolu" : "à envoyer" }}</Badge>
+                <Badge variant="outline" class="h-5 text-[10px]">{{ c.status === "proposed" ? t("diffView.statusProposed") : c.status === "sent" ? t("diffView.statusSent") : c.status === "resolved" ? t("diffView.statusResolved") : t("diffView.statusOpen") }}</Badge>
                 <template v-if="c.status === 'proposed'">
-                  <button type="button" class="flex shrink-0 items-center gap-1 self-start whitespace-nowrap rounded border px-1.5 py-0.5 text-[11px] text-emerald-400 hover:bg-accent" title="Garder ce commentaire : il sera envoyé à l'agent avec votre revue" @click="store.setCommentStatus(c.id, 'open')"><Check class="size-3.5" /> Accepter</button>
-                  <button type="button" class="flex shrink-0 items-center gap-1 self-start whitespace-nowrap rounded border px-1.5 py-0.5 text-[11px] text-muted-foreground hover:bg-accent" title="Écarter ce commentaire" @click="store.setCommentStatus(c.id, 'resolved')"><X class="size-3.5" /> Écarter</button>
+                  <button type="button" class="flex shrink-0 items-center gap-1 self-start whitespace-nowrap rounded border px-1.5 py-0.5 text-[11px] text-emerald-400 hover:bg-accent" :title="t('diffView.acceptTitle')" @click="store.setCommentStatus(c.id, 'open')"><Check class="size-3.5" /> {{ t("diffView.accept") }}</button>
+                  <button type="button" class="flex shrink-0 items-center gap-1 self-start whitespace-nowrap rounded border px-1.5 py-0.5 text-[11px] text-muted-foreground hover:bg-accent" :title="t('diffView.dismissTitle')" @click="store.setCommentStatus(c.id, 'resolved')"><X class="size-3.5" /> {{ t("diffView.dismiss") }}</button>
                 </template>
-                <button v-else-if="c.status !== 'resolved'" type="button" class="text-muted-foreground hover:text-foreground" title="Marquer comme résolu" @click="store.setCommentStatus(c.id, 'resolved')"><Check class="size-4" /></button>
-                <button v-else type="button" class="text-muted-foreground hover:text-foreground" title="Rouvrir" @click="store.setCommentStatus(c.id, 'open')"><RotateCcw class="size-4" /></button>
-                <button type="button" class="text-muted-foreground hover:text-foreground" title="Supprimer" @click="store.removeComment(c.id)"><X class="size-4" /></button>
+                <button v-else-if="c.status !== 'resolved'" type="button" class="text-muted-foreground hover:text-foreground" :title="t('diffView.markResolved')" @click="store.setCommentStatus(c.id, 'resolved')"><Check class="size-4" /></button>
+                <button v-else type="button" class="text-muted-foreground hover:text-foreground" :title="t('diffView.reopen')" @click="store.setCommentStatus(c.id, 'open')"><RotateCcw class="size-4" /></button>
+                <button type="button" class="text-muted-foreground hover:text-foreground" :title="t('diffView.remove')" @click="store.removeComment(c.id)"><X class="size-4" /></button>
               </div>
               <div v-if="sameAnchor(draft, anchorOf(f.path, l))" class="flex flex-col gap-2 border-y bg-muted/40 px-4 py-3 font-sans">
-                <Textarea v-model="draftText" rows="3" autofocus placeholder="Votre commentaire pour l'agent…" class="text-sm" @keydown.meta.enter="saveDraft" @keydown.ctrl.enter="saveDraft" @keydown.esc="draft = null" />
+                <Textarea v-model="draftText" rows="3" autofocus :placeholder="t('diffView.draftPlaceholder')" class="text-sm" @keydown.meta.enter="saveDraft" @keydown.ctrl.enter="saveDraft" @keydown.esc="draft = null" />
                 <div class="flex justify-end gap-2">
-                  <Button size="sm" variant="ghost" @click="draft = null">Annuler</Button>
-                  <Button size="sm" :disabled="!draftText.trim()" @click="saveDraft">Ajouter à la revue</Button>
+                  <Button size="sm" variant="ghost" @click="draft = null">{{ t("diffView.cancel") }}</Button>
+                  <Button size="sm" :disabled="!draftText.trim()" @click="saveDraft">{{ t("diffView.addToReview") }}</Button>
                 </div>
               </div>
             </template>

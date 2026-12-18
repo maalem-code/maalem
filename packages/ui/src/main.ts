@@ -5,4 +5,6 @@ import "@fontsource-variable/geist";
 import "@fontsource-variable/geist-mono";
 import "./style.css";
 
-createApp(App).use(createPinia()).mount("#app");
+import { i18n } from "./i18n";
+
+createApp(App).use(createPinia()).use(i18n).mount("#app");

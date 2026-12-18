@@ -41,9 +41,9 @@ describe("forge handlers", () => {
 
   it("refuses unsupported verdicts and merge methods, empty comments, unknown repos and bad input", async () => {
     const { h, as } = setup();
-    await expect(h.review!({ repo: "r1", number: 3, verdict: "request_changes", body: "x" }, as("member"))).rejects.toThrow("modifications");
-    await expect(h.review!({ repo: "r1", number: 3, verdict: "comment", body: "" }, as("member"))).rejects.toThrow("commentaire");
-    await expect(h.merge!({ repo: "r1", number: 3, method: "rebase" }, as("admin"))).rejects.toThrow("non disponible");
+    await expect(h.review!({ repo: "r1", number: 3, verdict: "request_changes", body: "x" }, as("member"))).rejects.toThrow("request changes");
+    await expect(h.review!({ repo: "r1", number: 3, verdict: "comment", body: "" }, as("member"))).rejects.toThrow("comment is required");
+    await expect(h.merge!({ repo: "r1", number: 3, method: "rebase" }, as("admin"))).rejects.toThrow("not available");
     await expect(h.comment!({ repo: "nope", number: 3, body: "x" }, as("member"))).rejects.toThrow("unknown repository");
     await expect(h.comment!({ repo: "r1", number: -1, body: "x" }, as("member"))).rejects.toThrow();
     await expect(h.comment!({ repo: "r1", number: 1, body: "  " }, as("member"))).rejects.toThrow();

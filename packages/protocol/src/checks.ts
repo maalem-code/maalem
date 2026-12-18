@@ -87,11 +87,12 @@ export function checksGate(defs: CheckDef[], results: CheckResult[], mount: stri
 }
 
 export function describeGate(g: GateOutcome): string {
+  // daemon-side text (events, errors), so English; the interface builds its own sentence from the outcome
   const parts = [
-    g.failing.length && `en échec : ${g.failing.join(", ")}`,
-    g.running.length && `en cours : ${g.running.join(", ")}`,
-    g.stale.length && `périmées (un tour a eu lieu depuis) : ${g.stale.join(", ")}`,
-    g.missing.length && `jamais lancées : ${g.missing.join(", ")}`,
+    g.failing.length && `failing: ${g.failing.join(", ")}`,
+    g.running.length && `running: ${g.running.join(", ")}`,
+    g.stale.length && `stale (a turn happened since): ${g.stale.join(", ")}`,
+    g.missing.length && `never run: ${g.missing.join(", ")}`,
   ].filter(Boolean);
   return parts.join(" · ");
 }

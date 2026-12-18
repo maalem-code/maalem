@@ -2,6 +2,7 @@
 import AgentSelect from "./AgentSelect.vue";
 import { Plus, Swords, X } from "@lucide/vue";
 import { computed, ref, watch } from "vue";
+import { useI18n } from "vue-i18n";
 import { recipeAsksInput } from "@maalem/protocol";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -9,6 +10,7 @@ import { useMaalem } from "@/stores/maalem";
 
 const props = defineProps<{ taskId?: string; compact?: boolean }>();
 const emit = defineEmits<{ created: [] }>();
+const { t } = useI18n();
 const store = useMaalem();
 const chosen = ref<string[]>([]);
 const taskId = ref(props.taskId ?? "");
@@ -70,45 +72,45 @@ function submit() {
 <template>
   <form class="grid gap-2 border-t p-3" @submit.prevent="submit">
     <div v-if="!store.wsRepos.length" class="text-xs text-muted-foreground">
-      Ce workspace n'a aucun dépôt.
-      <button type="button" class="underline" @click="store.showWorkspace()">Ajouter un dépôt</button>
+      {{ t("newSession.noRepos") }}
+      <button type="button" class="underline" @click="store.showWorkspace()">{{ t("newSession.addRepo") }}</button>
     </div>
     <fieldset v-else class="grid gap-1">
-      <legend class="mb-1 text-[11px] uppercase tracking-wide text-muted-foreground">Dépôts de la session</legend>
+      <legend class="mb-1 text-[11px] uppercase tracking-wide text-muted-foreground">{{ t("newSession.sessionRepos") }}</legend>
       <label v-for="r in store.wsRepos" :key="r.id" class="flex cursor-pointer items-center gap-2 text-xs">
         <input type="checkbox" class="accent-primary" :checked="chosen.includes(r.id)" @change="toggle(r.id)" />
         <span class="font-mono">{{ r.name }}</span>
-        <span v-if="task && task.repoIds.includes(r.id)" class="text-[10px] text-muted-foreground">(tâche)</span>
+        <span v-if="task && task.repoIds.includes(r.id)" class="text-[10px] text-muted-foreground">{{ t("newSession.fromTask") }}</span>
       </label>
     </fieldset>
     <select
-      v-if="!compact && store.wsTasks.some((t) => t.status === 'open')"
+      v-if="!compact && store.wsTasks.some((x) => x.status === 'open')"
       v-model="taskId"
       class="h-8 rounded-md border bg-background px-2 text-xs"
     >
-      <option value="">Sans tâche</option>
-      <option v-for="t in store.wsTasks.filter((t) => t.status === 'open')" :key="t.id" :value="t.id">{{ t.title }}</option>
+      <option value="">{{ t("newSession.noTask") }}</option>
+      <option v-for="x in store.wsTasks.filter((y) => y.status === 'open')" :key="x.id" :value="x.id">{{ x.title }}</option>
     </select>
     <label v-if="store.agents.length > 1" class="flex items-center gap-2 text-xs">
-      <span class="text-muted-foreground">Agent</span>
+      <span class="text-muted-foreground">{{ t("newSession.agent") }}</span>
       <AgentSelect v-model="agent" :agents="store.agents" class="flex-1" />
     </label>
     <label v-if="store.wsRecipes.length" class="flex items-center gap-2 text-xs">
-      <span class="text-muted-foreground">Recette</span>
-      <select v-model="recipeId" class="h-8 min-w-0 flex-1 rounded-md border bg-background px-2 text-xs" :title="recipe?.description"><option value="">Aucune</option><option v-for="r in store.wsRecipes" :key="r.id" :value="r.id">{{ r.name }}</option></select>
+      <span class="text-muted-foreground">{{ t("newSession.recipe") }}</span>
+      <select v-model="recipeId" class="h-8 min-w-0 flex-1 rounded-md border bg-background px-2 text-xs" :title="recipe?.description"><option value="">{{ t("newSession.recipeNone") }}</option><option v-for="r in store.wsRecipes" :key="r.id" :value="r.id">{{ r.name }}</option></select>
     </label>
     <p v-if="recipe && (recipe.description || recipe.prompt)" class="rounded border bg-muted/30 px-2 py-1 text-[11px] text-muted-foreground">{{ recipe.description }}<template v-if="recipe.prompt"> « {{ recipe.prompt }} »</template></p>
-    <input v-if="needsInput" v-model="input" class="h-8 rounded-md border bg-background px-2 text-xs" placeholder="Précisez (complète la recette)" />
-    <Textarea v-model="prompt" rows="3" :placeholder="race ? 'Consigne (obligatoire : la même pour chaque concurrent)' : recipe?.prompt ? 'Remplace la consigne de la recette (optionnel)' : 'Consigne initiale (optionnelle)'" class="text-sm" />
-    <label v-if="!compact" class="flex cursor-pointer items-center gap-2 text-xs"><input v-model="race" type="checkbox" class="accent-primary" /> <Swords class="size-3.5" /> Course : même consigne sur plusieurs sessions</label>
+    <input v-if="needsInput" v-model="input" class="h-8 rounded-md border bg-background px-2 text-xs" :placeholder="t('newSession.askInput')" />
+    <Textarea v-model="prompt" rows="3" :placeholder="race ? t('newSession.promptRace') : recipe?.prompt ? t('newSession.promptRecipe') : t('newSession.promptInitial')" class="text-sm" />
+    <label v-if="!compact" class="flex cursor-pointer items-center gap-2 text-xs"><input v-model="race" type="checkbox" class="accent-primary" /> <Swords class="size-3.5" /> {{ t("newSession.race") }}</label>
     <div v-if="race" class="grid gap-1">
       <div v-for="(r, i) in racers" :key="i" class="flex items-center gap-1">
         <AgentSelect v-model="r.agent" :agents="usable" class="flex-1" />
-        <input v-model="r.model" class="h-8 w-28 rounded-md border bg-background px-2 text-xs" placeholder="modèle (option)" title="Identifiant du modèle, tel que l'agent le propose ; vide = celui par défaut" />
-        <button v-if="racers.length > 2" type="button" class="text-muted-foreground hover:text-foreground" title="Retirer ce concurrent" @click="racers.splice(i, 1)"><X class="size-3.5" /></button>
+        <input v-model="r.model" class="h-8 w-28 rounded-md border bg-background px-2 text-xs" :placeholder="t('newSession.modelPlaceholder')" :title="t('newSession.modelTitle')" />
+        <button v-if="racers.length > 2" type="button" class="text-muted-foreground hover:text-foreground" :title="t('newSession.removeRacer')" @click="racers.splice(i, 1)"><X class="size-3.5" /></button>
       </div>
-      <button v-if="racers.length < 4" type="button" class="self-start text-xs text-muted-foreground underline" @click="racers.push({ agent: agent, model: '' })">Ajouter un concurrent</button>
+      <button v-if="racers.length < 4" type="button" class="self-start text-xs text-muted-foreground underline" @click="racers.push({ agent: agent, model: '' })">{{ t("newSession.addRacer") }}</button>
     </div>
-    <Button type="submit" size="sm" :disabled="!canSubmit"><component :is="race ? Swords : Plus" class="size-4" /> {{ race ? `Lancer la course (${racers.length})` : "Nouvelle session" }}{{ !race && chosen.length > 1 ? ` (${chosen.length} dépôts)` : "" }}</Button>
+    <Button type="submit" size="sm" :disabled="!canSubmit"><component :is="race ? Swords : Plus" class="size-4" /> {{ race ? t("newSession.startRace", { count: racers.length }) : t("newSession.newSession") }}{{ !race && chosen.length > 1 ? t("newSession.repoCount", { count: chosen.length }) : "" }}</Button>
   </form>
 </template>

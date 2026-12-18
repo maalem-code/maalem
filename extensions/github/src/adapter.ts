@@ -80,7 +80,7 @@ export function githubAdapter(call: Call = ghCall): ForgeAdapter {
         await run("gh", ["auth", "status"], { timeoutMs: 10_000 });
         return { ok: true };
       } catch (e) {
-        return { ok: false, reason: /ENOENT/.test(String(e)) ? "la CLI gh n'est pas installée (https://cli.github.com)" : "gh n'est pas connecté : lancez « gh auth login » sur la machine du daemon" };
+        return { ok: false, reason: /ENOENT/.test(String(e)) ? "the gh CLI is not installed (https://cli.github.com)" : "gh is not signed in: run \"gh auth login\" on the daemon's machine" };
       }
     },
     async list(dir, state) {

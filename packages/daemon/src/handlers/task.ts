@@ -65,7 +65,7 @@ export const taskHandlers: Handlers<"task_create" | "task_update" | "task_delete
       const defs = app.store.listChecks().filter((c) => c.workspaceId === sess.workspaceId);
       const gate = checksGate(defs, foldChecks(sess.events), m.mount);
       if (!gate.ok) {
-        if (!m.override) throw new Error(`les vérifications ne sont pas au vert : ${describeGate(gate)}`);
+        if (!m.override) throw new Error(`checks are not green : ${describeGate(gate)}`);
         if (me.role !== "admin") throw new Error("seul un admin peut fusionner sans vérifications au vert");
         overridden = gate;
       }

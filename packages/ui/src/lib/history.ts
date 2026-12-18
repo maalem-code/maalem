@@ -1,3 +1,4 @@
+import { formatTag, t } from "@/i18n";
 import type { ExternalSession, LinkKind } from "@maalem/protocol";
 
 export interface HistoryFilter {
@@ -40,7 +41,7 @@ export function groupByProject(list: ExternalSession[]): ProjectGroup[] {
   return groups.sort((a, b) => b.updatedAt - a.updatedAt);
 }
 export const totalCost = (list: ExternalSession[]) => list.reduce((n, s) => n + (s.costUsd ?? 0), 0);
-export const fmtUsd = (n: number) => new Intl.NumberFormat("fr-FR", { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: n < 1 ? 3 : 2 }).format(n);
+export const fmtUsd = (n: number) => new Intl.NumberFormat(formatTag.value, { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: n < 1 ? 3 : 2 }).format(n);
 
 /** The workspace repository a session's folder belongs to (the folder itself, or one inside it), to preselect on import. */
 export function repoFor(cwd: string, repos: { id: string; path: string }[]): string | undefined {
@@ -48,9 +49,20 @@ export function repoFor(cwd: string, repos: { id: string; path: string }[]): str
   return repos.filter((r) => inside(r.path)).sort((a, b) => b.path.length - a.path.length)[0]?.id;
 }
 
-export const LINK_LABEL: Record<LinkKind, string> = { related: "est liée à", continues: "poursuit", "depends-on": "dépend de" };
+/** Message key of each link kind (the kind itself has a dash). */
+export const LINK_KEY: Record<LinkKind, "related" | "continues" | "dependsOn"> = { related: "related", continues: "continues", "depends-on": "dependsOn" };
+/** Read at render time (getters), so the labels follow the language. */
+export const LINK_LABEL: Record<LinkKind, string> = {
+  get related() { return t("historyLib.link.related"); },
+  get continues() { return t("historyLib.link.continues"); },
+  get "depends-on"() { return t("historyLib.link.dependsOn"); },
+};
 /** The same link read from the other end. */
-export const LINK_LABEL_REVERSE: Record<LinkKind, string> = { related: "est liée à", continues: "est poursuivie par", "depends-on": "est une dépendance de" };
+export const LINK_LABEL_REVERSE: Record<LinkKind, string> = {
+  get related() { return t("historyLib.linkReverse.related"); },
+  get continues() { return t("historyLib.linkReverse.continues"); },
+  get "depends-on"() { return t("historyLib.linkReverse.dependsOn"); },
+};
 
 /** The links panel under the session header is open (one flag: the button is in the header, the panel below it). */
 import { ref } from "vue";

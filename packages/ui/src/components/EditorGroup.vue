@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Columns2, Eye, GitCompareArrows, MessageSquare, Rows2, X } from "@lucide/vue";
 import { computed, provide, ref } from "vue";
+import { useI18n } from "vue-i18n";
 import TabContent from "./TabContent.vue";
 import { openMenu } from "@/lib/contextmenu";
 import type { Group, Panel, Side, Tab } from "@/lib/editorlayout";
@@ -9,16 +10,20 @@ import { cn } from "@/lib/utils";
 import { useEditor } from "@/stores/editor";
 
 const props = defineProps<{ group: Group }>();
+const { t: tr } = useI18n();
 const editor = useEditor();
 provide("editorGroup", props.group.id);
 
-const PANELS: Record<Panel, { label: string; icon: typeof Eye }> = {
-  transcript: { label: "Transcript", icon: MessageSquare },
-  review: { label: "Review", icon: GitCompareArrows },
-  preview: { label: "Aperçu", icon: Eye },
+const PANELS: Record<Panel, { label: () => string; icon: typeof Eye }> = {
+  transcript: { label: () => tr("session.transcript"), icon: MessageSquare },
+  review: { label: () => tr("session.review"), icon: GitCompareArrows },
+  preview: { label: () => tr("session.preview"), icon: Eye },
 };
 const meta = (t: Tab) => {
-  if (t.kind === "panel") return { ...PANELS[t.panel], color: "", title: PANELS[t.panel].label };
+  if (t.kind === "panel") {
+    const p = PANELS[t.panel];
+    return { label: p.label(), icon: p.icon, color: "", title: p.label() };
+  }
   const name = t.path.split("/").pop() ?? t.path;
   const { icon, color } = fileIcon(name);
   return { label: name, icon, color, title: t.path };
@@ -35,13 +40,13 @@ function split(side: Side, tabId = props.group.active) {
 function tabMenu(e: MouseEvent, t: Tab) {
   const many = props.group.tabs.length > 1;
   openMenu(e, [
-    { label: "Fermer", action: () => editor.close(t.id) },
-    { label: "Fermer les autres", disabled: !many, action: () => editor.closeOthers(t.id) },
+    { label: tr("editor.close"), action: () => editor.close(t.id) },
+    { label: tr("editor.closeOthers"), disabled: !many, action: () => editor.closeOthers(t.id) },
     { separator: true },
-    { label: "Fractionner à droite", disabled: !many, action: () => split("right", t.id) },
-    { label: "Fractionner vers le bas", disabled: !many, action: () => split("bottom", t.id) },
-    { label: "Fractionner à gauche", disabled: !many, action: () => split("left", t.id) },
-    { label: "Fractionner vers le haut", disabled: !many, action: () => split("top", t.id) },
+    { label: tr("editor.splitRight"), disabled: !many, action: () => split("right", t.id) },
+    { label: tr("editor.splitBottom"), disabled: !many, action: () => split("bottom", t.id) },
+    { label: tr("editor.splitLeft"), disabled: !many, action: () => split("left", t.id) },
+    { label: tr("editor.splitTop"), disabled: !many, action: () => split("top", t.id) },
   ]);
 }
 // dragging a tab: dropping in the middle moves it here, dropping near an edge splits that way
@@ -98,19 +103,19 @@ function dragStart(e: DragEvent, t: Tab) {
         >
           <component :is="meta(t).icon" :class="cn('size-3.5 shrink-0', meta(t).color)" />
           <span class="truncate">{{ meta(t).label }}</span>
-          <span class="ml-1 grid size-4 shrink-0 place-items-center rounded opacity-0 hover:bg-accent group-hover:opacity-100" :class="t.id === group.active && 'opacity-60'" title="Fermer" @click.stop="editor.close(t.id)"><X class="size-3" /></span>
+          <span class="ml-1 grid size-4 shrink-0 place-items-center rounded opacity-0 hover:bg-accent group-hover:opacity-100" :class="t.id === group.active && 'opacity-60'" :title="tr('editor.close')" @click.stop="editor.close(t.id)"><X class="size-3" /></span>
         </button>
       </div>
       <div class="flex shrink-0 items-center gap-0.5 px-1 text-muted-foreground">
-        <button type="button" class="rounded p-1 hover:bg-accent disabled:opacity-30" :disabled="group.tabs.length < 2" title="Fractionner à droite" @click="split('right')"><Columns2 class="size-3.5" /></button>
-        <button type="button" class="rounded p-1 hover:bg-accent disabled:opacity-30" :disabled="group.tabs.length < 2" title="Fractionner vers le bas" @click="split('bottom')"><Rows2 class="size-3.5" /></button>
+        <button type="button" class="rounded p-1 hover:bg-accent disabled:opacity-30" :disabled="group.tabs.length < 2" :title="tr('editor.splitRight')" @click="split('right')"><Columns2 class="size-3.5" /></button>
+        <button type="button" class="rounded p-1 hover:bg-accent disabled:opacity-30" :disabled="group.tabs.length < 2" :title="tr('editor.splitBottom')" @click="split('bottom')"><Rows2 class="size-3.5" /></button>
       </div>
     </div>
     <div ref="body" class="relative min-h-0 flex-1">
       <KeepAlive :max="24">
         <TabContent v-if="active" :key="active.id" :tab="active" />
       </KeepAlive>
-      <div v-if="!active" class="grid h-full place-items-center text-sm text-muted-foreground">Aucun onglet. Ouvrez un fichier dans la barre latérale.</div>
+      <div v-if="!active" class="grid h-full place-items-center text-sm text-muted-foreground">{{ tr("editor.noTab") }}</div>
       <!-- while a tab is dragged this layer catches the drop (iframes would swallow it) -->
       <div v-if="editor.dragging" class="absolute inset-0 z-20" @dragover.prevent="zone = zoneAt($event)" @dragleave.self="zone = null" @drop.prevent="onDrop">
         <div v-if="zone" :class="cn('pointer-events-none absolute border border-ring bg-ring/15', overlay)" />

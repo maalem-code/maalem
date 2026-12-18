@@ -1,3 +1,4 @@
+import { t } from "@/i18n";
 import { lineDiff, type DiffRow } from "./linediff";
 import type { TranscriptItem } from "./transcript";
 
@@ -34,7 +35,7 @@ export function categoryOf(t: ToolItem): ToolCategory {
   }
 }
 
-const VERB: Record<ToolCategory, string> = { read: "Lecture", edit: "Modification", run: "Commande", search: "Recherche", web: "Web", agent: "Agent", other: "" };
+const verbOf = (cat: ToolCategory) => (cat === "other" ? "" : t(`toolView.verb.${cat}`));
 
 /** One short line: what the agent did, to what. */
 export function toolLabel(t: ToolItem, roots: string[]): { verb: string; target: string } {
@@ -49,7 +50,7 @@ export function toolLabel(t: ToolItem, roots: string[]): { verb: string; target:
   else if (cat === "agent") target = String(input.description ?? t.title);
   target = relativize(target, roots).split("\n")[0]!;
   // "Read src/a.ts" already says it: do not repeat the verb in the target
-  const verb = VERB[cat];
+  const verb = verbOf(cat);
   return { verb, target: verb ? target : t.name && t.name !== t.title ? `${t.name} ${target}` : target };
 }
 
@@ -57,15 +58,15 @@ export function toolLabel(t: ToolItem, roots: string[]): { verb: string; target:
 export function groupSummary(tools: ToolItem[]): string {
   const n: Record<ToolCategory, number> = { read: 0, edit: 0, run: 0, search: 0, web: 0, agent: 0, other: 0 };
   for (const t of tools) n[categoryOf(t)]++;
-  const plural = (k: number, one: string, many: string) => (k ? `${k} ${k > 1 ? many : one}` : "");
+  const plural = (k: number, key: ToolCategory) => (k ? t(`toolView.summary.${key}`, { count: k }) : "");
   return [
-    plural(n.read, "lecture", "lectures"),
-    plural(n.edit, "modification", "modifications"),
-    plural(n.run, "commande", "commandes"),
-    plural(n.search, "recherche", "recherches"),
-    plural(n.web, "accès web", "accès web"),
-    plural(n.agent, "agent", "agents"),
-    plural(n.other, "autre action", "autres actions"),
+    plural(n.read, "read"),
+    plural(n.edit, "edit"),
+    plural(n.run, "run"),
+    plural(n.search, "search"),
+    plural(n.web, "web"),
+    plural(n.agent, "agent"),
+    plural(n.other, "other"),
   ]
     .filter(Boolean)
     .join(", ");

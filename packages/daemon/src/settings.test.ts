@@ -11,17 +11,17 @@ const num: SettingDef = { key: "x.n", label: "", description: "", category: "", 
 describe("setting validation", () => {
   it("accepts good values and refuses bad ones", () => {
     expect(validateSetting(num, 7)).toBe(7);
-    expect(() => validateSetting(num, 11)).toThrow("entre 1 et 10");
-    expect(() => validateSetting(num, "7")).toThrow("nombre");
+    expect(() => validateSetting(num, 11)).toThrow("between 1 and 10");
+    expect(() => validateSetting(num, "7")).toThrow("number");
     expect(() => validateSetting(num, NaN)).toThrow();
     expect(validateSetting(def("update.autoCheck"), false)).toBe(false);
     expect(() => validateSetting(def("update.autoCheck"), "yes")).toThrow();
     expect(validateSetting(def("ui.codeFontFamily"), "JetBrains Mono")).toBe("JetBrains Mono");
-    expect(() => validateSetting(def("ui.codeFontFamily"), "a\nb")).toThrow("contrôle");
+    expect(() => validateSetting(def("ui.codeFontFamily"), "a\nb")).toThrow("control");
     expect(() => validateSetting(def("ui.codeFontFamily"), "x".repeat(101))).toThrow();
     const en: SettingDef = { key: "x.e", label: "", description: "", category: "", scopes: ["user"], type: "enum", default: "a", options: [{ value: "a", label: "A" }, { value: "b", label: "B" }] };
     expect(validateSetting(en, "b")).toBe("b");
-    expect(() => validateSetting(en, "c")).toThrow("inconnue");
+    expect(() => validateSetting(en, "c")).toThrow("unknown");
   });
 });
 

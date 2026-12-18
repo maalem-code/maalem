@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { computed, watch } from "vue";
+import { useI18n } from "vue-i18n";
 import FileViewer from "./FileViewer.vue";
 import { useEditor } from "@/stores/editor";
 import { useMaalem } from "@/stores/maalem";
 
 /** One file in an editor tab: a repository's checkout (read-only) or a session's worktree. */
 const props = defineProps<{ scope: "repo" | "session"; owner: string; path: string }>();
+const { t } = useI18n();
 const store = useMaalem();
 const editor = useEditor();
 const reveal = computed(() => {
@@ -28,7 +30,7 @@ const file = computed(() => {
 const badge = computed(() => {
   const c = props.scope === "repo" ? store.repoFiles[props.owner]?.changed[props.path] : store.changedFiles[props.owner]?.[props.path];
   if (!c) return undefined;
-  return props.scope === "repo" ? (c === "A" ? "non commité (nouveau)" : "modifié, non commité") : `${c === "A" ? "ajouté" : "modifié"} dans cette session`;
+  return props.scope === "repo" ? (c === "A" ? t("fileTab.repoAdded") : t("fileTab.repoModified")) : c === "A" ? t("fileTab.sessionAdded") : t("fileTab.sessionModified");
 });
 </script>
 

@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { useI18n } from "vue-i18n";
 import { elapsed, glyphAt, verbAt } from "@/lib/working";
 
 /** "Travail en cours" in the manner of Claude Code: breathing glyph, a verb that changes, time spent since the prompt. */
 const props = defineProps<{ since?: number; waiting?: boolean }>();
+const { t } = useI18n();
 const start = computed(() => props.since ?? mountedAt);
 const mountedAt = Date.now();
 const now = ref(Date.now());
@@ -25,7 +27,7 @@ const verb = computed(() => verbAt(start.value, now.value));
 
 <template>
   <div class="flex items-baseline gap-2 text-sm text-muted-foreground" role="status">
-    <span class="sr-only">{{ waiting ? "L'agent attend votre décision" : "L'agent travaille" }}</span>
+    <span class="sr-only">{{ t(waiting ? "working.waiting" : "working.working") }}</span>
     <span aria-hidden="true" class="inline-block w-4 text-center text-base leading-none text-amber-400">{{ glyph }}</span>
     <span aria-hidden="true" class="text-amber-300/90">{{ verb }}…</span>
     <span aria-hidden="true" class="text-xs tabular-nums text-muted-foreground/70">({{ elapsed(now - start) }})</span>

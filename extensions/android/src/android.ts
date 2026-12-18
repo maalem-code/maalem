@@ -84,7 +84,7 @@ const avdNames = new Map<string, string>();
 
 export async function androidStatus(): Promise<AndroidStatus> {
   const bin = adbBin();
-  if (!bin) return { available: false, reason: "Android SDK introuvable sur cette machine (ANDROID_HOME).", avds: [], devices: [] };
+  if (!bin) return { available: false, reason: "Android SDK not found on this machine (ANDROID_HOME).", avds: [], devices: [] };
   const emu = emulatorBin();
   const [avds, devs] = await Promise.all([
     emu ? run(emu, ["-list-avds"], 8000).then((o) => o.split("\n").map((l) => l.trim()).filter(isAvdName), () => [] as string[]) : Promise.resolve([] as string[]),
