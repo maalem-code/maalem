@@ -160,7 +160,10 @@ export const ClientMessage = z.discriminatedUnion("t", [
   /** Change a session option the agent exposes (model, effort, permission mode, …). */
   z.object({ t: z.literal("session_config"), session: sessionId, configId: z.string().min(1), value: z.union([z.string(), z.boolean()]) }),
   /** Ask the agent for the account's usage limits (plan windows, per-model weekly limits). */
+  /** Liveness check: the page asks, the daemon answers `pong`. A socket that slept with the tab or the laptop looks open but is dead. */
+  z.object({ t: z.literal("ping") }),
   z.object({ t: z.literal("quota_status"), session: sessionId }),
+  z.object({ t: z.literal("session_rename"), session: sessionId, title: z.string().trim().min(1).max(200) }),
   z.object({ t: z.literal("session_task"), session: sessionId, taskId: z.string().nullable() }),
   z.object({ t: z.literal("prompt"), session: sessionId, text: z.string().min(1) }),
   /** optionId = null/absent means "refuse / cancel". */
@@ -575,4 +578,5 @@ export type ServerMessage =
   | { t: "repo_file"; repo: string; path: string; content: string; truncated: boolean; binary: boolean }
   | { t: "file"; session: string; path: string; content: string; truncated: boolean; binary: boolean }
   | { t: "comments"; session: string; list: ReviewComment[] }
+  | { t: "pong" }
   | { t: "error"; message: string };

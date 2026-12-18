@@ -313,6 +313,7 @@ export async function createApp(opts: { port: number; defaultRepo: string }): Pr
 
   function track(s: Session) {
     sessions.set(s.id, s);
+    s.onTitle = () => broadcast({ t: "sessions", list: listSessions() });
     s.onEvent((ev) => {
       broadcast({ t: "event", session: s.id, ev });
       if (ev.kind.startsWith("prompt_")) broadcast({ t: "sessions", list: listSessions() }); // the queue length is part of the summary

@@ -331,6 +331,8 @@ export const useMaalem = defineStore("maalem", () => {
       case "comments":
         comments.value[msg.session] = msg.list;
         break;
+      case "pong":
+        break;
       case "error":
         toast.error(msg.message);
         break;
@@ -368,7 +370,36 @@ export const useMaalem = defineStore("maalem", () => {
       }
       setTimeout(connect, 1500);
     };
-    ws.onmessage = (m) => onMessage(JSON.parse(m.data) as ServerMessage);
+    ws.onmessage = (m) => {
+      lastHeard = Date.now();
+      onMessage(JSON.parse(m.data) as ServerMessage);
+    };
+  }
+
+  // A tab put to sleep (or a laptop that slept) keeps a socket that looks open but is dead: the daemon went on working
+  // and nothing arrives. On waking, and every 20 s while visible, ask the daemon; no answer in 4 s means reconnect.
+  let lastHeard = Date.now();
+  function checkAlive() {
+    if (auth.value !== "ready") return;
+    if (!ws || ws.readyState > WebSocket.OPEN) return void (ws = undefined, connect()); // closed while we were not looking
+    if (ws.readyState !== WebSocket.OPEN) return;
+    const asked = Date.now();
+    send({ t: "ping" });
+    setTimeout(() => {
+      if (lastHeard >= asked || ws?.readyState !== WebSocket.OPEN) return;
+      // dead: do not wait for a close handshake that may never come; the cursors replay what was missed
+      const dead = ws;
+      dead.onclose = null;
+      dead.close();
+      connected.value = false;
+      connect();
+    }, 4000);
+  }
+  if (typeof document !== "undefined") {
+    document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && checkAlive());
+    window.addEventListener("online", checkAlive);
+    window.addEventListener("pageshow", checkAlive);
+    setInterval(() => document.visibilityState === "visible" && checkAlive(), 20_000);
   }
 
   async function login(token: string): Promise<boolean> {
@@ -596,9 +627,14 @@ export const useMaalem = defineStore("maalem", () => {
   function resume() {
     if (selectedId.value) send({ t: "resume", session: selectedId.value });
   }
+  /** Set while the title of this session is being edited in the session header. */
+  const renaming = ref<string | null>(null);
+  function renameSession(id: string, title: string) {
+    send({ t: "session_rename", session: id, title });
+  }
   function cancel() {
     if (selectedId.value) send({ t: "cancel", session: selectedId.value });
   }
 
-  return { workspacesLoaded, links, wsLinks, linksOf, externalSessions, loadHistory, addLink, deleteLink, linkContext, checkAgent, cloneRepo, search, showUsage, wsRecipes, addRecipe, deleteRecipe, startReview, proposedComments, send, keepRacer, raceOf, showRace, wsChecks, checkResults, requireChecks, gateFor, runChecks, addCheck, deleteCheck, wsRules, addRule, deleteRule, queue, cancelQueued, moveQueued, attention, markSeen, settingSchema, settingsApp, settingsUser, settingsWs, setting, setSetting, showSettings, extensions, agents, openWorkspaceWindow, meta, quota, fetchQuota, setConfig, workspaces, workspace, wsRepos, wsSessions, wsTasks, showWorkspace, openWorkspace, createWorkspace, renameWorkspace, deleteWorkspace, addWorkspaceRepo, removeWorkspaceRepo, dirListing, listDirs, repoFiles, refreshRepo, loadRepoFile, repoFile, loadSessionFile, sessionFile, previews, containerLogs, apiSpecs, apiResponses, scanPreview, dockerLogs, dockerAction, loadApi, apiRequest, changedFiles, auth, loginError, me, users, issued, login, logout, userName, isAdmin, showTeam, teamAction, dismissIssued, delivery, inspectDelivery, setTaskOrder, deliver, handoffs, contracts, pendingHandoffs, decideHandoff, saveContract, sessionLabel, repos, tasks, view, showTask, addRepo, removeRepo, createTask, updateTask, deleteTask, setSessionTask, taskOf, connected, sessions, selectedId, selected, events, diffs, defaultRepo, files, openPath, sessionComments, openComments, addComment, removeComment, setCommentStatus, sendReview, currentFile, loadFiles, openFile, transcript, pendingTotal, init, select, refreshDiff, createSession, prompt, decide, cancel, resume };
+  return { workspacesLoaded, links, renaming, renameSession, wsLinks, linksOf, externalSessions, loadHistory, addLink, deleteLink, linkContext, checkAgent, cloneRepo, search, showUsage, wsRecipes, addRecipe, deleteRecipe, startReview, proposedComments, send, keepRacer, raceOf, showRace, wsChecks, checkResults, requireChecks, gateFor, runChecks, addCheck, deleteCheck, wsRules, addRule, deleteRule, queue, cancelQueued, moveQueued, attention, markSeen, settingSchema, settingsApp, settingsUser, settingsWs, setting, setSetting, showSettings, extensions, agents, openWorkspaceWindow, meta, quota, fetchQuota, setConfig, workspaces, workspace, wsRepos, wsSessions, wsTasks, showWorkspace, openWorkspace, createWorkspace, renameWorkspace, deleteWorkspace, addWorkspaceRepo, removeWorkspaceRepo, dirListing, listDirs, repoFiles, refreshRepo, loadRepoFile, repoFile, loadSessionFile, sessionFile, previews, containerLogs, apiSpecs, apiResponses, scanPreview, dockerLogs, dockerAction, loadApi, apiRequest, changedFiles, auth, loginError, me, users, issued, login, logout, userName, isAdmin, showTeam, teamAction, dismissIssued, delivery, inspectDelivery, setTaskOrder, deliver, handoffs, contracts, pendingHandoffs, decideHandoff, saveContract, sessionLabel, repos, tasks, view, showTask, addRepo, removeRepo, createTask, updateTask, deleteTask, setSessionTask, taskOf, connected, sessions, selectedId, selected, events, diffs, defaultRepo, files, openPath, sessionComments, openComments, addComment, removeComment, setCommentStatus, sendReview, currentFile, loadFiles, openFile, transcript, pendingTotal, init, select, refreshDiff, createSession, prompt, decide, cancel, resume };
 });

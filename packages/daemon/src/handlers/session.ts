@@ -14,7 +14,7 @@ function ownQueued(s: Session, id: string, me: UserInfo): void {
 }
 
 /** Starting, driving and closing sessions, and reading what they produced. */
-export const sessionHandlers: Handlers<"hello" | "create" | "race_keep" | "prompt" | "prompt_cancel" | "prompt_move" | "check_run" | "permission" | "cancel" | "resume" | "diff" | "files" | "search" | "file" | "session_config" | "quota_status" | "session_task" | "close"> = {
+export const sessionHandlers: Handlers<"hello" | "create" | "race_keep" | "prompt" | "prompt_cancel" | "prompt_move" | "check_run" | "permission" | "cancel" | "resume" | "diff" | "files" | "search" | "file" | "session_config" | "ping" | "quota_status" | "session_task" | "session_rename" | "close"> = {
   hello(m, { app, ws }) {
     // On (re)connect and on every workspace switch: scope the page and replay what it has not seen yet.
     app.syncPage(ws, m.workspaceId, m.cursors);
@@ -167,6 +167,17 @@ export const sessionHandlers: Handlers<"hello" | "create" | "race_keep" | "promp
   },
   async quota_status(_m, { s, reply }) {
     reply({ t: "quota", pools: await s.quotaStatus() });
+  },
+  ping(_m, { reply }) {
+    reply({ t: "pong" });
+  },
+  session_rename(m, { app, me, s }) {
+    if (!can.removeSession(me, s.createdBy)) throw new Error("only the person who started a session (or an admin) can rename it");
+    if (m.title === s.title) return;
+    const from = s.title;
+    s.setTitle(m.title);
+    s.note("renamed", { from, to: m.title, by: me.id });
+    app.broadcast({ t: "sessions", list: app.listSessions() });
   },
   session_task(m, { app, s }) {
     if (m.taskId && !app.store.listTasks().some((t) => t.id === m.taskId)) throw new Error(`unknown task ${m.taskId}`);

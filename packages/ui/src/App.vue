@@ -2,6 +2,20 @@
 import { GitBranch, History, Link2, Play, ShieldCheck, Swords } from "@lucide/vue";
 import { ChevronLeft, ChevronRight } from "@lucide/vue";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+
+const vFocus = { mounted: (el: HTMLInputElement) => (el.focus(), el.select()) };
+const renameText = ref("");
+watch(() => useMaalem().renaming, (id) => {
+  if (id) renameText.value = useMaalem().sessions.find((s) => s.id === id)?.title ?? "";
+});
+function commitRename() {
+  const st = useMaalem();
+  const id = st.renaming;
+  if (!id) return;
+  st.renaming = null; // first, so the blur that follows Enter does not commit twice
+  const title = renameText.value.trim();
+  if (title && title !== st.sessions.find((s) => s.id === id)?.title) st.renameSession(id, title);
+}
 import LoginView from "@/components/LoginView.vue";
 import TeamView from "@/components/TeamView.vue";
 import SettingsView from "@/components/SettingsView.vue";
@@ -151,7 +165,18 @@ onBeforeUnmount(() => removeEventListener("keydown", onKey));
         <AuditView v-else-if="store.view.kind === 'audit'" />
         <main v-else class="flex h-full min-h-0 flex-col">
           <header v-if="store.selected" class="flex min-w-0 items-center gap-2 border-b px-3 py-1 text-xs">
-            <span class="min-w-0 truncate font-medium" :title="store.selected.title">{{ store.selected.title }}</span>
+            <input
+              v-if="store.renaming === store.selected.id"
+              v-model="renameText"
+              v-focus
+              class="min-w-0 flex-1 rounded border bg-background px-1.5 py-0.5 font-medium"
+              maxlength="200"
+              aria-label="Nom de la session"
+              @keydown.enter.prevent="commitRename"
+              @keydown.esc.prevent="store.renaming = null"
+              @blur="commitRename"
+            />
+            <span v-else class="min-w-0 truncate font-medium" :title="store.selected.title + ' (double-clic pour renommer)'" @dblclick="store.renaming = store.selected.id">{{ store.selected.title }}</span>
             <span v-if="store.selected.createdBy" class="hidden truncate text-muted-foreground xl:inline">par {{ store.userName(store.selected.createdBy) }}</span>
             <!-- everything on the right gives way before it can overlap the title -->
             <div class="ml-auto flex min-w-0 items-center justify-end gap-2 overflow-hidden">

@@ -4,7 +4,7 @@ import { existsSync } from "node:fs";
 import { mkdir, open, readFile, realpath, rmdir, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { Readable, Writable } from "node:stream";
-import * as acp from "@agentclientprotocol/sdk";
+import * as acp from "@agentclientprotocol/sdk/unstable";
 import type { AgentProvider } from "@maalem/ext-api";
 import { applyQueueEvent, decide, describeGate, type CheckDef, type GateOutcome, toolCallPaths, type ApprovalRule, foldPromptQueue, MAX_QUEUED_PROMPTS, type MountInfo, type QueuedPrompt, type QuotaPoolInfo, type RepoInfo, type SessionEvent, type SessionState, type SessionSummary } from "@maalem/protocol";
 import { listCheckout, readConfined, type CheckoutFiles } from "./browse.js";
@@ -333,6 +333,7 @@ export class Session {
       .onNotification(acp.methods.client.session.update, ({ params }) => {
         if (this.replaying) return; // history we already stored
         this.emit("update", params.update);
+        this.adoptAgentTitle(params.update);
       });
     // agents that push their account quota bring their own (unstable, custom) notification
     if (provider.quota) {
@@ -574,6 +575,20 @@ export class Session {
   }
 
   // ---------- human -> agent ----------
+
+  /**
+   * The agent names its own session (Claude Code's title is the one its own session list shows). It replaces the title taken from
+   * the first prompt, unless a person renamed the session or this is a reviewer session.
+   */
+  private adoptAgentTitle(update: { sessionUpdate?: string; title?: string | null }): void {
+    if (update.sessionUpdate !== "session_info_update" || typeof update.title !== "string" || this.reviewOf) return;
+    const title = update.title.trim().slice(0, 200);
+    if (!title || title === this.title || this.events.some((e) => e.kind === "renamed")) return;
+    this.setTitle(title);
+    this.onTitle?.();
+  }
+  /** Set by the app: the list of sessions changed. */
+  onTitle?: () => void;
 
   setTitle(title: string): void {
     this.title = title;

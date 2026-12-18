@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { BellRing, Check, Copy, ExternalLink, GitBranch, ListChecks, Play, Plus, Square } from "@lucide/vue";
+import { BellRing, Check, Copy, ExternalLink, GitBranch, ListChecks, Pencil, Play, Plus, Square } from "@lucide/vue";
 import { computed, ref } from "vue";
 import NewSessionForm from "./NewSessionForm.vue";
 import StateBadge from "./StateBadge.vue";
@@ -28,6 +28,7 @@ function sessionMenu(e: MouseEvent, s: (typeof store.wsSessions)[number]) {
     { separator: true },
     s.mounts[0] && { label: "Copier le nom de la branche", icon: GitBranch, action: () => copyText(s.mounts[0]!.branch, "Branche copiée") },
     { label: "Copier le chemin du worktree", icon: Copy, action: () => copyText(s.cwd, "Chemin copié") },
+    { label: "Renommer", icon: Pencil, action: () => (store.select(s.id), (store.renaming = s.id), emit("picked", s.id)) },
     { label: "Copier le titre", icon: Copy, action: () => copyText(s.title, "Titre copié") },
   ]);
 }
