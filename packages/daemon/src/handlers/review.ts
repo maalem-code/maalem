@@ -1,10 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { can } from "../auth.js";
-import { formatReview } from "../review.js";
+import { DEFAULT_AGENT } from "../builtin.js";
+import { formatReview, formatReviewerPrompt } from "../review.js";
+import { Session } from "../session.js";
 import type { Handlers } from "./types.js";
 
 /** Review comments on a session's diff, and sending them to the agent. */
-export const reviewHandlers: Handlers<"comment_add" | "comment_delete" | "comment_status" | "review_send"> = {
+export const reviewHandlers: Handlers<"comment_add" | "comment_delete" | "comment_status" | "review_send" | "review_start"> = {
   comment_add(m, { app, me, s }) {
     app.store.insertComment({
       id: randomUUID(), session: s.id, path: m.path, side: m.side, line: m.line, lineText: m.lineText,
@@ -15,7 +17,7 @@ export const reviewHandlers: Handlers<"comment_add" | "comment_delete" | "commen
   },
   comment_delete(m, { app, me, s }) {
     const c = app.store.listComments(s.id).find((x) => x.id === m.id);
-    if (c && !can.deleteComment(me, c.author)) throw new Error("only the author of a comment (or an admin) can delete it");
+    if (c && !c.author?.startsWith("agent:") && !can.deleteComment(me, c.author)) throw new Error("only the author of a comment (or an admin) can delete it");
     app.store.deleteComment(s.id, m.id);
     app.pushComments(s.id);
     s.note("review_comment_deleted", { path: c?.path, line: c?.line, by: me.id });
@@ -23,6 +25,27 @@ export const reviewHandlers: Handlers<"comment_add" | "comment_delete" | "commen
   comment_status(m, { app, s }) {
     app.store.setCommentStatus(s.id, [m.id], m.status);
     app.pushComments(s.id);
+  },
+  async review_start(m, { app, me, s }) {
+    if (s.reviewOf) throw new Error("a reviewer session cannot be reviewed");
+    if (s.state === "working" || s.state === "waiting-approval") throw new Error("the agent is busy: ask for a review when the turn ends");
+    const agent = m.agent ?? DEFAULT_AGENT;
+    const provider = app.extHost.provider(agent);
+    if (!provider) throw new Error(`unknown agent "${agent}" (is its extension enabled?)`);
+    const av = await provider.availability?.();
+    if (av && !av.ok) throw new Error(`${provider.label} is not available: ${av.reason}`);
+    const parts = await s.diff();
+    if (!parts.some((p) => p.diff.trim())) throw new Error("there is nothing to review yet: the session has no change");
+    const repos = app.store.listRepos().filter((r) => s.mounts.some((x) => x.repoId === r.id));
+    const reviewer = await Session.create(repos, app.store, s.taskId, me.id, s.workspaceId, agent, undefined, s.id);
+    reviewer.setTitle(`Relecture : ${s.title}`.slice(0, 80));
+    app.track(reviewer);
+    s.note("review_requested", { by: me.id, reviewer: reviewer.id, agent });
+    app.broadcast({ t: "sessions", list: app.listSessions() });
+    for (const ev of reviewer.events) app.broadcast({ t: "event", session: reviewer.id, ev, replay: true });
+    if (reviewer.state !== "idle") return;
+    if (m.model) await reviewer.setConfigOption("model", m.model).catch((e) => reviewer.note("error", { message: `could not select the model "${m.model}": ${e instanceof Error ? e.message : String(e)}` }));
+    await reviewer.prompt(formatReviewerPrompt(parts, s.title), undefined, me.id);
   },
   review_send(m, { app, me, s, fail }) {
     const open = app.store.listComments(s.id).filter((c) => c.status === "open");

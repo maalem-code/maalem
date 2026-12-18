@@ -52,6 +52,16 @@ describe("foldAudit", () => {
   });
 });
 
+describe("reviewer agent", () => {
+  test("a proposed comment is attributed to the agent, a request to the person", () => {
+    seq = 0;
+    const e = foldAudit([ev("review_requested", { by: "u1", reviewer: "r1", agent: "claude-code" }), ev("review_comment", { path: "a.ts", line: 4, text: "unchecked null", by: "agent:r1", proposed: true })], who);
+    expect(e.map((x) => x.text)).toEqual(["Lionel a demandé une relecture à un agent (claude-code)", "Un agent relecteur a proposé un commentaire sur a.ts:4"]);
+    expect(e[1]!.actor).toEqual({ kind: "agent" });
+    expect(sessionFacts([ev("review_comment", { path: "a.ts", line: 1, text: "x", by: "agent:r1", proposed: true })]).reviewComments).toBe(0);
+  });
+});
+
 describe("auditMarkdown", () => {
   test("lists entries oldest first with their detail", () => {
     const md = auditMarkdown("Session démo", [{ title: "Session démo", entries: foldAudit(story(), who) }], Date.UTC(2026, 11, 18, 12, 0));

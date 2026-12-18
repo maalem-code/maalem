@@ -26,6 +26,8 @@ export interface SessionRow {
   agent?: string | null;
   /** Sessions started together on the same prompt share a race id (see `race_keep`). */
   race_id?: string | null;
+  /** Reviewer sessions: the session under review. */
+  review_of?: string | null;
 }
 
 export interface MountRow {
@@ -258,6 +260,30 @@ export const MIGRATIONS: Migration[] = [
   `
   ALTER TABLE sessions ADD COLUMN race_id TEXT;
   `,
+  // v13: reviewer sessions, and comments proposed by an agent (the CHECK of `status` has to be rebuilt to accept `proposed`)
+  (db) => {
+    db.exec("ALTER TABLE sessions ADD COLUMN review_of TEXT");
+    db.exec(`
+      CREATE TABLE comments_v13 (
+        id         TEXT PRIMARY KEY,
+        session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+        path       TEXT NOT NULL,
+        side       TEXT NOT NULL CHECK (side IN ('old','new')),
+        line       INTEGER NOT NULL,
+        line_text  TEXT NOT NULL,
+        text       TEXT NOT NULL,
+        status     TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('proposed','open','sent','resolved')),
+        created_at INTEGER NOT NULL,
+        sent_at    INTEGER,
+        author     TEXT
+      );
+      INSERT INTO comments_v13 (id, session_id, path, side, line, line_text, text, status, created_at, sent_at, author)
+        SELECT id, session_id, path, side, line, line_text, text, status, created_at, sent_at, author FROM comments;
+      DROP TABLE comments;
+      ALTER TABLE comments_v13 RENAME TO comments;
+      CREATE INDEX comments_by_session ON comments (session_id, created_at);
+    `);
+  },
 ];
 
 export const hashToken = (t: string) => createHash("sha256").update(t).digest("hex");
@@ -308,10 +334,10 @@ export class Store {
   insertSession(r: SessionRow): void {
     this.db
       .query(
-        `INSERT INTO sessions (id, repo_root, worktree_dir, branch, base, title, state, acp_session_id, mode, created_at, updated_at, cwd, task_id, created_by, workspace_id, agent, race_id)
-         VALUES ($id, $repo_root, $worktree_dir, $branch, $base, $title, $state, $acp_session_id, $mode, $created_at, $updated_at, $cwd, $task_id, $created_by, $workspace_id, $agent, $race_id)`,
+        `INSERT INTO sessions (id, repo_root, worktree_dir, branch, base, title, state, acp_session_id, mode, created_at, updated_at, cwd, task_id, created_by, workspace_id, agent, race_id, review_of)
+         VALUES ($id, $repo_root, $worktree_dir, $branch, $base, $title, $state, $acp_session_id, $mode, $created_at, $updated_at, $cwd, $task_id, $created_by, $workspace_id, $agent, $race_id, $review_of)`,
       )
-      .run(toParams({ created_by: null, workspace_id: null, agent: null, race_id: null, ...r }));
+      .run(toParams({ created_by: null, workspace_id: null, agent: null, race_id: null, review_of: null, ...r }));
     if (r.task_id) this.setSessionTask(r.id, r.task_id);
   }
 

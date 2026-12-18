@@ -43,6 +43,7 @@ class Page {
   ws: WebSocket;
   events: Record<string, { seq: number; ts: number; kind: string; data: any }[]> = {};
   sessions: any[] = [];
+  comments: Record<string, any[]> = {};
   extensions: any;
   workspaces: any[] = [];
   rules: any[] = [];
@@ -57,6 +58,7 @@ class Page {
     this.ws.on("message", (raw) => {
       const m = JSON.parse(String(raw));
       if (m.t === "sessions") this.sessions = m.list;
+      if (m.t === "comments") this.comments[m.session] = m.list;
       else if (m.t === "extensions") this.extensions = m;
       else if (m.t === "workspaces") this.workspaces = m.list;
       else if (m.t === "rules") this.rules = m.list;
@@ -294,6 +296,33 @@ try {
   p.send({ t: "race_keep", session: keep.id });
   await p.until("keep twice refused", () => p.errors.length > 0);
   check(true, "keeping a session that is not in a race is refused", p.errors[0]);
+
+  // ---- reviewer agent: another session reads the diff and proposes comments; only a human decision makes them real
+  const nBefore = p.sessions.length;
+  p.send({ t: "create", workspaceId: ws.id, agent: "scripted", prompt: "write rv/z.txt review me please" });
+  await p.until("author session", () => p.sessions.length === nBefore + 1);
+  const author = p.sessions.find((x: any) => !p.sessions.slice(0, nBefore).some((o: any) => o.id === x.id)).id;
+  await p.until("author wrote", () => p.turnEnds(author) === 1);
+  p.send({ t: "review_start", session: author, agent: "scripted" });
+  await p.until("reviewer session", () => p.sessions.some((x: any) => x.reviewOf === author));
+  const reviewer = p.sessions.find((x: any) => x.reviewOf === author).id;
+  await p.until("reviewer done", () => p.turnEnds(reviewer) === 1);
+  await p.until("comments", () => (p.comments?.[author] ?? []).length > 0);
+  const proposed = p.comments[author] as any[];
+  check(proposed.length === 1 && proposed[0].status === "proposed" && proposed[0].author === `agent:${reviewer}` && proposed[0].path === "rv/z.txt" && proposed[0].lineText === "review me please", "the reviewer's comment is stored as proposed, authored by the agent, anchored on the diff", JSON.stringify(proposed));
+  check(p.said(reviewer).includes("ok: Recorded") && p.said(reviewer).includes("error: ") && p.said(reviewer).includes("not a file of the diff"), "a comment outside the diff is refused to the reviewer", p.said(reviewer));
+  check(!!p.sessions.find((x: any) => x.id === reviewer)?.reviewOf, "the reviewer is a session of its own, marked as a reviewer");
+  p.errors.length = 0;
+  p.send({ t: "review_send", session: author, general: "" });
+  await p.until("nothing to send", () => p.errors.length > 0);
+  check(/no open review comment/.test(p.errors[0]), "a proposed comment is not sent to the author before a human accepts it", p.errors[0]);
+  p.send({ t: "comment_status", session: author, id: proposed[0].id, status: "open" });
+  await p.until("accepted", () => p.comments[author][0].status === "open");
+  p.send({ t: "review_send", session: author, general: "" });
+  await p.until("author got the review", () => p.turnEnds(author) === 2);
+  check((p.events[author] ?? []).some((e: any) => e.kind === "user_prompt" && String(e.data.text).includes("Please add a test for this line.")), "once accepted, the comment reaches the author agent through the normal review");
+  const story = foldAudit(p.events[author] ?? [], () => "Tester").map((x) => x.text);
+  check(story.some((t) => t.includes("a demandé une relecture à un agent")) && story.some((t) => t.includes("Un agent relecteur a proposé un commentaire sur rv/z.txt")), "the audit shows who asked for the review and that the comment came from an agent", story.join(" | "));
 } catch (e) {
   failed++;
   console.log(`FAIL  ${(e as Error).message}`);

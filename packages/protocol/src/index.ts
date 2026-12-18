@@ -36,6 +36,8 @@ export const ClientMessage = z.discriminatedUnion("t", [
     /** A race: the same `prompt` runs on each racer (its own session and worktrees). Replaces `agent`; needs 2 to 4 racers and a prompt. */
     racers: z.array(z.object({ agent: z.string().regex(/^[a-z0-9][a-z0-9-]{0,40}$/), model: z.string().max(200).optional() })).min(2).max(4).optional(),
   }),
+  /** Start a reviewer session: another agent reads this session's diff and proposes review comments (status `proposed`) for a human to triage. */
+  z.object({ t: z.literal("review_start"), session: sessionId, agent: z.string().regex(/^[a-z0-9][a-z0-9-]{0,40}$/).optional(), model: z.string().max(200).optional() }),
   /** End a race: keep this session, remove the other racers' sessions and worktrees (whoever started them, or an admin). */
   z.object({ t: z.literal("race_keep"), session: sessionId }),
   /** Set (or, with `value: null`, reset) a setting. `workspaceId` for the workspace scope. User: anyone, for themselves; application and workspace: admins. */
@@ -190,7 +192,8 @@ export const ClientMessage = z.discriminatedUnion("t", [
 ]);
 export type ClientMessage = z.infer<typeof ClientMessage>;
 
-export const COMMENT_STATUSES = ["open", "sent", "resolved"] as const;
+/** `proposed`: written by a reviewer agent, waiting for a human to accept (becomes `open`) or dismiss (`resolved`); never sent to the author agent before that. */
+export const COMMENT_STATUSES = ["proposed", "open", "sent", "resolved"] as const;
 export type CommentStatus = (typeof COMMENT_STATUSES)[number];
 
 /** `side: "old"` = a deleted line (numbering of the base version); "new" = added/context line in the worktree. */
@@ -426,6 +429,8 @@ export interface SessionSummary {
   workspaceId?: string;
   /** Shared by the sessions of one race (same prompt, several agents or models) until one is kept. */
   raceId?: string;
+  /** Set on a reviewer session: the session whose diff it reviews. */
+  reviewOf?: string;
   /** Id of the agent provider running this session. */
   agent: string;
   mounts: MountInfo[];

@@ -14,9 +14,30 @@ export interface CoordHost {
   taskTitle(taskId: string): string;
   /** Something changed that clients must see. */
   changed(what: { handoffs?: boolean; contractOf?: string; sessions?: boolean }): void;
+  /** A reviewer session proposes a comment on the session it reviews; returns an error text, or undefined when it was recorded. */
+  proposeComment(reviewer: Session, c: { path: string; line: number; side: "old" | "new"; lineText: string; text: string }): Promise<string | undefined>;
   /** Daemon's loopback URL, e.g. http://127.0.0.1:4317 */
   baseUrl: string;
 }
+
+const REVIEW_TOOL: McpTool = {
+  name: "review_comment",
+  description:
+    "Reviewer sessions only. Propose ONE review comment on a line of the diff you were given. A human reads it and accepts or dismisses it; nothing reaches the author agent before that. " +
+    "Be specific and actionable (what is wrong, why, what to do), one issue per comment, and only comment on real problems: correctness, security, missing tests, unclear contracts.",
+  inputSchema: {
+    type: "object",
+    properties: {
+      path: { type: "string", description: "File path exactly as shown in the diff headers (with the repository prefix when the diff is split by repository)" },
+      line: { type: "integer", description: "Line number: of the NEW file for added or context lines, of the OLD file for deleted lines" },
+      side: { type: "string", enum: ["new", "old"], description: "old = a deleted line; new (default) = an added or unchanged line" },
+      line_text: { type: "string", description: "The text of that line, copied from the diff without its +/- sign" },
+      text: { type: "string", description: "The comment" },
+    },
+    required: ["path", "line", "line_text", "text"],
+    additionalProperties: false,
+  },
+};
 
 const TOOLS: McpTool[] = [
   {
@@ -60,7 +81,7 @@ const TOOLS: McpTool[] = [
  * each one, and only then does it reach another session's inbox or the contract.
  */
 export class Coordinator implements McpHandler {
-  readonly tools = TOOLS;
+  readonly tools = [...TOOLS, REVIEW_TOOL];
   /** Unpredictable per run: a repository cannot guess it to impersonate our tools. */
   readonly serverName = `maalem_${randomBytes(4).toString("hex")}`;
   private tokens = new Map<string, string>();
@@ -109,14 +130,24 @@ export class Coordinator implements McpHandler {
   async call(sessionId: string, tool: string, args: Record<string, unknown>): Promise<string> {
     const me = this.host.session(sessionId);
     if (!me) throw new ToolError("unknown session");
-    if (!me.taskId) throw new ToolError("This session is not attached to a task, so it has no peers and no contract. Ask the human to attach it to a task.");
-    const taskId = me.taskId;
     const str = (k: string, max = MAX_TEXT) => {
       const v = args[k];
       if (typeof v !== "string" || !v.trim()) throw new ToolError(`"${k}" is required (non-empty text)`);
       if (v.length > max) throw new ToolError(`"${k}" is too long (max ${max} characters)`);
       return v;
     };
+    if (tool === "review_comment") {
+      if (!me.reviewOf) throw new ToolError("Only a reviewer session can use review_comment.");
+      const line = args.line;
+      if (typeof line !== "number" || !Number.isInteger(line) || line < 1) throw new ToolError('"line" must be a positive integer');
+      const side = args.side === "old" ? "old" : "new";
+      const err = await this.host.proposeComment(me, { path: str("path", 500), line, side, lineText: String(args.line_text ?? "").slice(0, 500), text: str("text", 4000) });
+      if (err) throw new ToolError(err);
+      return "Recorded: the human will triage it. Continue with the next finding, or finish when you have no more.";
+    }
+    if (me.reviewOf) throw new ToolError("A reviewer session only has review_comment: it reads the diff it was given and proposes comments.");
+    if (!me.taskId) throw new ToolError("This session is not attached to a task, so it has no peers and no contract. Ask the human to attach it to a task.");
+    const taskId = me.taskId;
 
     switch (tool) {
       case "peers": {

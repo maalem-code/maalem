@@ -18,6 +18,8 @@ import { Store, repoNameFromPath } from "./store.js";
  * Everything the daemon holds in memory, and the helpers that read or change it.
  * main.ts owns the network (HTTP, WebSocket); handlers/ own what each client message does; this owns the state.
  */
+const MAX_AGENT_COMMENTS = 15;
+
 export interface App {
   port: number;
   defaultRepo: string;
@@ -123,6 +125,20 @@ export async function createApp(opts: { port: number; defaultRepo: string }): Pr
     sessions: () => [...sessions.values()],
     taskTitle: (id) => store.listTasks().find((t) => t.id === id)?.title ?? id,
     baseUrl: `http://127.0.0.1:${opts.port}`, // agents are local, whatever interface the UI is served on
+    proposeComment: async (reviewer, c) => {
+      const target = reviewer.reviewOf ? sessions.get(reviewer.reviewOf) : undefined;
+      if (!target) return "The session you review no longer exists.";
+      const by = `agent:${reviewer.id}`;
+      if (store.listComments(target.id).filter((x) => x.author === by).length >= MAX_AGENT_COMMENTS) return `You already wrote ${MAX_AGENT_COMMENTS} comments: stop here.`;
+      // only lines of files the diff touches: a reviewer cannot attach text to arbitrary files
+      const parts = await target.diff();
+      const known = new Set(parts.flatMap((p) => [...p.diff.matchAll(/^diff --git a\/(.+?) b\/(.+)$/gm)].map((m) => (parts.length > 1 ? `${p.mount}/${m[2]}` : m[2]!))));
+      if (!known.has(c.path)) return `"${c.path}" is not a file of the diff. Files: ${[...known].slice(0, 20).join(", ") || "(none)"}`;
+      store.insertComment({ id: randomUUID(), session: target.id, path: c.path, side: c.side, line: c.line, lineText: c.lineText, text: c.text.trim(), status: "proposed", createdAt: Date.now(), author: by });
+      pushComments(target.id);
+      target.note("review_comment", { path: c.path, line: c.line, side: c.side, text: c.text.slice(0, 500), by, proposed: true });
+      return undefined;
+    },
     changed: ({ handoffs, contractOf, sessions: sess }) => {
       if (handoffs) pushHandoffs();
       if (contractOf) pushContract(contractOf);

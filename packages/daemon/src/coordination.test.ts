@@ -38,6 +38,7 @@ function setup() {
     sessions: () => Object.values(sess),
     taskTitle: (id) => (id === "t1" ? "Login" : "Other"),
     changed: (w) => changes.push(Object.keys(w).join(",")),
+    proposeComment: async () => undefined,
     baseUrl: "http://127.0.0.1:1",
   });
   return { store, sess, coord, prompts, changes };
@@ -69,6 +70,22 @@ describe("MCP JSON-RPC", () => {
     expect(bad.result.content[0].text).toBe("internal error");
     expect(((await handleRpc({ id: 6, method: "tools/call", params: { name: "nope" } }, "s", h)) as any).error.code).toBe(-32602);
     expect(((await handleRpc({ id: 7, method: "weird" }, "s", h)) as any).error.code).toBe(-32601);
+  });
+});
+
+describe("Coordinator: reviewer sessions", () => {
+  test("only a reviewer can comment, and a reviewer has no other tool", async () => {
+    const { coord, sess } = setup();
+    (sess.a as any).reviewOf = "b";
+    const asked: string[] = [];
+    (coord as any).host.proposeComment = async (_r: unknown, c: { path: string }) => (asked.push(c.path), c.path === "bad.ts" ? "not a file of the diff" : undefined);
+    const args = { path: "x.ts", line: 3, line_text: "const a = 1", text: "why a constant?" };
+    await expect(coord.call("b", "review_comment", args)).rejects.toThrow("Only a reviewer session");
+    expect(await coord.call("a", "review_comment", args)).toContain("Recorded");
+    await expect(coord.call("a", "review_comment", { ...args, path: "bad.ts" })).rejects.toThrow("not a file of the diff");
+    await expect(coord.call("a", "review_comment", { ...args, line: 0 })).rejects.toThrow("positive integer");
+    await expect(coord.call("a", "peers", {})).rejects.toThrow("only has review_comment");
+    expect(asked).toEqual(["x.ts", "bad.ts"]);
   });
 });
 

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Check, ChevronDown, FileDiff, MessageSquarePlus, RotateCcw, Send, X } from "@lucide/vue";
+import { Bot, Check, ChevronDown, FileDiff, MessageSquarePlus, RotateCcw, Send, X } from "@lucide/vue";
 import { computed, reactive, ref, watch } from "vue";
 import ChecksPanel from "./ChecksPanel.vue";
 import HighlightedLine from "./HighlightedLine.vue";
@@ -68,6 +68,14 @@ const showResolved = ref(false);
 const visible = computed(() => store.sessionComments.filter((c) => showResolved.value || c.status !== "resolved"));
 const anchored = computed(() => anchorComments(files.value, visible.value));
 const commentsAt = (path: string, i: number) => anchored.value.at.get(lineKey(path, i)) ?? [];
+// reviewer agents: another session reads this diff and proposes comments for a person to triage
+const reviewers = computed(() => store.sessions.filter((s) => s.reviewOf === store.selectedId));
+const reviewAgent = ref("");
+const usableAgents = computed(() => store.agents.filter((a) => a.available));
+watch(usableAgents, (l) => { if (!l.some((a) => a.id === reviewAgent.value)) reviewAgent.value = l.find((a) => a.id === store.setting<string>("sessions.defaultAgent"))?.id ?? l.find((a) => a.id === "claude-code")?.id ?? l[0]?.id ?? ""; }, { immediate: true });
+const reviewing = computed(() => reviewers.value.some((s) => s.state === "working" || s.state === "starting"));
+const canReview = computed(() => !!store.selected && !store.selected.reviewOf && (store.selected.state === "idle" || store.selected.state === "suspended") && !reviewing.value);
+const acceptAll = () => store.proposedComments.forEach((c) => store.setCommentStatus(c.id, "open"));
 const resolvedCount = computed(() => store.sessionComments.filter((c) => c.status === "resolved").length);
 
 function startDraft(a: Anchor) {
@@ -105,10 +113,20 @@ const SIGN = { add: "+", del: "-", ctx: " ", hunk: "", meta: "" } as const;
         <FileDiff class="size-4" /> {{ files.length }} fichier(s)
         <span class="font-mono text-emerald-400">+{{ totals.adds }}</span>
         <span class="font-mono text-red-400">−{{ totals.dels }}</span>
+        <div v-if="!store.selected?.reviewOf" class="ml-auto flex items-center gap-1.5">
+          <select v-if="usableAgents.length > 1" v-model="reviewAgent" class="h-7 rounded-md border bg-background px-1.5 text-xs" title="Agent qui relit"><option v-for="a in usableAgents" :key="a.id" :value="a.id">{{ a.label }}</option></select>
+          <Button size="sm" variant="outline" class="h-7" :disabled="!canReview" :title="reviewing ? 'Une relecture est en cours' : 'Un autre agent lit ce diff et propose des commentaires que vous triez'" @click="store.startReview(reviewAgent)"><Bot class="size-4" /> {{ reviewing ? "Relecture en cours…" : "Faire relire par un agent" }}</Button>
+        </div>
+        <span v-else class="ml-auto text-xs">Session relectrice : ses commentaires arrivent dans la session relue.</span>
+      </div>
+      <div v-if="reviewers.length" class="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+        Relectures :
+        <button v-for="r in reviewers" :key="r.id" type="button" class="flex items-center gap-1 rounded border px-1.5 py-0.5 hover:bg-accent" @click="store.select(r.id)"><Bot class="size-3" /> {{ store.agents.find((a) => a.id === r.agent)?.label ?? r.agent }} · {{ r.state === "working" || r.state === "starting" ? "travaille…" : "terminée" }}</button>
       </div>
       <div v-if="store.sessionComments.length" class="sticky top-0 z-20 flex flex-col gap-2 rounded-lg border bg-card/95 p-3 shadow-lg backdrop-blur">
         <div class="flex flex-wrap items-center gap-2 text-sm">
           <MessageSquarePlus class="size-4 text-amber-400" />
+          <span v-if="store.proposedComments.length" class="flex items-center gap-1.5 rounded bg-violet-500/15 px-1.5 py-0.5 text-violet-300"><Bot class="size-3.5" /> {{ store.proposedComments.length }} proposé(s) par un agent <button type="button" class="underline" @click="acceptAll">Tout accepter</button></span>
           <span>{{ store.openComments.length }} à envoyer</span>
           <span class="text-muted-foreground">· {{ store.sessionComments.filter((c) => c.status === "sent").length }} envoyé(s)</span>
           <label v-if="resolvedCount" class="ml-auto flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground">
@@ -130,8 +148,12 @@ const SIGN = { add: "+", del: "-", ctx: " ", hunk: "", meta: "" } as const;
               <p v-if="c.author" class="text-[11px] text-muted-foreground">{{ store.userName(c.author) }}</p>
               <p class="whitespace-pre-wrap break-words text-sm">{{ c.text }}</p>
             </div>
-            <Badge variant="outline" class="text-[10px]">{{ c.status === "sent" ? "envoyé" : c.status === "resolved" ? "résolu" : "à envoyer" }}</Badge>
-            <button v-if="c.status !== 'resolved'" type="button" class="text-muted-foreground hover:text-foreground" title="Marquer comme résolu" @click="store.setCommentStatus(c.id, 'resolved')"><Check class="size-4" /></button>
+            <Badge variant="outline" class="text-[10px]">{{ c.status === "proposed" ? "proposé" : c.status === "sent" ? "envoyé" : c.status === "resolved" ? "résolu" : "à envoyer" }}</Badge>
+            <template v-if="c.status === 'proposed'">
+                  <button type="button" class="flex shrink-0 items-center gap-1 self-start whitespace-nowrap rounded border px-1.5 py-0.5 text-[11px] text-emerald-400 hover:bg-accent" title="Garder ce commentaire : il sera envoyé à l'agent avec votre revue" @click="store.setCommentStatus(c.id, 'open')"><Check class="size-3.5" /> Accepter</button>
+                  <button type="button" class="flex shrink-0 items-center gap-1 self-start whitespace-nowrap rounded border px-1.5 py-0.5 text-[11px] text-muted-foreground hover:bg-accent" title="Écarter ce commentaire" @click="store.setCommentStatus(c.id, 'resolved')"><X class="size-3.5" /> Écarter</button>
+                </template>
+                <button v-else-if="c.status !== 'resolved'" type="button" class="text-muted-foreground hover:text-foreground" title="Marquer comme résolu" @click="store.setCommentStatus(c.id, 'resolved')"><Check class="size-4" /></button>
             <button v-else type="button" class="text-muted-foreground hover:text-foreground" title="Rouvrir" @click="store.setCommentStatus(c.id, 'open')"><RotateCcw class="size-4" /></button>
             <button type="button" class="text-muted-foreground hover:text-foreground" title="Supprimer" @click="store.removeComment(c.id)"><X class="size-4" /></button>
           </div>
@@ -168,16 +190,20 @@ const SIGN = { add: "+", del: "-", ctx: " ", hunk: "", meta: "" } as const;
               <div
                 v-for="{ comment: c, moved } in commentsAt(f.path, i)"
                 :key="c.id"
-                :class="cn('flex gap-2 border-y px-4 py-2 font-sans text-sm', c.status === 'open' ? 'border-amber-500/30 bg-amber-500/10' : c.status === 'sent' ? 'border-sky-500/30 bg-sky-500/10' : 'border-border bg-muted/30 opacity-70')"
+                :class="cn('flex gap-2 border-y px-4 py-2 font-sans text-sm', c.status === 'proposed' ? 'border-violet-500/40 bg-violet-500/10' : c.status === 'open' ? 'border-amber-500/30 bg-amber-500/10' : c.status === 'sent' ? 'border-sky-500/30 bg-sky-500/10' : 'border-border bg-muted/30 opacity-70')"
               >
-                <MessageSquarePlus class="mt-0.5 size-4 shrink-0" :class="c.status === 'open' ? 'text-amber-400' : c.status === 'sent' ? 'text-sky-400' : 'text-muted-foreground'" />
+                <MessageSquarePlus class="mt-0.5 size-4 shrink-0" :class="c.status === 'proposed' ? 'text-violet-400' : c.status === 'open' ? 'text-amber-400' : c.status === 'sent' ? 'text-sky-400' : 'text-muted-foreground'" />
                 <div class="min-w-0 flex-1">
                   <p v-if="c.author" class="text-[11px] text-muted-foreground">{{ store.userName(c.author) }}</p>
                   <p class="whitespace-pre-wrap break-words">{{ c.text }}</p>
                   <p v-if="moved" class="mt-0.5 text-[11px] text-muted-foreground">ligne déplacée (commentée à la ligne {{ c.line }})</p>
                 </div>
-                <Badge variant="outline" class="h-5 text-[10px]">{{ c.status === "sent" ? "envoyé" : c.status === "resolved" ? "résolu" : "à envoyer" }}</Badge>
-                <button v-if="c.status !== 'resolved'" type="button" class="text-muted-foreground hover:text-foreground" title="Marquer comme résolu" @click="store.setCommentStatus(c.id, 'resolved')"><Check class="size-4" /></button>
+                <Badge variant="outline" class="h-5 text-[10px]">{{ c.status === "proposed" ? "proposé" : c.status === "sent" ? "envoyé" : c.status === "resolved" ? "résolu" : "à envoyer" }}</Badge>
+                <template v-if="c.status === 'proposed'">
+                  <button type="button" class="flex shrink-0 items-center gap-1 self-start whitespace-nowrap rounded border px-1.5 py-0.5 text-[11px] text-emerald-400 hover:bg-accent" title="Garder ce commentaire : il sera envoyé à l'agent avec votre revue" @click="store.setCommentStatus(c.id, 'open')"><Check class="size-3.5" /> Accepter</button>
+                  <button type="button" class="flex shrink-0 items-center gap-1 self-start whitespace-nowrap rounded border px-1.5 py-0.5 text-[11px] text-muted-foreground hover:bg-accent" title="Écarter ce commentaire" @click="store.setCommentStatus(c.id, 'resolved')"><X class="size-3.5" /> Écarter</button>
+                </template>
+                <button v-else-if="c.status !== 'resolved'" type="button" class="text-muted-foreground hover:text-foreground" title="Marquer comme résolu" @click="store.setCommentStatus(c.id, 'resolved')"><Check class="size-4" /></button>
                 <button v-else type="button" class="text-muted-foreground hover:text-foreground" title="Rouvrir" @click="store.setCommentStatus(c.id, 'open')"><RotateCcw class="size-4" /></button>
                 <button type="button" class="text-muted-foreground hover:text-foreground" title="Supprimer" @click="store.removeComment(c.id)"><X class="size-4" /></button>
               </div>

@@ -27,7 +27,7 @@ type Who = (userId: string) => string;
 type D = Record<string, unknown>;
 
 const str = (v: unknown, max = 400) => (typeof v === "string" ? (v.length > max ? `${v.slice(0, max)}…` : v) : undefined);
-const user = (id: unknown): AuditActor => (typeof id === "string" && id ? { kind: "user", id } : { kind: "system" });
+const user = (id: unknown): AuditActor => (typeof id === "string" && id.startsWith("agent:") ? { kind: "agent" } : typeof id === "string" && id ? { kind: "user", id } : { kind: "system" });
 const toolTitle = (tc: unknown) => str((tc as { title?: string; kind?: string } | undefined)?.title ?? (tc as { kind?: string } | undefined)?.kind, 120) ?? "une action";
 const DELIVERY: Record<string, string> = { commit: "a validé les changements (commit)", push: "a poussé la branche", pr: "a ouvert une pull request", merge: "a fusionné dans le dépôt source" };
 
@@ -41,7 +41,7 @@ export function foldAudit(events: Ev[], who: Who = (id) => id): AuditEntry[] {
   const checks = new Map<string, { name: string; mount: string }>();
   let tools: Record<string, number> = {};
   const add = (e: Ev, actor: AuditActor, category: AuditCategory, text: string, detail?: string) => out.push({ seq: e.seq, ts: e.ts, actor, category, text, ...(detail ? { detail } : {}) });
-  const name = (a: AuditActor) => (a.kind === "user" ? who(a.id) : "Maalem");
+  const name = (a: AuditActor) => (a.kind === "user" ? who(a.id) : a.kind === "agent" ? "Un agent relecteur" : "Maalem");
 
   for (const e of events) {
     const d = (e.data ?? {}) as D;
@@ -103,7 +103,12 @@ export function foldAudit(events: Ev[], who: Who = (id) => id): AuditEntry[] {
       }
       case "review_comment": {
         const a = user(d.by);
-        add(e, a, "review", `${name(a)} a commenté ${String(d.path)}${d.line ? `:${String(d.line)}` : ""}`, str(d.text));
+        add(e, a, "review", `${name(a)} a ${d.proposed ? "proposé un commentaire sur" : "commenté"} ${String(d.path)}${d.line ? `:${String(d.line)}` : ""}`, str(d.text));
+        break;
+      }
+      case "review_requested": {
+        const a = user(d.by);
+        add(e, a, "review", `${name(a)} a demandé une relecture à un agent${d.agent ? ` (${String(d.agent)})` : ""}`);
         break;
       }
       case "review_comment_deleted": {
@@ -192,7 +197,7 @@ export function sessionFacts(events: Ev[]): SessionSummaryFacts {
       else f.approvals.allowed++;
     } else if (e.kind === "auto_approved" && d.rule) f.approvals.byRule++;
     else if (e.kind === "auto_denied" && d.rule) f.approvals.refusedByRule++;
-    else if (e.kind === "review_comment") f.reviewComments++;
+    else if (e.kind === "review_comment" && !d.proposed) f.reviewComments++;
     else if (e.kind === "turn_end") f.turns++;
     else if (e.kind === "update" && (d as { sessionUpdate?: string }).sessionUpdate === "tool_call") f.toolCalls++;
     else if (e.kind === "check_override") f.overrides.push({ reason: String(d.reason ?? ""), ...(typeof d.by === "string" ? { by: d.by } : {}) });

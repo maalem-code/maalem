@@ -67,6 +67,8 @@ export class Session {
   taskId?: string;
   workspaceId?: string;
   raceId?: string;
+  /** A reviewer session: the id of the session whose diff it reads. */
+  reviewOf?: string;
 
   private listeners = new Set<(e: SessionEvent) => void>();
   private stateListeners = new Set<() => void>();
@@ -97,6 +99,7 @@ export class Session {
     this.taskId = row.task_id ?? undefined;
     this.workspaceId = row.workspace_id ?? undefined;
     this.raceId = row.race_id ?? undefined;
+    this.reviewOf = row.review_of ?? undefined;
     const repoPath = new Map(store.listRepos().map((r) => [r.id, r.path]));
     this.mounts = store.listMounts(row.id).map((m) => ({
       name: m.name, repoId: m.repo_id, repoRoot: repoPath.get(m.repo_id) ?? row.repo_root, dir: m.worktree_dir, branch: m.branch, base: m.base,
@@ -109,7 +112,7 @@ export class Session {
    * One repo: the agent runs inside its worktree. Several: in a folder holding one worktree per repo
    * (`<data>/sessions/<id>/<repoName>`), so paths are `<repoName>/<path>`.
    */
-  static async create(repos: RepoInfo[], store: Store, taskId?: string, createdBy?: string, workspaceId?: string, agentId = "claude-code", raceId?: string): Promise<Session> {
+  static async create(repos: RepoInfo[], store: Store, taskId?: string, createdBy?: string, workspaceId?: string, agentId = "claude-code", raceId?: string, reviewOf?: string): Promise<Session> {
     if (!repos.length) throw new Error("a session needs at least one repository");
     const id = randomUUID().slice(0, 8);
     const multi = repos.length > 1;
@@ -145,6 +148,7 @@ export class Session {
       workspace_id: workspaceId ?? null,
       agent: agentId,
       race_id: raceId ?? null,
+      review_of: reviewOf ?? null,
     };
     store.insertSession(row);
     for (const m of made) store.insertMount(id, { name: m.name, repo_id: m.repoId, worktree_dir: m.dir, branch: m.branch, base: m.base });
@@ -232,6 +236,7 @@ export class Session {
       taskId: this.taskId,
       ...(this.workspaceId ? { workspaceId: this.workspaceId } : {}),
       ...(this.raceId ? { raceId: this.raceId } : {}),
+      ...(this.reviewOf ? { reviewOf: this.reviewOf } : {}),
       agent: this.agentId,
       mounts: this.mountInfos(),
       cwd: this.cwd,
@@ -535,6 +540,11 @@ export class Session {
   }
 
   // ---------- human -> agent ----------
+
+  setTitle(title: string): void {
+    this.title = title;
+    this.store.updateSession(this.id, { title });
+  }
 
   /** `onAccepted` runs once the prompt is really on its way (agent ready, turn about to start). */
   async prompt(text: string, onAccepted?: () => void, by?: string): Promise<void> {
