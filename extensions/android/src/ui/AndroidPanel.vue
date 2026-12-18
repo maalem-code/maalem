@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ArrowLeft, Circle, Home, Play, Power, RefreshCw, Square, Volume1, Volume2 } from "@lucide/vue";
+import { ArrowLeft, Circle, Globe, Home, Keyboard, Play, Power, Square, Terminal, Volume1, Volume2 } from "@lucide/vue";
 import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from "vue";
 import type { UiApi } from "@maalem/ext-api";
 import { Button } from "@/components/ui/button";
@@ -51,7 +51,15 @@ const serial = ref("");
 const device = computed(() => status.value?.devices.find((d) => d.serial === serial.value));
 const apks = computed(() => apkList.value);
 const log = computed(() => logs.value[serial.value] ?? "");
-const showLog = ref(false);
+const apkPath = ref("");
+const panel = ref<"" | "text" | "url" | "log">("");
+const toggle = (p: "text" | "url" | "log") => {
+  panel.value = panel.value === p ? "" : p;
+  if (panel.value === "log" && serial.value) fetchLog(serial.value);
+};
+watch(apkList, (l) => {
+  if (!l.some((a) => a.path === apkPath.value)) apkPath.value = l[0]?.path ?? "";
+});
 const text = ref("");
 const url = ref("");
 const frame = ref("");
@@ -148,106 +156,84 @@ const kb = (n: number) => (n > 1e6 ? `${(n / 1e6).toFixed(1)} Mo` : `${Math.ceil
 </script>
 
 <template>
-  <div class="flex h-full min-h-0 flex-col p-3 text-sm">
+  <div class="flex h-full min-h-0 flex-col p-2 text-sm">
     <p v-if="!status" class="text-muted-foreground">Recherche du SDK Android…</p>
     <p v-else-if="!status.available" class="text-muted-foreground">{{ status.reason }}</p>
-    <!-- device bar -->
-    <div v-else class="flex min-h-0 flex-1 flex-col gap-3">
-      <div class="flex flex-wrap items-center gap-x-4 gap-y-2 border-b pb-3">
-        <label class="flex items-center gap-2 text-xs">
-          <span class="font-medium uppercase tracking-wide text-muted-foreground">Appareil</span>
-          <select v-if="status.devices.length" v-model="serial" class="h-8 rounded-md border bg-background px-2 text-xs">
-            <option v-for="d in status.devices" :key="d.serial" :value="d.serial">{{ d.avd ?? d.model ?? d.serial }} · {{ d.serial }} · {{ d.booted ? "prêt" : d.state }}</option>
-          </select>
-          <span v-else class="text-muted-foreground">aucun</span>
-        </label>
+    <div v-else class="flex min-h-0 flex-1 flex-col gap-2">
+      <!-- device bar: device, emulators, APK -->
+      <div class="flex flex-wrap items-center gap-x-3 gap-y-1 border-b pb-2 text-xs">
+        <select v-if="status.devices.length" v-model="serial" title="Appareil" class="h-7 rounded-md border bg-background px-2 text-xs">
+          <option v-for="d in status.devices" :key="d.serial" :value="d.serial">{{ d.avd ?? d.model ?? d.serial }} · {{ d.booted ? "prêt" : d.state }}</option>
+        </select>
+        <span v-else class="text-muted-foreground">Aucun appareil</span>
         <ul class="flex flex-wrap items-center gap-2">
-          <li v-for="a in status.avds" :key="a" class="flex items-center gap-1.5 text-xs">
+          <li v-for="a in status.avds" :key="a" class="flex items-center gap-1.5">
             <Circle :class="cn('size-2 shrink-0', running(a) ? 'fill-emerald-500 text-emerald-500' : 'text-muted-foreground')" />
             <span class="font-mono" :title="a">{{ a }}</span>
             <Button v-if="!running(a)" size="sm" variant="outline" class="h-6 px-2" @click="startAvd(a)"><Play class="size-3" /> Démarrer</Button>
             <Button v-else-if="status.devices.find((d) => d.avd === a)" size="sm" variant="ghost" class="h-6 px-2" title="Éteindre l'émulateur" @click="stopDevice(status.devices.find((d) => d.avd === a)!.serial)"><Square class="size-3" /> Éteindre</Button>
           </li>
-          <li v-if="!status.avds.length" class="text-xs text-muted-foreground">Aucun AVD. Créez-en un avec Android Studio ou <code>avdmanager</code>.</li>
+          <li v-if="!status.avds.length" class="text-muted-foreground">Aucun AVD. Créez-en un avec Android Studio ou <code>avdmanager</code>.</li>
         </ul>
-      </div>
-      <div class="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto">
-      <!-- the screen -->
-      <div class="flex min-w-0 shrink-0 flex-col items-center justify-center gap-2">
-        <div v-if="!device" class="text-center text-muted-foreground">
-          <p>Aucun appareil connecté.</p>
-          <p class="text-xs">Démarrez un émulateur dans la barre ci-dessus.</p>
+        <div v-if="device?.booted" class="ml-auto flex min-w-0 items-center gap-1">
+          <select v-model="apkPath" :disabled="!apks.length" title="APK compilé par la session" class="h-7 min-w-0 max-w-64 rounded-md border bg-background px-2 text-xs" @focus="findApks()">
+            <option v-if="!apks.length" value="">Aucun .apk dans les worktrees</option>
+            <option v-for="a in apks" :key="a.path" :value="a.path">{{ a.path.split("/").slice(-3).join("/") }} ({{ kb(a.size) }})</option>
+          </select>
+          <Button size="sm" variant="outline" class="h-7 px-2" :disabled="!apkPath" @click="install(device!.serial, apkPath)">Installer</Button>
         </div>
-        <div v-else-if="!device.booted" class="text-muted-foreground">{{ device.state === "device" ? "Démarrage de l'appareil…" : `Appareil ${device.state}` }}</div>
-        <template v-else>
-          <img
-            v-if="frame"
-            ref="img"
-            :src="frame"
-            alt="Écran de l'appareil"
-            draggable="false"
-            class="max-h-[70vh] max-w-full cursor-pointer select-none rounded-[1.5rem] border-4 border-zinc-700 object-contain shadow-lg"
-            style="touch-action: none"
-            @pointerdown.prevent="onDown"
-            @pointerup.prevent="onUp"
-          />
-          <p v-else class="text-muted-foreground">Capture de l'écran…</p>
-          <p v-if="frameError" class="text-xs text-destructive">{{ frameError }}</p>
-        </template>
       </div>
 
-      <!-- controls -->
-      <div v-if="device?.booted" class="flex w-full max-w-xl shrink-0 flex-col gap-3 self-center">
-        <template v-if="true">
-          <section>
-            <h3 class="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">Touches</h3>
-            <div class="flex flex-wrap gap-1">
-              <Button size="sm" variant="outline" class="h-7" title="Retour" @click="key('back')"><ArrowLeft class="size-3.5" /></Button>
-              <Button size="sm" variant="outline" class="h-7" title="Accueil" @click="key('home')"><Home class="size-3.5" /></Button>
-              <Button size="sm" variant="outline" class="h-7" title="Applications récentes" @click="key('recents')"><Square class="size-3.5" /></Button>
-              <Button size="sm" variant="outline" class="h-7" title="Volume −" @click="key('volume_down')"><Volume1 class="size-3.5" /></Button>
-              <Button size="sm" variant="outline" class="h-7" title="Volume +" @click="key('volume_up')"><Volume2 class="size-3.5" /></Button>
-              <Button size="sm" variant="outline" class="h-7" title="Bouton marche" @click="key('power')"><Power class="size-3.5" /></Button>
-            </div>
-          </section>
-          <section>
-            <h3 class="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">Saisie</h3>
-            <form class="flex gap-1" @submit.prevent="sendText">
-              <input v-model="text" placeholder="Texte à taper (champ actif)" class="h-7 min-w-0 flex-1 rounded-md border bg-background px-2 text-xs" />
-              <Button size="sm" type="submit" variant="outline" class="h-7">Taper</Button>
-            </form>
-            <p class="mt-1 text-[11px] text-muted-foreground">Lettres, chiffres, espace et . , _ @ : / + = - seulement.</p>
-          </section>
-          <section>
-            <h3 class="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">Ouvrir une adresse</h3>
-            <form class="flex gap-1" @submit.prevent="openUrl">
-              <input v-model="url" placeholder="http://localhost:3000" class="h-7 min-w-0 flex-1 rounded-md border bg-background px-2 text-xs" />
-              <Button size="sm" type="submit" variant="outline" class="h-7">Ouvrir</Button>
-            </form>
-            <p class="mt-1 text-[11px] text-muted-foreground">« localhost » devient 10.0.2.2 (la machine du daemon) dans l'émulateur.</p>
-          </section>
-          <section>
-            <h3 class="mb-1 flex items-center text-xs font-medium uppercase tracking-wide text-muted-foreground">
-              APK de la session
-              <button type="button" class="ml-auto rounded p-0.5 hover:bg-accent" title="Relire" @click="findApks()"><RefreshCw class="size-3" /></button>
-            </h3>
-            <ul class="flex flex-col gap-1">
-              <li v-for="a in apks" :key="a.path" class="flex items-center gap-2 text-xs">
-                <span class="min-w-0 flex-1 truncate font-mono" :title="a.path">{{ a.path.split("/").slice(-3).join("/") }}</span>
-                <span class="shrink-0 text-muted-foreground">{{ kb(a.size) }}</span>
-                <Button size="sm" variant="outline" class="h-6 px-2" @click="install(device!.serial, a.path)">Installer</Button>
-              </li>
-              <li v-if="!apks.length" class="text-xs text-muted-foreground">Aucun .apk dans les worktrees. Demandez à l'agent de compiler l'application.</li>
-            </ul>
-          </section>
-          <section>
-            <Button size="sm" variant="ghost" class="h-7 px-2" @click="(showLog = !showLog), showLog && fetchLog(device!.serial)">{{ showLog ? "Masquer" : "Voir" }} le logcat</Button>
-            <Button v-if="showLog" size="sm" variant="ghost" class="h-7 px-2" @click="fetchLog(device!.serial)"><RefreshCw class="size-3" /></Button>
-            <pre v-if="showLog" class="mt-1 max-h-64 overflow-auto rounded border bg-muted/30 p-2 text-[10px] leading-4">{{ log || "…" }}</pre>
-          </section>
-        </template>
+      <div class="flex min-h-0 flex-1 gap-2">
+        <!-- the screen: takes everything left -->
+        <div class="flex min-h-0 min-w-0 flex-1 flex-col items-center justify-center gap-1">
+          <div v-if="!device" class="text-center text-muted-foreground">
+            <p>Aucun appareil connecté.</p>
+            <p class="text-xs">Démarrez un émulateur dans la barre ci-dessus.</p>
+          </div>
+          <div v-else-if="!device.booted" class="text-muted-foreground">{{ device.state === "device" ? "Démarrage de l'appareil…" : `Appareil ${device.state}` }}</div>
+          <template v-else>
+            <img
+              v-if="frame"
+              ref="img"
+              :src="frame"
+              alt="Écran de l'appareil"
+              draggable="false"
+              class="min-h-0 max-h-full max-w-full cursor-pointer select-none rounded-[1.5rem] border-4 border-zinc-700 object-contain shadow-lg"
+              style="touch-action: none"
+              @pointerdown.prevent="onDown"
+              @pointerup.prevent="onUp"
+            />
+            <p v-else class="text-muted-foreground">Capture de l'écran…</p>
+            <p v-if="frameError" class="text-xs text-destructive">{{ frameError }}</p>
+          </template>
+        </div>
+
+        <!-- vertical controls -->
+        <div v-if="device?.booted" class="flex w-8 shrink-0 flex-col items-center gap-1">
+          <Button size="icon" variant="outline" class="size-7" title="Retour" @click="key('back')"><ArrowLeft class="size-3.5" /></Button>
+          <Button size="icon" variant="outline" class="size-7" title="Accueil" @click="key('home')"><Home class="size-3.5" /></Button>
+          <Button size="icon" variant="outline" class="size-7" title="Applications récentes" @click="key('recents')"><Square class="size-3.5" /></Button>
+          <Button size="icon" variant="outline" class="size-7" title="Volume +" @click="key('volume_up')"><Volume2 class="size-3.5" /></Button>
+          <Button size="icon" variant="outline" class="size-7" title="Volume −" @click="key('volume_down')"><Volume1 class="size-3.5" /></Button>
+          <Button size="icon" variant="outline" class="size-7" title="Bouton marche" @click="key('power')"><Power class="size-3.5" /></Button>
+          <div class="my-1 h-px w-5 bg-border" />
+          <Button size="icon" :variant="panel === 'text' ? 'secondary' : 'ghost'" class="size-7" title="Saisir du texte" @click="toggle('text')"><Keyboard class="size-3.5" /></Button>
+          <Button size="icon" :variant="panel === 'url' ? 'secondary' : 'ghost'" class="size-7" title="Ouvrir une adresse" @click="toggle('url')"><Globe class="size-3.5" /></Button>
+          <Button size="icon" :variant="panel === 'log' ? 'secondary' : 'ghost'" class="size-7" title="Logcat" @click="toggle('log')"><Terminal class="size-3.5" /></Button>
+        </div>
       </div>
-    </div>
+
+      <!-- hidden by default: opened from the side buttons -->
+      <form v-if="device?.booted && panel === 'text'" class="flex gap-1" @submit.prevent="sendText">
+        <input v-model="text" placeholder="Texte à taper (champ actif)" title="Lettres, chiffres, espace et . , _ @ : / + = - seulement." class="h-7 min-w-0 flex-1 rounded-md border bg-background px-2 text-xs" />
+        <Button size="sm" type="submit" variant="outline" class="h-7">Taper</Button>
+      </form>
+      <form v-if="device?.booted && panel === 'url'" class="flex gap-1" @submit.prevent="openUrl">
+        <input v-model="url" placeholder="http://localhost:3000" title="« localhost » devient 10.0.2.2 (la machine du daemon) dans l'émulateur." class="h-7 min-w-0 flex-1 rounded-md border bg-background px-2 text-xs" />
+        <Button size="sm" type="submit" variant="outline" class="h-7">Ouvrir</Button>
+      </form>
+      <pre v-if="device?.booted && panel === 'log'" class="max-h-40 shrink-0 overflow-auto rounded border bg-muted/30 p-2 text-[10px] leading-4">{{ log || "…" }}</pre>
     </div>
   </div>
 </template>
