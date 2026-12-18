@@ -33,7 +33,11 @@ export const ClientMessage = z.discriminatedUnion("t", [
     prompt: z.string().optional(),
     /** Which agent runs the session (an id offered by an extension); default: Claude Code. */
     agent: z.string().regex(/^[a-z0-9][a-z0-9-]{0,40}$/).optional(),
+    /** A race: the same `prompt` runs on each racer (its own session and worktrees). Replaces `agent`; needs 2 to 4 racers and a prompt. */
+    racers: z.array(z.object({ agent: z.string().regex(/^[a-z0-9][a-z0-9-]{0,40}$/), model: z.string().max(200).optional() })).min(2).max(4).optional(),
   }),
+  /** End a race: keep this session, remove the other racers' sessions and worktrees (whoever started them, or an admin). */
+  z.object({ t: z.literal("race_keep"), session: sessionId }),
   /** Set (or, with `value: null`, reset) a setting. `workspaceId` for the workspace scope. User: anyone, for themselves; application and workspace: admins. */
   z.object({ t: z.literal("setting_set"), scope: z.enum(["application", "user", "workspace"]), key: z.string().min(1).max(100), value: z.union([z.boolean(), z.number(), z.string(), z.null()]), workspaceId: z.string().max(100).optional() }),
   /** Workspaces: a named set of repositories; sessions and tasks live inside one. Managed by admins. */
@@ -420,6 +424,8 @@ export interface SessionSummary {
   title: string;
   taskId?: string;
   workspaceId?: string;
+  /** Shared by the sessions of one race (same prompt, several agents or models) until one is kept. */
+  raceId?: string;
   /** Id of the agent provider running this session. */
   agent: string;
   mounts: MountInfo[];

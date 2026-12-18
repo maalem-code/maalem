@@ -81,9 +81,11 @@ describe("schema versions", () => {
     const db = new Database(path.join(dir, "maalem.db"));
     const previous = MIGRATIONS.length - 1;
     const last = MIGRATIONS[previous];
-    const created = typeof last === "string" ? /CREATE TABLE (\w+)/.exec(last)?.[1] : undefined;
-    if (!created) throw new Error("this test undoes the last migration: make it a plain CREATE TABLE, or adapt the test");
-    db.exec(`DROP TABLE ${created}; PRAGMA user_version = ${previous}`); // undo the last migration
+    const sql = typeof last === "string" ? last : "";
+    const table = /CREATE TABLE (\w+)/.exec(sql)?.[1];
+    const column = /ALTER TABLE (\w+) ADD COLUMN (\w+)/.exec(sql);
+    if (!table && !column) throw new Error("this test undoes the last migration: make it a plain CREATE TABLE or ADD COLUMN, or adapt the test");
+    db.exec(`${table ? `DROP TABLE ${table}` : `ALTER TABLE ${column![1]} DROP COLUMN ${column![2]}`}; PRAGMA user_version = ${previous}`); // undo the last migration
     db.close();
     const upgraded = new Store(dir);
     expect(existsSync(path.join(dir, `maalem.db.before-v${previous}`))).toBe(true);

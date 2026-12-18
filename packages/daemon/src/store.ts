@@ -24,6 +24,8 @@ export interface SessionRow {
   workspace_id?: string | null;
   /** Id of the agent provider; null on rows from before extensions (Claude Code). */
   agent?: string | null;
+  /** Sessions started together on the same prompt share a race id (see `race_keep`). */
+  race_id?: string | null;
 }
 
 export interface MountRow {
@@ -252,6 +254,10 @@ export const MIGRATIONS: Migration[] = [
     created_at INTEGER NOT NULL
   );
   `,
+  // v12: races (the same prompt on several sessions)
+  `
+  ALTER TABLE sessions ADD COLUMN race_id TEXT;
+  `,
 ];
 
 export const hashToken = (t: string) => createHash("sha256").update(t).digest("hex");
@@ -302,11 +308,15 @@ export class Store {
   insertSession(r: SessionRow): void {
     this.db
       .query(
-        `INSERT INTO sessions (id, repo_root, worktree_dir, branch, base, title, state, acp_session_id, mode, created_at, updated_at, cwd, task_id, created_by, workspace_id, agent)
-         VALUES ($id, $repo_root, $worktree_dir, $branch, $base, $title, $state, $acp_session_id, $mode, $created_at, $updated_at, $cwd, $task_id, $created_by, $workspace_id, $agent)`,
+        `INSERT INTO sessions (id, repo_root, worktree_dir, branch, base, title, state, acp_session_id, mode, created_at, updated_at, cwd, task_id, created_by, workspace_id, agent, race_id)
+         VALUES ($id, $repo_root, $worktree_dir, $branch, $base, $title, $state, $acp_session_id, $mode, $created_at, $updated_at, $cwd, $task_id, $created_by, $workspace_id, $agent, $race_id)`,
       )
-      .run(toParams({ created_by: null, workspace_id: null, agent: null, ...r }));
+      .run(toParams({ created_by: null, workspace_id: null, agent: null, race_id: null, ...r }));
     if (r.task_id) this.setSessionTask(r.id, r.task_id);
+  }
+
+  clearRace(id: string): void {
+    this.db.query("UPDATE sessions SET race_id = NULL WHERE id = ?").run(id);
   }
 
   updateSession(id: string, patch: Partial<Pick<SessionRow, "title" | "state" | "acp_session_id" | "mode">>): void {

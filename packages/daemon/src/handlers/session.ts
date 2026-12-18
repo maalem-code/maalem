@@ -1,6 +1,7 @@
 import type { RepoInfo, UserInfo } from "@maalem/protocol";
 import { can } from "../auth.js";
 import { DEFAULT_AGENT } from "../builtin.js";
+import { randomUUID } from "node:crypto";
 import { Session } from "../session.js";
 import type { Handlers } from "./types.js";
 
@@ -12,7 +13,7 @@ function ownQueued(s: Session, id: string, me: UserInfo): void {
 }
 
 /** Starting, driving and closing sessions, and reading what they produced. */
-export const sessionHandlers: Handlers<"hello" | "create" | "prompt" | "prompt_cancel" | "prompt_move" | "check_run" | "permission" | "cancel" | "resume" | "diff" | "files" | "file" | "session_config" | "quota_status" | "session_task" | "close"> = {
+export const sessionHandlers: Handlers<"hello" | "create" | "race_keep" | "prompt" | "prompt_cancel" | "prompt_move" | "check_run" | "permission" | "cancel" | "resume" | "diff" | "files" | "file" | "session_config" | "quota_status" | "session_task" | "close"> = {
   hello(m, { app, ws }) {
     // On (re)connect and on every workspace switch: scope the page and replay what it has not seen yet.
     app.syncPage(ws, m.workspaceId, m.cursors);
@@ -42,16 +43,57 @@ export const sessionHandlers: Handlers<"hello" | "create" | "prompt" | "prompt_c
     }
     if (new Set(repos.map((r) => r.id)).size !== repos.length) throw new Error("a repository can only be mounted once per session");
     if (workspace && repos.some((r) => !workspace.repoIds.includes(r.id))) throw new Error("a repository of the session is not in the workspace");
-    const agent = m.agent ?? DEFAULT_AGENT;
-    const provider = app.extHost.provider(agent);
-    if (!provider) throw new Error(`unknown agent "${agent}" (is its extension enabled?)`);
-    const av = await provider.availability?.();
-    if (av && !av.ok) throw new Error(`${provider.label} is not available: ${av.reason}`);
-    const sess = await Session.create(repos, store, task?.id, me.id, workspace?.id ?? app.workspaceFor(repos.map((r) => r.id)), agent);
-    app.track(sess);
+    if (m.racers && !m.prompt?.trim()) throw new Error("a race needs a prompt: every racer gets the same one");
+    const racers = m.racers ?? [{ agent: m.agent ?? DEFAULT_AGENT, model: undefined as string | undefined }];
+    for (const r of racers) {
+      const provider = app.extHost.provider(r.agent);
+      if (!provider) throw new Error(`unknown agent "${r.agent}" (is its extension enabled?)`);
+      const av = await provider.availability?.();
+      if (av && !av.ok) throw new Error(`${provider.label} is not available: ${av.reason}`);
+    }
+    const raceId = m.racers ? randomUUID().slice(0, 8) : undefined;
+    const wsId = workspace?.id ?? app.workspaceFor(repos.map((r) => r.id));
+    const started: Session[] = [];
+    try {
+      for (const r of racers) {
+        const sess = await Session.create(repos, store, task?.id, me.id, wsId, r.agent, raceId);
+        started.push(sess);
+        app.track(sess);
+      }
+    } catch (err) {
+      // a race is all or nothing: do not leave half of it running
+      for (const sess of started) {
+        await sess.close(true).catch(() => {});
+        app.sessions.delete(sess.id);
+      }
+      app.broadcast({ t: "sessions", list: app.listSessions() });
+      throw err;
+    }
     app.broadcast({ t: "sessions", list: app.listSessions() });
-    for (const ev of sess.events) app.broadcast({ t: "event", session: sess.id, ev, replay: true });
-    if (m.prompt && sess.state === "idle") sess.prompt(m.prompt, undefined, me.id).catch(fail);
+    for (const sess of started) for (const ev of sess.events) app.broadcast({ t: "event", session: sess.id, ev, replay: true });
+    started.forEach((sess, i) => {
+      if (sess.state !== "idle") return;
+      const model = racers[i]?.model;
+      const go = async () => {
+        if (model) await sess.setConfigOption("model", model).catch((e) => sess.note("error", { message: `could not select the model "${model}": ${e instanceof Error ? e.message : String(e)}` }));
+        if (m.prompt) await sess.prompt(m.prompt, undefined, me.id);
+      };
+      go().catch(fail);
+    });
+  },
+  async race_keep(_m, { app, me, s }) {
+    if (!s.raceId) throw new Error("this session is not part of a race");
+    const others = [...app.sessions.values()].filter((x) => x.raceId === s.raceId && x.id !== s.id);
+    for (const o of others) if (!can.removeSession(me, o.createdBy)) throw new Error("only the person who started a session (or an admin) can remove it");
+    s.note("race_kept", { by: me.id, discarded: others.map((o) => ({ id: o.id, agent: o.agentId, title: o.title })) });
+    s.endRace();
+    for (const o of others) {
+      await o.close(true);
+      app.sessions.delete(o.id);
+      app.coordinator.forget(o.id);
+    }
+    app.pushHandoffs();
+    app.broadcast({ t: "sessions", list: app.listSessions() });
   },
   prompt(m, { s, me, fail }) {
     s.submit(m.text, me.id).catch(fail);

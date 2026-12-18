@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Plus } from "@lucide/vue";
+import { Plus, Swords, X } from "@lucide/vue";
 import { computed, ref, watch } from "vue";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -37,8 +37,20 @@ watch([taskId, () => task.value?.repoIds.join()], () => {
 function toggle(id: string) {
   chosen.value = chosen.value.includes(id) ? chosen.value.filter((x) => x !== id) : [...chosen.value, id];
 }
+// a race: the same prompt on several sessions (agents or models), compared side by side afterwards
+const race = ref(false);
+const racers = ref<{ agent: string; model: string }[]>([]);
+watch(race, (on) => { if (on && racers.value.length < 2) racers.value = [{ agent: agent.value, model: "" }, { agent: agent.value, model: "" }]; });
+const canSubmit = computed(() => chosen.value.length > 0 && (!race.value || (prompt.value.trim() !== "" && racers.value.length >= 2 && racers.value.every((r) => r.agent))));
 function submit() {
-  if (!chosen.value.length) return;
+  if (!canSubmit.value) return;
+  if (race.value) {
+    store.createSession({ repoIds: chosen.value, taskId: taskId.value || undefined, prompt: prompt.value.trim(), racers: racers.value.map((r) => ({ agent: r.agent, ...(r.model.trim() ? { model: r.model.trim() } : {}) })) });
+    prompt.value = "";
+    race.value = false;
+    emit("created");
+    return;
+  }
   store.createSession({ repoIds: chosen.value, taskId: taskId.value || undefined, prompt: prompt.value.trim(), agent: agent.value || undefined });
   prompt.value = "";
   emit("created");
@@ -73,7 +85,18 @@ function submit() {
         <option v-for="a in store.agents" :key="a.id" :value="a.id" :disabled="!a.available" :title="a.reason ?? a.description">{{ a.label }}{{ a.available ? "" : ` (indisponible : ${a.reason})` }}</option>
       </select>
     </label>
-    <Textarea v-model="prompt" rows="3" placeholder="Consigne initiale (optionnelle)" class="text-sm" />
-    <Button type="submit" size="sm" :disabled="!chosen.length"><Plus class="size-4" /> Nouvelle session{{ chosen.length > 1 ? ` (${chosen.length} dépôts)` : "" }}</Button>
+    <Textarea v-model="prompt" rows="3" :placeholder="race ? 'Consigne (obligatoire : la même pour chaque concurrent)' : 'Consigne initiale (optionnelle)'" class="text-sm" />
+    <label v-if="!compact" class="flex cursor-pointer items-center gap-2 text-xs"><input v-model="race" type="checkbox" class="accent-primary" /> <Swords class="size-3.5" /> Course : même consigne sur plusieurs sessions</label>
+    <div v-if="race" class="grid gap-1">
+      <div v-for="(r, i) in racers" :key="i" class="flex items-center gap-1">
+        <select v-model="r.agent" class="h-8 min-w-0 flex-1 rounded-md border bg-background px-2 text-xs">
+          <option v-for="a in usable" :key="a.id" :value="a.id">{{ a.label }}</option>
+        </select>
+        <input v-model="r.model" class="h-8 w-28 rounded-md border bg-background px-2 text-xs" placeholder="modèle (option)" title="Identifiant du modèle, tel que l'agent le propose ; vide = celui par défaut" />
+        <button v-if="racers.length > 2" type="button" class="text-muted-foreground hover:text-foreground" title="Retirer ce concurrent" @click="racers.splice(i, 1)"><X class="size-3.5" /></button>
+      </div>
+      <button v-if="racers.length < 4" type="button" class="self-start text-xs text-muted-foreground underline" @click="racers.push({ agent: agent, model: '' })">Ajouter un concurrent</button>
+    </div>
+    <Button type="submit" size="sm" :disabled="!canSubmit"><component :is="race ? Swords : Plus" class="size-4" /> {{ race ? `Lancer la course (${racers.length})` : "Nouvelle session" }}{{ !race && chosen.length > 1 ? ` (${chosen.length} dépôts)` : "" }}</Button>
   </form>
 </template>

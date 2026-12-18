@@ -63,9 +63,10 @@ The human's scarce resource is attention. These make ten sessions manageable.
 
 ## Phase 2: getting better results from agents
 
-6. **Race and compare.** Start the same prompt on two sessions (two agents, or two models), each in its own worktree,
+6. ~~**Race and compare.**~~ **Built** (see below). Start the same prompt on two sessions (two agents, or two models), each in its own worktree,
    and review the diffs side by side; keep one, discard the other. Uses what already exists (worktrees, agent choice).
    *Done when:* one action starts both, a side-by-side Review shows both diffs, and "keep" deletes the other session.
+   *State:* `create` takes `racers` (2 to 4 × agent + optional model, prompt required, all or nothing); sessions share `race_id` (schema v12, `SessionSummary.raceId`); `race_keep` removes the others and their worktrees (starter or admin) and logs `race_kept`. UI: « Course » checkbox in the new-session form, a *Course* button in the session header opening `RaceView` (one column per racer: state, +/-, diff, *Garder*). `e2e:acp-agent` covers start, same prompt, refusal without prompt, keep, audit. Limits: the model is set by id through the agent's `model` config option (not checked against what the agent offers: a wrong id is logged as an error event and the racer runs on its default); the comparison shows plain diffs (no syntax colours, no comments: open the session for Review); no cost/time comparison yet; the UI was looked at with the scripted agent only.
 7. **Reviewer session.** A second agent reads the first one's diff and writes review comments the human then
    triages (accept, dismiss, send back). The human stays the arbiter; comments are marked as coming from an agent.
    *Done when:* agent-written comments appear in the normal review flow with a distinct author.

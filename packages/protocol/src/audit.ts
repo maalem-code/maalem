@@ -116,6 +116,12 @@ export function foldAudit(events: Ev[], who: Who = (id) => id): AuditEntry[] {
         add(e, a, "delivery", `${name(a)} ${DELIVERY[String(d.action)] ?? `a fait « ${String(d.action)} »`}${d.mount ? ` (${String(d.mount)})` : ""}`, str(d.message ?? d.title));
         break;
       }
+      case "race_kept": {
+        const a = user(d.by);
+        const gone = ((d.discarded as { agent?: string; title?: string }[] | undefined) ?? []).map((x) => x.agent ?? "?").join(", ");
+        add(e, a, "delivery", `${name(a)} a gardé cette session de la course${gone ? ` et écarté : ${gone}` : ""}`);
+        break;
+      }
       case "handoff_decided": {
         const a = user(d.by);
         add(e, a, "coordination", `${name(a)} a ${d.decision === "approve" ? "approuvé" : "refusé"} une proposition de ${d.kind === "contract" ? "contrat" : "message"}`, [str(d.summary), str(d.reason)].filter(Boolean).join(" — "));

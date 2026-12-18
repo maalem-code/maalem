@@ -2,7 +2,7 @@
 // scripted ACP server (packages/daemon/fixtures/scripted-agent.ts). It proves the core knows no agent by name:
 // agent listing, session, permission prompt, file write through the client, diff, refusal, resume after restart.
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { auditMarkdown, buildPrBody, foldAudit } from "../packages/protocol/src/index.js";
@@ -272,6 +272,28 @@ try {
   const md = auditMarkdown("e2e", [{ title: "s", entries: foldAudit(p.events[sid] ?? [], () => "Tester") }]);
   const body = buildPrBody({ title: "e2e", sessions: [{ title: "s", events: p.events[sid] ?? [] }] }, () => "Tester");
   check(md.includes("Tester a fusionné dans le dépôt source") && body.includes("⚠️ Fusion malgré des vérifications non vertes par Tester : known failing check, reviewed by hand") && body.includes("❌ always-fails"), "the Markdown export and the generated pull request body reflect the log", body.slice(0, 400));
+
+  // ---- race: one prompt, two sessions, keep one
+  const nSessions = p.sessions.length;
+  p.send({ t: "create", workspaceId: ws.id, prompt: "echo for the race", racers: [{ agent: "scripted" }, { agent: "scripted" }] });
+  await p.until("two racers", () => p.sessions.length === nSessions + 2);
+  const racers = p.sessions.filter((x: any) => x.raceId);
+  check(racers.length === 2 && racers[0].raceId === racers[1].raceId && racers[0].id !== racers[1].id && racers[0].cwd !== racers[1].cwd, "a race starts two sessions with their own worktree and a shared race id");
+  await p.until("both racers answered", () => racers.every((r: any) => (p.events[r.id] ?? []).some((e: any) => e.kind === "turn_end")));
+  check(racers.every((r: any) => (p.events[r.id] ?? []).some((e: any) => e.kind === "user_prompt" && e.data.text === "echo for the race")), "both racers received the same prompt");
+  p.errors.length = 0;
+  p.send({ t: "create", workspaceId: ws.id, racers: [{ agent: "scripted" }, { agent: "scripted" }] });
+  await p.until("race without prompt refused", () => p.errors.length > 0);
+  check(p.sessions.length === nSessions + 2, "a race without a prompt is refused and starts nothing", p.errors[0] ?? "");
+  const [keep, drop] = racers as any[];
+  p.send({ t: "race_keep", session: keep.id });
+  await p.until("race decided", () => p.sessions.length === nSessions + 1);
+  check(!p.sessions.some((x: any) => x.id === drop.id) && p.sessions.find((x: any) => x.id === keep.id)?.raceId === undefined && gone(drop.cwd), "keeping one removes the other and its worktree", JSON.stringify({ dropGone: !p.sessions.some((x: any) => x.id === drop.id), race: p.sessions.find((x: any) => x.id === keep.id)?.raceId, dir: gone(drop.cwd) }));
+  check(foldAudit(p.events[keep.id] ?? [], () => "Tester").some((x) => x.text.includes("a gardé cette session de la course")), "the audit says who kept which session");
+  p.errors.length = 0;
+  p.send({ t: "race_keep", session: keep.id });
+  await p.until("keep twice refused", () => p.errors.length > 0);
+  check(true, "keeping a session that is not in a race is refused", p.errors[0]);
 } catch (e) {
   failed++;
   console.log(`FAIL  ${(e as Error).message}`);
@@ -285,6 +307,9 @@ function existsFile(f: string) {
   } catch {
     return false;
   }
+}
+function gone(f: string): boolean {
+  return !existsSync(f);
 }
 console.log(failed ? `\n${failed} CHECK(S) FAILED` : "\nALL CHECKS PASSED");
 process.exit(failed ? 1 : 0);

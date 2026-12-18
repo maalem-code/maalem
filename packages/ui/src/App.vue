@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { GitBranch, History, Play } from "@lucide/vue";
+import { GitBranch, History, Play, Swords } from "@lucide/vue";
 import { PanelLeftOpen } from "@lucide/vue";
 import { onBeforeUnmount, onMounted, ref, watch } from "vue";
 import LoginView from "@/components/LoginView.vue";
@@ -8,6 +8,7 @@ import SettingsView from "@/components/SettingsView.vue";
 import WorkspaceView from "@/components/WorkspaceView.vue";
 import WorkspaceWelcome from "@/components/WorkspaceWelcome.vue";
 import SessionSidebar from "@/components/SessionSidebar.vue";
+import RaceView from "@/components/RaceView.vue";
 import AuditView from "@/components/AuditView.vue";
 import TaskView from "@/components/TaskView.vue";
 import StateBadge from "@/components/StateBadge.vue";
@@ -81,6 +82,7 @@ onBeforeUnmount(() => removeEventListener("keydown", onKey));
         <WorkspaceWelcome v-else-if="!store.workspaces.length" />
         <WorkspaceView v-else-if="store.view.kind === 'workspace'" />
         <TaskView v-else-if="store.view.kind === 'task'" />
+        <RaceView v-else-if="store.view.kind === 'race'" />
         <AuditView v-else-if="store.view.kind === 'audit'" />
         <main v-else class="flex h-full min-h-0 flex-col">
           <header v-if="store.selected" class="flex min-w-0 items-center gap-2 border-b px-3 py-1 text-xs">
@@ -93,6 +95,7 @@ onBeforeUnmount(() => removeEventListener("keydown", onKey));
                 <GitBranch class="size-3 shrink-0" /><span class="truncate">{{ store.selected.mounts[0]?.branch }}</span>
                 <span v-if="store.selected.mounts.length > 1" class="hidden truncate 2xl:inline"> · {{ store.selected.mounts.map((m) => m.name).join(" + ") }}</span>
               </span>
+              <Button v-if="store.selected.raceId" size="sm" variant="outline" class="h-6 shrink-0 px-2" title="Cette session court contre d'autres sur la même consigne" @click="store.showRace(store.selected.raceId)"><Swords class="size-3.5" /> Course</Button>
               <Button size="sm" variant="ghost" class="h-6 shrink-0 px-2" title="Historique : qui a fait quoi" @click="store.view = { kind: 'audit', scope: { session: store.selected.id } }"><History class="size-3.5" /> Historique</Button>
               <Button v-if="store.selected.resumable" size="sm" variant="outline" class="h-6 shrink-0" @click="store.resume()"><Play class="size-3.5" /> Reprendre</Button>
             </div>
