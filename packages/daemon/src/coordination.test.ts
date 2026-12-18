@@ -15,10 +15,12 @@ function setup() {
   store.insertRepo({ id: "r2", name: "front", path: "/f", createdAt: 1 });
   for (const [id, title] of [["t1", "Login"], ["t2", "Other"]] as const) store.insertTask({ id, title, description: "", status: "open", repoIds: [], createdAt: 1 });
   const prompts: Record<string, string[]> = {};
-  const mk = (id: string, taskId: string | undefined, repo: string, state = "idle") => {
+  const notes: Record<string, { kind: string; data: unknown }[]> = {};
+  const mk = (id: string, taskId: string | undefined, repo: string, state = "idle", workspaceId?: string) => {
     store.insertSession({ id, repo_root: "/x", worktree_dir: "/w", branch: "b", base: "a", title: `S-${id}`, state: "idle", acp_session_id: null, mode: null, created_at: NOW, updated_at: NOW, cwd: null, task_id: taskId ?? null });
     return {
-      id, taskId, title: `S-${id}`, state, mounts: [{ name: repo }],
+      id, taskId, workspaceId, title: `S-${id}`, state, mounts: [{ name: repo }],
+      note: (kind: string, data: unknown) => void (notes[id] ??= []).push({ kind, data }),
       prompt: async (text: string, accepted?: () => void) => {
         (prompts[id] ??= []).push(text);
         accepted?.();
@@ -30,7 +32,9 @@ function setup() {
     b: mk("b", "t1", "front"),
     c: mk("c", "t2", "back"),
     solo: mk("solo", undefined, "back"),
+    away: mk("away", undefined, "back", "idle", "w2"), // another workspace
   };
+  const flags = { direct: false };
   const changes: string[] = [];
   const coord = new Coordinator({
     store,
@@ -39,9 +43,11 @@ function setup() {
     taskTitle: (id) => (id === "t1" ? "Login" : "Other"),
     changed: (w) => changes.push(Object.keys(w).join(",")),
     proposeComment: async () => undefined,
+    workspaceName: (id) => (id === "w2" ? "Elsewhere" : undefined),
+    directBetweenLinked: () => flags.direct,
     baseUrl: "http://127.0.0.1:1",
   });
-  return { store, sess, coord, prompts, changes };
+  return { store, sess, coord, prompts, changes, notes, flags };
 }
 const tick = () => new Promise((r) => setTimeout(r, 5));
 
@@ -90,16 +96,26 @@ describe("Coordinator: reviewer sessions", () => {
 });
 
 describe("Coordinator: messages", () => {
-  test("a session outside a task has no peers", async () => {
+  test("a session outside a task still has peers (its workspace), but no contract", async () => {
     const { coord } = setup();
-    await expect(coord.call("solo", "peers", {})).rejects.toThrow("not attached to a task");
+    const peers = await coord.call("solo", "peers", {});
+    expect(peers).toContain("id: a");
+    expect(peers).toContain("id: away");
+    await expect(coord.call("solo", "contract_get", {})).rejects.toThrow("not attached to a task");
+    await expect(coord.call("solo", "contract_propose", { content: "x", summary: "y" })).rejects.toThrow("not attached to a task");
   });
-  test("peers lists only the same task; recipients are validated", async () => {
-    const { coord } = setup();
+  test("peers lists every workspace (its own first) and says who shares the task; recipients are validated", async () => {
+    const { coord, sess } = setup();
     const peers = await coord.call("a", "peers", {});
-    expect(peers).toContain("id: b");
-    expect(peers).not.toContain("id: c");
-    await expect(coord.call("a", "send_message", { to: "c", text: "hi" })).rejects.toThrow("Unknown recipient"); // other task
+    expect(peers).toMatch(/id: b .*same task/);
+    expect(peers).toMatch(/id: c \|[^\n]*$/m);
+    expect(peers.split("\n").find((l) => l.includes("id: c"))).not.toContain("same task");
+    const away = peers.split("\n").findIndex((l) => l.includes("id: away"));
+    expect(peers.split("\n")[away]).toContain("other workspace: Elsewhere");
+    expect(away).toBe(peers.split("\n").length - 1); // sessions of the other workspace come last
+    (sess.c as any).state = "closed";
+    expect(await coord.call("a", "peers", {})).not.toContain("id: c");
+    expect(await coord.call("a", "send_message", { to: "away", text: "hi" })).toContain("Queued"); // any workspace, still approved by a human
     await expect(coord.call("a", "send_message", { to: "a", text: "hi" })).rejects.toThrow("Unknown recipient"); // self
     await expect(coord.call("a", "send_message", { to: "zzz", text: "hi" })).rejects.toThrow("Unknown recipient");
     await expect(coord.call("a", "send_message", { to: "b", text: "  " })).rejects.toThrow("required");
@@ -157,6 +173,52 @@ describe("Coordinator: messages", () => {
     const { coord } = setup();
     for (let i = 0; i < 10; i++) await coord.call("a", "send_message", { to: "b", text: `m${i}` });
     await expect(coord.call("a", "send_message", { to: "b", text: "one more" })).rejects.toThrow("Too many proposals");
+  });
+});
+
+describe("Coordinator: messages between sessions without a task", () => {
+  test("a message between workspace peers is proposed (no task), and approval delivers it", async () => {
+    const { coord, store, prompts } = setup();
+    await coord.call("solo", "send_message", { to: "c", text: "ping" });
+    const h = store.listHandoffs()[0]!;
+    expect(h.taskId).toBeUndefined();
+    expect(h.kind).toBe("message");
+    expect(prompts.c).toBeUndefined();
+    coord.decide(h.id, "approve");
+    await tick();
+    expect(prompts.c![0]).toContain("ping");
+  });
+});
+
+describe("Coordinator: linked sessions", () => {
+  const link = (store: Store, from: string, to: string, kind: "related" | "continues" | "depends-on" = "continues") =>
+    store.addLink({ id: "l1", workspaceId: "w", from: { kind: "maalem", id: from }, to: { kind: "maalem", id: to }, kind, createdAt: 1 });
+  test("peers says how a linked session relates, from either end", async () => {
+    const { coord, store } = setup();
+    link(store, "solo", "c");
+    expect(await coord.call("solo", "peers", {})).toContain("linked: you continue it");
+    expect(await coord.call("c", "peers", {})).toContain("linked: it continues you");
+  });
+  test("a link alone does not skip the approval", async () => {
+    const { coord, store, prompts } = setup();
+    link(store, "solo", "c");
+    expect(await coord.call("solo", "send_message", { to: "c", text: "hi" })).toContain("Queued");
+    await tick();
+    expect(prompts.c).toBeUndefined();
+  });
+  test("with the workspace setting on, linked sessions talk directly, with a trace on both; unlinked ones still wait", async () => {
+    const { coord, store, prompts, notes, flags } = setup();
+    flags.direct = true;
+    link(store, "solo", "c");
+    expect(await coord.call("solo", "send_message", { to: "c", text: "direct hello" })).toContain("Delivered");
+    await tick();
+    expect(prompts.c![0]).toContain("direct hello");
+    expect(prompts.c![0]).toContain("linked");
+    expect(notes.solo![0]).toMatchObject({ kind: "message_sent" });
+    expect(notes.c![0]).toMatchObject({ kind: "message_received" });
+    expect(store.listHandoffs()).toHaveLength(0);
+    expect(await coord.call("solo", "send_message", { to: "a", text: "not linked" })).toContain("Queued");
+    expect(store.listHandoffs()).toHaveLength(1);
   });
 });
 

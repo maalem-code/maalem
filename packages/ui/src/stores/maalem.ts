@@ -1,5 +1,5 @@
 import { checksGate, foldChecks, foldPromptQueue, resolveSetting, type SettingDef, type SettingScope, type SettingValue, type SettingValues } from "@maalem/protocol";
-import type { AgentCheckStep, SearchHit, AgentSummary, ApprovalRule, CheckDef, Recipe, ExtensionSummary, ApiResult, ApiSpec, ClientMessage, ContractVersion, DeliveryItem, UserInfo, HandoffInfo, RepoInfo, ReviewComment, ServerMessage, SessionEvent, QuotaPoolInfo, SessionSummary, TaskInfo, WorkspaceInfo } from "@maalem/protocol";
+import type { ExternalSession, LinkEnd, LinkKind, SessionLink, AgentCheckStep, SearchHit, AgentSummary, ApprovalRule, CheckDef, Recipe, ExtensionSummary, ApiResult, ApiSpec, ClientMessage, ContractVersion, DeliveryItem, UserInfo, HandoffInfo, RepoInfo, ReviewComment, ServerMessage, SessionEvent, QuotaPoolInfo, SessionSummary, TaskInfo, WorkspaceInfo } from "@maalem/protocol";
 import { mobileDetail } from "@/lib/mobile";
 import { defineStore } from "pinia";
 import { computed, ref, watch } from "vue";
@@ -20,6 +20,11 @@ export const useMaalem = defineStore("maalem", () => {
   const rules = ref<ApprovalRule[]>([]);
   const checks = ref<CheckDef[]>([]);
   const recipes = ref<Recipe[]>([]);
+  const links = ref<SessionLink[]>([]);
+  /** The daemon has told us its workspaces at least once (an empty list before that does not mean "none"). */
+  const workspacesLoaded = ref(false);
+  /** Sessions an agent kept on the daemon's machine, by agent id (admin only). */
+  const externalSessions = ref<Record<string, { sessions: ExternalSession[]; error?: string; loading: boolean }>>({});
   const delivery = ref<Record<string, DeliveryItem[]>>({});
   const contracts = ref<Record<string, ContractVersion[]>>({});
   const tasks = ref<TaskInfo[]>([]);
@@ -41,7 +46,7 @@ export const useMaalem = defineStore("maalem", () => {
     if (!selectedId.value || !mine.some((s) => s.id === selectedId.value)) selectedId.value = mine[0]?.id ?? null;
   });
   /** What the main panel shows: the selected session, a task page, or the repository list. */
-  const view = ref<{ kind: "session" } | { kind: "task"; id: string } | { kind: "workspace" } | { kind: "team" } | { kind: "settings" } | { kind: "race"; id: string } | { kind: "usage" } | { kind: "help" } | { kind: "ext"; key: string } | { kind: "audit"; scope: { session: string } | { task: string } }>({ kind: "session" });
+  const view = ref<{ kind: "session" } | { kind: "task"; id: string } | { kind: "workspace" } | { kind: "team" } | { kind: "settings" } | { kind: "race"; id: string } | { kind: "usage" } | { kind: "help" } | { kind: "history" } | { kind: "ext"; key: string } | { kind: "audit"; scope: { session: string } | { task: string } }>({ kind: "session" });
   // accounts
   const auth = ref<"checking" | "anonymous" | "ready">("checking");
   const loginError = ref("");
@@ -120,7 +125,7 @@ export const useMaalem = defineStore("maalem", () => {
   addEventListener("blur", touchVisit);
   addEventListener("pagehide", touchVisit);
   setInterval(() => document.hasFocus() && touchVisit(), 30_000);
-  const attention = computed(() => attentionItems({ sessions: wsSessions.value, handoffs: handoffs.value.filter((h) => tasks.value.some((t) => t.id === h.taskId)), lastTurnEnd: lastTurnEnd.value, seenAt: seenAt.value, lastVisit: lastVisit.value }));
+  const attention = computed(() => attentionItems({ sessions: wsSessions.value, handoffs: handoffs.value.filter((h) => !h.taskId || tasks.value.some((t) => t.id === h.taskId)), lastTurnEnd: lastTurnEnd.value, seenAt: seenAt.value, lastVisit: lastVisit.value }));
   // looking at the session that just finished is looking at it
   watch([() => lastTurnEnd.value[selectedId.value ?? ""], view], () => {
     if (selectedId.value && view.value.kind === "session" && document.hasFocus()) markSeen(selectedId.value);
@@ -289,6 +294,12 @@ export const useMaalem = defineStore("maalem", () => {
       case "recipes":
         recipes.value = msg.list;
         break;
+      case "links":
+        links.value = msg.list;
+        break;
+      case "history":
+        externalSessions.value = { ...externalSessions.value, [msg.agent]: { sessions: msg.sessions, ...(msg.error ? { error: msg.error } : {}), loading: false } };
+        break;
       case "handoffs":
         handoffs.value = msg.list;
         break;
@@ -300,6 +311,7 @@ export const useMaalem = defineStore("maalem", () => {
         break;
       case "workspaces":
         workspaces.value = msg.list;
+        workspacesLoaded.value = true;
         if (wantedName) {
           const made = msg.list.find((w) => w.name === wantedName);
           if (made) {
@@ -453,9 +465,9 @@ export const useMaalem = defineStore("maalem", () => {
   function refreshDiff() {
     if (selectedId.value) send({ t: "diff", session: selectedId.value });
   }
-  function createSession(o: { repoIds?: string[]; taskId?: string; repo?: string; prompt?: string; agent?: string; racers?: { agent: string; model?: string }[]; recipeId?: string; input?: string }) {
+  function createSession(o: { repoIds?: string[]; taskId?: string; repo?: string; prompt?: string; agent?: string; racers?: { agent: string; model?: string }[]; recipeId?: string; input?: string; adopt?: string }) {
     view.value = { kind: "session" };
-    send({ t: "create", workspaceId: workspace.value?.id, repoIds: o.repoIds?.length ? o.repoIds : undefined, taskId: o.taskId, repo: o.repo || undefined, prompt: o.prompt || undefined, agent: o.racers ? undefined : o.agent || undefined, racers: o.racers, recipeId: o.recipeId || undefined, input: o.input || undefined });
+    send({ t: "create", workspaceId: workspace.value?.id, repoIds: o.repoIds?.length ? o.repoIds : undefined, taskId: o.taskId, repo: o.repo || undefined, prompt: o.prompt || undefined, agent: o.racers ? undefined : o.agent || undefined, racers: o.racers, recipeId: o.recipeId || undefined, input: o.input || undefined, adopt: o.adopt || undefined });
   }
   /** Ends a race: this session stays, the other racers and their worktrees are removed. */
   const keepRacer = (session: string) => send({ t: "race_keep", session });
@@ -498,6 +510,15 @@ export const useMaalem = defineStore("maalem", () => {
     const s = sessions.value.find((x) => x.id === id);
     return s ? `${s.title} [${s.mounts.map((m) => m.name).join("+")}]` : (id ?? "?");
   };
+  const wsLinks = computed(() => links.value.filter((l) => l.workspaceId === workspace.value?.id));
+  const linksOf = (sessionId: string) => wsLinks.value.filter((l) => (l.from.kind === "maalem" && l.from.id === sessionId) || (l.to.kind === "maalem" && l.to.id === sessionId));
+  function loadHistory(agent = "claude-code") {
+    externalSessions.value = { ...externalSessions.value, [agent]: { sessions: externalSessions.value[agent]?.sessions ?? [], loading: true } };
+    send({ t: "history_list", agent });
+  }
+  const addLink = (from: LinkEnd, to: LinkEnd, kind: LinkKind, note?: string) => workspace.value && send({ t: "link_add", workspaceId: workspace.value.id, from, to, kind, ...(note?.trim() ? { note: note.trim() } : {}) });
+  const deleteLink = (id: string) => send({ t: "link_delete", id });
+  const linkContext = (id: string, session: string) => send({ t: "link_context", id, session });
   /** Try an agent on the daemon's machine; `withReply` also sends it one short message. Admin only. */
   type AgentCheckOut = { ok: boolean; steps: AgentCheckStep[]; reply?: string; error?: string };
   const agentChecks = new Map<string, (r: AgentCheckOut) => void>();
@@ -579,5 +600,5 @@ export const useMaalem = defineStore("maalem", () => {
     if (selectedId.value) send({ t: "cancel", session: selectedId.value });
   }
 
-  return { checkAgent, cloneRepo, search, showUsage, wsRecipes, addRecipe, deleteRecipe, startReview, proposedComments, send, keepRacer, raceOf, showRace, wsChecks, checkResults, requireChecks, gateFor, runChecks, addCheck, deleteCheck, wsRules, addRule, deleteRule, queue, cancelQueued, moveQueued, attention, markSeen, settingSchema, settingsApp, settingsUser, settingsWs, setting, setSetting, showSettings, extensions, agents, openWorkspaceWindow, meta, quota, fetchQuota, setConfig, workspaces, workspace, wsRepos, wsSessions, wsTasks, showWorkspace, openWorkspace, createWorkspace, renameWorkspace, deleteWorkspace, addWorkspaceRepo, removeWorkspaceRepo, dirListing, listDirs, repoFiles, refreshRepo, loadRepoFile, repoFile, loadSessionFile, sessionFile, previews, containerLogs, apiSpecs, apiResponses, scanPreview, dockerLogs, dockerAction, loadApi, apiRequest, changedFiles, auth, loginError, me, users, issued, login, logout, userName, isAdmin, showTeam, teamAction, dismissIssued, delivery, inspectDelivery, setTaskOrder, deliver, handoffs, contracts, pendingHandoffs, decideHandoff, saveContract, sessionLabel, repos, tasks, view, showTask, addRepo, removeRepo, createTask, updateTask, deleteTask, setSessionTask, taskOf, connected, sessions, selectedId, selected, events, diffs, defaultRepo, files, openPath, sessionComments, openComments, addComment, removeComment, setCommentStatus, sendReview, currentFile, loadFiles, openFile, transcript, pendingTotal, init, select, refreshDiff, createSession, prompt, decide, cancel, resume };
+  return { workspacesLoaded, links, wsLinks, linksOf, externalSessions, loadHistory, addLink, deleteLink, linkContext, checkAgent, cloneRepo, search, showUsage, wsRecipes, addRecipe, deleteRecipe, startReview, proposedComments, send, keepRacer, raceOf, showRace, wsChecks, checkResults, requireChecks, gateFor, runChecks, addCheck, deleteCheck, wsRules, addRule, deleteRule, queue, cancelQueued, moveQueued, attention, markSeen, settingSchema, settingsApp, settingsUser, settingsWs, setting, setSetting, showSettings, extensions, agents, openWorkspaceWindow, meta, quota, fetchQuota, setConfig, workspaces, workspace, wsRepos, wsSessions, wsTasks, showWorkspace, openWorkspace, createWorkspace, renameWorkspace, deleteWorkspace, addWorkspaceRepo, removeWorkspaceRepo, dirListing, listDirs, repoFiles, refreshRepo, loadRepoFile, repoFile, loadSessionFile, sessionFile, previews, containerLogs, apiSpecs, apiResponses, scanPreview, dockerLogs, dockerAction, loadApi, apiRequest, changedFiles, auth, loginError, me, users, issued, login, logout, userName, isAdmin, showTeam, teamAction, dismissIssued, delivery, inspectDelivery, setTaskOrder, deliver, handoffs, contracts, pendingHandoffs, decideHandoff, saveContract, sessionLabel, repos, tasks, view, showTask, addRepo, removeRepo, createTask, updateTask, deleteTask, setSessionTask, taskOf, connected, sessions, selectedId, selected, events, diffs, defaultRepo, files, openPath, sessionComments, openComments, addComment, removeComment, setCommentStatus, sendReview, currentFile, loadFiles, openFile, transcript, pendingTotal, init, select, refreshDiff, createSession, prompt, decide, cancel, resume };
 });

@@ -60,6 +60,11 @@ export const sessionHandlers: Handlers<"hello" | "create" | "race_keep" | "promp
       const av = await provider.availability?.();
       if (av && !av.ok) throw new Error(`${provider.label} is not available: ${av.reason}`);
     }
+    if (m.adopt) {
+      if (!can.manageRepos(me)) throw new Error("only an admin can adopt a session kept outside Maalem (it carries the context of another project)");
+      if (m.racers) throw new Error("a race cannot adopt a session");
+      if (!app.extHost.provider(racers[0]!.agent)?.history) throw new Error(`the agent "${racers[0]!.agent}" cannot adopt sessions`);
+    }
     const raceId = m.racers ? randomUUID().slice(0, 8) : undefined;
     const wsId = workspace?.id ?? app.workspaceFor(repos.map((r) => r.id));
     const started: Session[] = [];
@@ -71,7 +76,7 @@ export const sessionHandlers: Handlers<"hello" | "create" | "race_keep" | "promp
     }
     try {
       for (const r of racers) {
-        const sess = await Session.create(repos, store, task?.id ?? recipeTask, me.id, wsId, r.agent, raceId);
+        const sess = await Session.create(repos, store, task?.id ?? recipeTask, me.id, wsId, r.agent, raceId, undefined, m.adopt);
         started.push(sess);
         app.track(sess);
       }

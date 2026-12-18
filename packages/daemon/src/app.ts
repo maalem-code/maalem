@@ -60,6 +60,7 @@ export interface App {
   pushRules(): void;
   pushChecks(): void;
   pushRecipes(): void;
+  pushLinks(): void;
   /** The value in force of a boolean/number/string setting for a workspace (workspace layer over application over default). */
   workspaceSetting<T extends boolean | number | string>(workspaceId: string | undefined, key: string): T | undefined;
   listSessions(): ReturnType<Session["summary"]>[];
@@ -97,6 +98,7 @@ export async function createApp(opts: { port: number; defaultRepo: string }): Pr
     send(ws, { t: "rules", list: store.listRules() });
     send(ws, { t: "checks", list: store.listChecks() });
     send(ws, { t: "recipes", list: store.listRecipes() });
+    send(ws, { t: "links", list: store.listLinks() });
     for (const t of store.listTasks()) send(ws, { t: "contract", taskId: t.id, versions: store.contractVersions(t.id) });
     send(ws, { t: "sessions", list: listSessions() });
     for (const sess of sessions.values()) {
@@ -120,6 +122,7 @@ export async function createApp(opts: { port: number; defaultRepo: string }): Pr
   const pushRepos = () => broadcast({ t: "repos", list: store.listRepos() });
   const pushWorkspaces = () => broadcast({ t: "workspaces", list: store.listWorkspaces() });
   const pushRecipes = () => broadcast({ t: "recipes", list: store.listRecipes() });
+  const pushLinks = () => broadcast({ t: "links", list: store.listLinks() });
   const pushChecks = () => broadcast({ t: "checks", list: store.listChecks() });
   const pushRules = () => broadcast({ t: "rules", list: store.listRules() });
   const pushTasks = () => broadcast({ t: "tasks", list: store.listTasks() });
@@ -128,6 +131,8 @@ export async function createApp(opts: { port: number; defaultRepo: string }): Pr
     store,
     session: (id) => sessions.get(id),
     sessions: () => [...sessions.values()],
+    workspaceName: (id) => store.listWorkspaces().find((w) => w.id === id)?.name,
+    directBetweenLinked: (w) => workspaceSetting<boolean>(w, "coordination.linkedDirect") === true,
     taskTitle: (id) => store.listTasks().find((t) => t.id === id)?.title ?? id,
     baseUrl: `http://127.0.0.1:${opts.port}`, // agents are local, whatever interface the UI is served on
     proposeComment: async (reviewer, c) => {
@@ -331,7 +336,7 @@ export async function createApp(opts: { port: number; defaultRepo: string }): Pr
   const app: App = {
     port: opts.port, defaultRepo: opts.defaultRepo, store, team, sessions, clients, who, coordinator, delivery, extHost, bootstrapToken,
     send, scopes, syncPage, broadcast, usersNow, pushUsers: () => broadcast({ t: "users", list: usersNow() }), settingSchema, settingsFor, pushSettings, dropUser,
-    pushComments, pushHandoffs, pushContract, pushDelivery, pushRepos, pushWorkspaces, pushTasks, pushRules, pushChecks, pushRecipes, workspaceSetting, listSessions, sessionDirs,
+    pushComments, pushHandoffs, pushContract, pushDelivery, pushRepos, pushWorkspaces, pushTasks, pushRules, pushChecks, pushRecipes, pushLinks, workspaceSetting, listSessions, sessionDirs,
     registerRepo, workspaceFor, workspaceById, repoById, track,
   };
 

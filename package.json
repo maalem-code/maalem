@@ -28,7 +28,9 @@
     "e2e:resume": "bun scripts/resume-e2e.ts",
     "e2e": "bun scripts/spike-e2e.ts",
     "desktop": "bun run build:ui && bun run --cwd packages/desktop start",
-    "e2e:confinement": "bun scripts/confinement-e2e.ts"
+    "e2e:confinement": "bun scripts/confinement-e2e.ts",
+    "e2e:history": "bun scripts/history-e2e.ts",
+    "e2e:peers": "bun scripts/peers-e2e.ts"
   },
   "devDependencies": {
     "@types/bun": "latest",

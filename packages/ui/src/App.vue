@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { GitBranch, History, Play, ShieldCheck, Swords } from "@lucide/vue";
+import { GitBranch, History, Link2, Play, ShieldCheck, Swords } from "@lucide/vue";
 import { ChevronLeft, ChevronRight } from "@lucide/vue";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import LoginView from "@/components/LoginView.vue";
@@ -13,6 +13,9 @@ import SessionSidebar from "@/components/SessionSidebar.vue";
 import UsageView from "@/components/UsageView.vue";
 import RaceView from "@/components/RaceView.vue";
 import AuditView from "@/components/AuditView.vue";
+import ClaudeSessions from "@/components/ClaudeSessions.vue";
+import SessionLinks from "@/components/SessionLinks.vue";
+import SessionMessages from "@/components/SessionMessages.vue";
 import TaskView from "@/components/TaskView.vue";
 import StateBadge from "@/components/StateBadge.vue";
 import { Button } from "@/components/ui/button";
@@ -27,6 +30,7 @@ import { isMobile, mobileDetail } from "@/lib/mobile";
 import { activityItems } from "@/extensions/host";
 import { activate, visibleItems } from "@/lib/activity";
 import { sidebarOpen } from "@/lib/layout";
+import { linksOpen } from "@/lib/history";
 import { wizardDismissed, wizardOpen } from "@/lib/onboarding";
 import { useEditor } from "@/stores/editor";
 import { useMaalem } from "@/stores/maalem";
@@ -39,7 +43,7 @@ const side = ref<{ collapse: () => void; expand: () => void }>();
 const peek = ref(false);
 // An admin who arrives with no workspace gets the wizard (agent, workspace, repository); it stays up through its steps.
 watch(
-  () => store.auth === "ready" && store.connected && store.isAdmin && !store.workspaces.length && !wizardDismissed.value,
+  () => store.auth === "ready" && store.connected && store.workspacesLoaded && store.isAdmin && !store.workspaces.length && !wizardDismissed.value,
   (yes) => { if (yes) wizardOpen.value = true; },
   { immediate: true },
 );
@@ -119,6 +123,7 @@ onBeforeUnmount(() => removeEventListener("keydown", onKey));
           <SettingsView v-else-if="store.view.kind === 'settings'" />
           <WorkspaceView v-else-if="store.view.kind === 'workspace'" />
           <GettingStarted v-else-if="store.view.kind === 'help'" />
+          <ClaudeSessions v-else-if="store.view.kind === 'history'" />
           <TaskView v-else-if="store.view.kind === 'task'" />
           <UsageView v-else-if="store.view.kind === 'usage'" />
           <RaceView v-else-if="store.view.kind === 'race'" />
@@ -138,6 +143,7 @@ onBeforeUnmount(() => removeEventListener("keydown", onKey));
         <Onboarding v-else-if="wizardOpen" />
         <WorkspaceWelcome v-else-if="!store.workspaces.length" />
         <GettingStarted v-else-if="store.view.kind === 'help'" class="h-full overflow-y-auto" />
+        <ClaudeSessions v-else-if="store.view.kind === 'history'" class="h-full overflow-y-auto" />
         <WorkspaceView v-else-if="store.view.kind === 'workspace'" />
         <TaskView v-else-if="store.view.kind === 'task'" />
         <UsageView v-else-if="store.view.kind === 'usage'" />
@@ -156,10 +162,13 @@ onBeforeUnmount(() => removeEventListener("keydown", onKey));
               </span>
               <span v-if="store.meta.confinement?.mode === 'files'" class="flex shrink-0 items-center gap-1 text-emerald-500" :title="`Agent confiné. Écriture : ${store.meta.confinement.writable?.join(', ')}.\nLecture interdite : ${store.meta.confinement.denyRead?.join(', ')}.\nLe réseau reste ouvert.`"><ShieldCheck class="size-3.5" />confiné</span>
               <Button v-if="store.selected.raceId" size="sm" variant="outline" class="h-6 shrink-0 px-2" title="Cette session court contre d'autres sur la même consigne" @click="store.showRace(store.selected.raceId)"><Swords class="size-3.5" /> Course</Button>
+              <Button size="sm" variant="ghost" class="h-6 shrink-0 px-2" :title="`Liens avec d'autres sessions`" :aria-pressed="linksOpen" @click="linksOpen = !linksOpen"><Link2 class="size-3.5" /> Liens<span v-if="store.linksOf(store.selected.id).length" class="tabular-nums">· {{ store.linksOf(store.selected.id).length }}</span></Button>
               <Button size="sm" variant="ghost" class="h-6 shrink-0 px-2" title="Historique : qui a fait quoi" @click="store.view = { kind: 'audit', scope: { session: store.selected.id } }"><History class="size-3.5" /> Historique</Button>
               <Button v-if="store.selected.resumable" size="sm" variant="outline" class="h-6 shrink-0" @click="store.resume()"><Play class="size-3.5" /> Reprendre</Button>
             </div>
           </header>
+          <SessionLinks />
+          <SessionMessages />
           <div class="min-h-0 flex-1"><EditorNode :node="editor.state.root" /></div>
         </main>
       </ResizablePanel>

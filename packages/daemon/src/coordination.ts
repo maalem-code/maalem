@@ -6,6 +6,7 @@ import type { Store } from "./store.js";
 
 const MAX_TEXT = 20_000;
 const MAX_PENDING_PER_SESSION = 10;
+const MAX_PEERS = 100;
 
 export interface CoordHost {
   store: Store;
@@ -16,6 +17,10 @@ export interface CoordHost {
   changed(what: { handoffs?: boolean; contractOf?: string; sessions?: boolean }): void;
   /** A reviewer session proposes a comment on the session it reviews; returns an error text, or undefined when it was recorded. */
   proposeComment(reviewer: Session, c: { path: string; line: number; side: "old" | "new"; lineText: string; text: string }): Promise<string | undefined>;
+  /** Name of a workspace, to tell an agent which one a session belongs to. */
+  workspaceName(id: string): string | undefined;
+  /** May messages between two *linked* sessions of this workspace skip the human's approval? (setting `coordination.linkedDirect`) */
+  directBetweenLinked(workspaceId: string | undefined): boolean;
   /** Daemon's loopback URL, e.g. http://127.0.0.1:4317 */
   baseUrl: string;
 }
@@ -42,14 +47,16 @@ const REVIEW_TOOL: McpTool = {
 const TOOLS: McpTool[] = [
   {
     name: "peers",
-    description: "List the other sessions working on the same task as you (id, title, repositories, state). Use the ids with send_message.",
+    description:
+      "List the other open sessions you can write to, in every workspace (id, title, repositories, state), yours first. Each line says how it relates to you: same task, a link a human made (continues / depends on / related), or the other workspace it belongs to. " +
+      "Use the ids with send_message. Reviewer and closed sessions are not listed.",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
   },
   {
     name: "send_message",
     description:
-      "Ask the human to forward a message to another session of your task. It is NOT delivered until the human approves it (they may edit it), and the other agent has none of your context: be specific " +
-      "(what changed, what you need from them, file and symbol names). Typical uses: announce an API decision, request a change on their side, report something they depend on.",
+      "Send a message to another session (ids from peers, any workspace). Unless a human linked your two sessions and the workspace lets linked sessions talk directly, it is NOT delivered until the human approves it (they may edit it). " +
+      "The other agent has none of your context: be specific (what changed, what you need from them, file and symbol names). Typical uses: announce an API decision, request a change on their side, report something they depend on.",
     inputSchema: {
       type: "object",
       properties: { to: { type: "string", description: "Session id from peers" }, text: { type: "string", description: "The message" } },
@@ -146,30 +153,43 @@ export class Coordinator implements McpHandler {
       return "Recorded: the human will triage it. Continue with the next finding, or finish when you have no more.";
     }
     if (me.reviewOf) throw new ToolError("A reviewer session only has review_comment: it reads the diff it was given and proposes comments.");
-    if (!me.taskId) throw new ToolError("This session is not attached to a task, so it has no peers and no contract. Ask the human to attach it to a task.");
     const taskId = me.taskId;
+    const needTask = (): string => {
+      if (!taskId) throw new ToolError("This session is not attached to a task, so it has no shared contract. Ask the human to attach it to a task.");
+      return taskId;
+    };
 
     switch (tool) {
       case "peers": {
-        const peers = this.host.sessions().filter((s) => s.taskId === taskId && s.id !== me.id && s.state !== "closed");
-        if (!peers.length) return "No other session on this task yet.";
-        return peers.map((s) => `- id: ${s.id} | ${this.label(s)} | state: ${s.state}`).join("\n");
+        const peers = this.reachable(me);
+        if (!peers.length) return "No other open session yet.";
+        const shown = peers.slice(0, MAX_PEERS);
+        return shown.map((s) => `- id: ${s.id} | ${this.label(s)} | state: ${s.state}${this.relation(me, s)}`).join("\n") + (peers.length > shown.length ? `\n(${peers.length - shown.length} more not listed)` : "");
       }
       case "send_message": {
         const to = str("to", 100);
         const text = str("text");
-        const peer = this.host.session(to);
-        if (!peer || peer.taskId !== taskId || peer.id === me.id || peer.state === "closed") throw new ToolError("Unknown recipient. Use the ids returned by peers (other sessions of your task).");
+        const peer = this.reachable(me).find((s) => s.id === to);
+        if (!peer) throw new ToolError("Unknown recipient. Use the ids returned by peers (other open sessions).");
+        if (this.isLinked(me, peer) && this.host.directBetweenLinked(me.workspaceId)) {
+          // a human linked these two sessions and the workspace allows it: deliver now, and leave a trace on both
+          me.note("message_sent", { to: peer.id, direct: true, text });
+          peer.note("message_received", { from: me.id, direct: true });
+          this.tell(peer, `Message from session "${this.label(me)}" (the two sessions are linked, so it was delivered directly):\n\n${text}`, me.id);
+          return `Delivered to ${this.label(peer)} (your sessions are linked).`;
+        }
         this.guardPending(me.id);
-        this.propose({ taskId, kind: "message", from: me.id, to: peer.id, text, summary: "" });
+        this.propose({ ...(taskId ? { taskId } : {}), ...(me.workspaceId ? { workspaceId: me.workspaceId } : {}), kind: "message", from: me.id, to: peer.id, text, summary: "" });
         return `Queued: the human must approve this message before ${this.label(peer)} receives it. Do not wait for it; carry on with your work.`;
       }
       case "contract_get": {
+        const taskId = needTask();
         const v = this.host.store.contractVersions(taskId).at(-1);
         if (!v) return "No contract yet for this task (version 0). You may propose one with contract_propose.";
         return `Contract version ${v.version} (by ${v.author}${v.summary ? `, ${v.summary}` : ""}):\n\n${v.content}`;
       }
       case "contract_propose": {
+        const taskId = needTask();
         const content = str("content", 100_000);
         const summary = str("summary", 500);
         this.guardPending(me.id);
@@ -180,6 +200,28 @@ export class Coordinator implements McpHandler {
       default:
         throw new ToolError(`unknown tool ${tool}`);
     }
+  }
+
+  /** Open sessions this one may write to, in any workspace: its own workspace first, then the others. */
+  private reachable(me: Session): Session[] {
+    const home = (s: Session) => (s.workspaceId ?? "") === (me.workspaceId ?? "");
+    return this.host.sessions().filter((s) => s.id !== me.id && s.state !== "closed" && !s.reviewOf).sort((a, b) => Number(home(b)) - Number(home(a)));
+  }
+  private linkOf(a: Session, b: Session) {
+    return this.host.store.listLinks().find((l) => l.from.kind === "maalem" && l.to.kind === "maalem" && ((l.from.id === a.id && l.to.id === b.id) || (l.from.id === b.id && l.to.id === a.id)));
+  }
+  private isLinked = (a: Session, b: Session) => !!this.linkOf(a, b);
+  /** How `s` relates to the asking session, as text for the agent: same task, and/or the kind of link a human made. */
+  private relation(me: Session, s: Session): string {
+    const parts: string[] = [];
+    if ((s.workspaceId ?? "") !== (me.workspaceId ?? "")) parts.push(`other workspace: ${(s.workspaceId && this.host.workspaceName(s.workspaceId)) || "none"}`);
+    if (me.taskId && s.taskId === me.taskId) parts.push("same task");
+    const l = this.linkOf(me, s);
+    if (l) {
+      const mine = l.from.kind === "maalem" && l.from.id === me.id;
+      parts.push(l.kind === "related" ? "linked: related" : mine ? `linked: you ${l.kind === "continues" ? "continue" : "depend on"} it` : `linked: it ${l.kind === "continues" ? "continues" : "depends on"} you`);
+    }
+    return parts.length ? ` | ${parts.join(", ")}` : "";
   }
 
   private guardPending(sessionId: string): void {
@@ -213,6 +255,7 @@ export class Coordinator implements McpHandler {
         const to = h.to && this.host.session(h.to);
         if (to) this.tell(to, `Message from session "${sender ? this.label(sender) : h.from}" (approved by the human):\n\n${final}`, h.from);
       } else {
+        if (!h.taskId) throw new Error("a contract proposal needs a task");
         const v = this.host.store.addContractVersion(h.taskId, final, h.from, h.summary);
         this.host.changed({ contractOf: h.taskId });
         this.announceContract(h.taskId, v, h.from);

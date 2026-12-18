@@ -1,6 +1,7 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineExtension, type AgentProvider } from "@maalem/ext-api";
+import { claudeHistory } from "./history.js";
 
 // Resolve the adapter wherever the package manager put it (hoisted or per-workspace).
 const ADAPTER_ENTRY = path.join(path.dirname(fileURLToPath(import.meta.resolve("@agentclientprotocol/claude-agent-acp"))), "index.js");
@@ -19,6 +20,8 @@ export const claudeCode: AgentProvider = {
   confinement: { writable: ["~/.claude", "~/.claude.json*", "~/.config/claude"] },
   // the agent may predict the user's next message (offered in the composer, accepted with Tab)
   clientCapabilities: { session: { promptSuggestions: {} } },
+  // the sessions Claude Code kept in ~/.claude, to list, adopt and link
+  history: claudeHistory(),
   // quota/status and quota/status_update are unstable ACP methods of this adapter
   quota: { statusMethod: "quota/status", updateMethod: "quota/status_update", supported: (caps) => !!caps && typeof caps === "object" && "quota" in caps },
 };

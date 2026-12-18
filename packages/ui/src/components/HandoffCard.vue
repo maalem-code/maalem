@@ -14,7 +14,7 @@ const props = defineProps<{ handoff: HandoffInfo }>();
 const store = useMaalem();
 const h = computed(() => props.handoff);
 const pending = computed(() => h.value.status === "pending");
-const current = computed(() => store.contracts[h.value.taskId]?.at(-1));
+const current = computed(() => (h.value.taskId ? store.contracts[h.value.taskId] : undefined)?.at(-1));
 const stale = computed(() => h.value.kind === "contract" && (current.value?.version ?? 0) !== (h.value.baseVersion ?? 0));
 const edited = ref(props.handoff.text);
 const editing = ref(false);

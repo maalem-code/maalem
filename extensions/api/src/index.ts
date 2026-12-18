@@ -10,7 +10,7 @@
  * is an extension written against this file.
  */
 import type http from "node:http";
-import type { QuotaPoolInfo, SettingDef, UserInfo } from "@maalem/protocol";
+import type { ExternalSession, QuotaPoolInfo, SettingDef, UserInfo } from "@maalem/protocol";
 
 export type { QuotaPoolInfo, SettingDef, UserInfo };
 
@@ -51,6 +51,17 @@ export interface AgentProvider {
   confinement?: { writable?: string[] };
   /** Merged into the ACP client capabilities sent in `initialize`. */
   clientCapabilities?: Record<string, unknown>;
+  /**
+   * Sessions this agent kept on this machine outside Maalem, so they can be listed, adopted and linked. Optional: an agent
+   * without it simply has no history page. Only metadata leaves the machine (never transcripts), and only for admins.
+   */
+  history?: {
+    list(): Promise<ExternalSession[]>;
+    /** Make session `id` resumable by a new session running in `cwd` (before the agent starts). Returns the id to resume; must not touch the original. */
+    prepare(id: string, cwd: string): Promise<string>;
+    /** Plain text gist of a session (title, first request, last exchanges), a few thousand characters at most. */
+    digest(id: string): Promise<string>;
+  };
   /** Account quota: a request to ask for it and a notification the agent pushes (both carry `{ pools }`). */
   quota?: { statusMethod: string; updateMethod: string; supported(agentCapabilities: unknown): boolean };
 }

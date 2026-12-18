@@ -120,7 +120,7 @@ export class Session {
    * One repo: the agent runs inside its worktree. Several: in a folder holding one worktree per repo
    * (`<data>/sessions/<id>/<repoName>`), so paths are `<repoName>/<path>`.
    */
-  static async create(repos: RepoInfo[], store: Store, taskId?: string, createdBy?: string, workspaceId?: string, agentId = "claude-code", raceId?: string, reviewOf?: string): Promise<Session> {
+  static async create(repos: RepoInfo[], store: Store, taskId?: string, createdBy?: string, workspaceId?: string, agentId = "claude-code", raceId?: string, reviewOf?: string, adopt?: string): Promise<Session> {
     if (!repos.length) throw new Error("a session needs at least one repository");
     const id = randomUUID().slice(0, 8);
     const multi = repos.length > 1;
@@ -138,6 +138,19 @@ export class Session {
     }
     const first = made[0]!;
     const now = Date.now();
+    let acpSessionId: string | null = null;
+    if (adopt) {
+      // resume a session the agent kept outside Maalem: its provider makes it findable from the new working directory
+      try {
+        const history = Session.agentFor?.(agentId)?.history;
+        if (!history) throw new Error(`the agent "${agentId}" cannot adopt sessions`);
+        acpSessionId = await history.prepare(adopt, multi ? sessionDir : first.dir);
+      } catch (err) {
+        for (const m of made) await removeWorktree(m).catch(() => {});
+        await rmdir(sessionDir).catch(() => {});
+        throw err;
+      }
+    }
     const row: SessionRow = {
       id,
       repo_root: first.repoRoot,
@@ -146,7 +159,7 @@ export class Session {
       base: first.base,
       title: "",
       state: "starting",
-      acp_session_id: null,
+      acp_session_id: acpSessionId,
       mode: null,
       created_at: now,
       updated_at: now,
@@ -161,6 +174,7 @@ export class Session {
     store.insertSession(row);
     for (const m of made) store.insertMount(id, { name: m.name, repo_id: m.repoId, worktree_dir: m.dir, branch: m.branch, base: m.base });
     const s = new Session(store, { row, events: [] });
+    if (adopt) s.emit("adopted", { agent: agentId, externalId: adopt });
     s.emit("worktree", { cwd: s.cwd, mounts: s.mounts.map((m) => ({ name: m.name, dir: m.dir, branch: m.branch, base: m.base })) });
     try {
       await s.launch();

@@ -2,11 +2,13 @@
 // Client -> server messages are validated at runtime (zod); server -> client messages are typed.
 import { z } from "zod";
 import type { CheckDef } from "./checks.js";
+import { LINK_KINDS, type ExternalSession, type SessionLink } from "./history.js";
 import type { Recipe } from "./recipes.js";
 import { TOOL_KINDS, type ApprovalRule } from "./rules.js";
 import type { SettingDef, SettingValues } from "./settings.js";
 export * from "./audit.js";
 export * from "./checks.js";
+export * from "./history.js";
 export * from "./recipes.js";
 export * from "./usage.js";
 export * from "./queue.js";
@@ -18,6 +20,10 @@ export const SESSION_STATES = ["starting", "idle", "working", "waiting-approval"
 export type SessionState = (typeof SESSION_STATES)[number];
 
 const sessionId = z.string().min(1);
+const linkEnd = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("maalem"), id: sessionId }),
+  z.object({ kind: z.literal("external"), agent: z.string().regex(/^[a-z0-9][a-z0-9-]{0,40}$/), id: z.string().regex(/^[A-Za-z0-9._-]{1,100}$/) }),
+]);
 
 /** What a text search asks for (as in VS Code's search view). `include`/`exclude`: comma-separated globs, relative to the repository. */
 const searchOptions = {
@@ -62,6 +68,8 @@ export const ClientMessage = z.discriminatedUnion("t", [
     /** A race: the same `prompt` runs on each racer (its own session and worktrees). Replaces `agent`; needs 2 to 4 racers and a prompt. */
     /** Start from a recipe of the workspace: its agent, model, mode, prompt and task apply (`input` fills its {{input}}). `agent` and `prompt` given here win. */
     recipeId: z.string().min(1).max(100).optional(),
+    /** Adopt a session the agent kept outside Maalem (admin only; one agent, no race): its context is restored in the new session. */
+    adopt: z.string().regex(/^[A-Za-z0-9._-]{1,100}$/).optional(),
     input: z.string().max(5000).optional(),
     racers: z.array(z.object({ agent: z.string().regex(/^[a-z0-9][a-z0-9-]{0,40}$/), model: z.string().max(200).optional() })).min(2).max(4).optional(),
   }),
@@ -184,6 +192,13 @@ export const ClientMessage = z.discriminatedUnion("t", [
     prompt: z.string().max(5000).optional(),
     taskTitle: z.string().trim().max(200).optional(),
   }),
+  /** The sessions an agent kept on this machine, all projects together (admin only). */
+  z.object({ t: z.literal("history_list"), agent: z.string().regex(/^[a-z0-9][a-z0-9-]{0,40}$/).optional() }),
+  /** Links between sessions of a workspace: at least one end is a Maalem session of it. */
+  z.object({ t: z.literal("link_add"), workspaceId: z.string().min(1).max(100), from: linkEnd, to: linkEnd, kind: z.enum(LINK_KINDS), note: z.string().trim().max(300).optional() }),
+  z.object({ t: z.literal("link_delete"), id: z.string().min(1).max(100) }),
+  /** Give a Maalem session the gist of the session it is linked to (its title, first request and last exchanges), as a prompt. */
+  z.object({ t: z.literal("link_context"), id: z.string().min(1).max(100), session: sessionId }),
   z.object({ t: z.literal("recipe_delete"), id: z.string().min(1).max(100) }),
   z.object({ t: z.literal("rule_delete"), id: z.string().min(1).max(100) }),
   /** Remove a prompt from the queue of a session (its author, or an admin). */
@@ -409,7 +424,10 @@ export type HandoffStatus = "pending" | "approved" | "rejected";
 /** Something one session wants to send across: a message to a peer, or a new version of the task contract. Nothing moves until a human approves. */
 export interface HandoffInfo {
   id: string;
-  taskId: string;
+  /** The task the proposal belongs to. Contract proposals always have one; a message between sessions of a workspace may not. */
+  taskId?: string;
+  /** The workspace it belongs to (always set for new proposals). */
+  workspaceId?: string;
   kind: HandoffKind;
   from: string;
   /** Recipient session (messages only). */
@@ -528,6 +546,8 @@ export type ServerMessage =
   | { t: "handoffs"; list: HandoffInfo[] }
   | { t: "rules"; list: ApprovalRule[] }
   | { t: "recipes"; list: Recipe[] }
+  | { t: "links"; list: SessionLink[] }
+  | { t: "history"; agent: string; sessions: ExternalSession[]; error?: string }
   | { t: "checks"; list: CheckDef[] }
   | { t: "preview"; session: string; mine: PreviewPort[]; others: PreviewPort[]; docker: { ok: true; containers: PreviewContainer[] } | { ok: false; reason: string } }
   /** A message from an extension's daemon half to its UI half. */

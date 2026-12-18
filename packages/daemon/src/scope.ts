@@ -32,10 +32,12 @@ export function scopeMessage(msg: ServerMessage, scope: string | undefined, look
       return { ...msg, list: msg.list.filter((c) => visible(c.workspaceId)) };
     case "recipes":
       return { ...msg, list: msg.list.filter((r) => visible(r.workspaceId)) };
+    case "links":
+      return { ...msg, list: msg.list.filter((l) => visible(l.workspaceId)) };
     case "rules":
       return { ...msg, list: msg.list.filter((r) => visible(r.workspaceId)) };
     case "handoffs":
-      return { ...msg, list: msg.list.filter((h) => visible(look.taskWorkspace(h.taskId))) };
+      return { ...msg, list: msg.list.filter((h) => visible(h.workspaceId ?? (h.taskId ? look.taskWorkspace(h.taskId) : undefined))) };
     default:
       return msg;
   }

@@ -1,4 +1,5 @@
 import type { ClientMessage } from "@maalem/protocol";
+import { historyHandlers } from "./history.js";
 import { previewHandlers } from "./preview.js";
 import { reviewHandlers } from "./review.js";
 import { sessionHandlers } from "./session.js";
@@ -18,5 +19,6 @@ export const handlers: Handlers<ClientMessage["t"]> = {
   ...reviewHandlers,
   ...previewHandlers,
   ...teamHandlers,
+  ...historyHandlers,
 };
 export type { Call } from "./types.js";

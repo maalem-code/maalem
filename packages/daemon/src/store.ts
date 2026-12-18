@@ -3,7 +3,7 @@ import { existsSync, mkdirSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { createHash } from "node:crypto";
-import type { ApprovalRule, CheckDef, Recipe, CommentStatus, Role, UserInfo, ContractVersion, DeliveryState, HandoffInfo, HandoffStatus, RepoInfo, ReviewComment, SessionEvent, SessionState, TaskInfo, WorkspaceInfo } from "@maalem/protocol";
+import type { ApprovalRule, CheckDef, LinkEnd, LinkKind, Recipe, SessionLink, CommentStatus, Role, UserInfo, ContractVersion, DeliveryState, HandoffInfo, HandoffStatus, RepoInfo, ReviewComment, SessionEvent, SessionState, TaskInfo, WorkspaceInfo } from "@maalem/protocol";
 
 export interface SessionRow {
   id: string;
@@ -300,6 +300,45 @@ export const MIGRATIONS: Migration[] = [
     created_at INTEGER NOT NULL
   );
   `,
+  // v15: links between sessions (a Maalem session on at least one end)
+  `
+  CREATE TABLE session_links (
+    id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL,
+    from_kind TEXT NOT NULL, from_agent TEXT, from_ref TEXT NOT NULL,
+    to_kind TEXT NOT NULL, to_agent TEXT, to_ref TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    note TEXT,
+    created_by TEXT,
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX session_links_by_workspace ON session_links (workspace_id);
+  `,
+  // v16: a message between sessions needs no task (task_id becomes optional); every proposal records its workspace
+  `
+  CREATE TABLE handoffs_v16 (
+    id           TEXT PRIMARY KEY,
+    task_id      TEXT REFERENCES tasks(id) ON DELETE CASCADE,
+    kind         TEXT NOT NULL CHECK (kind IN ('message','contract')),
+    from_session TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+    to_session   TEXT REFERENCES sessions(id) ON DELETE CASCADE,
+    text         TEXT NOT NULL,
+    summary      TEXT NOT NULL DEFAULT '',
+    base_version INTEGER,
+    status       TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','rejected')),
+    reason       TEXT,
+    created_at   INTEGER NOT NULL,
+    decided_at   INTEGER,
+    decided_by   TEXT,
+    workspace_id TEXT
+  );
+  INSERT INTO handoffs_v16 (id, task_id, kind, from_session, to_session, text, summary, base_version, status, reason, created_at, decided_at, decided_by, workspace_id)
+    SELECT h.id, h.task_id, h.kind, h.from_session, h.to_session, h.text, h.summary, h.base_version, h.status, h.reason, h.created_at, h.decided_at, h.decided_by, t.workspace_id
+    FROM handoffs h LEFT JOIN tasks t ON t.id = h.task_id;
+  DROP TABLE handoffs;
+  ALTER TABLE handoffs_v16 RENAME TO handoffs;
+  CREATE INDEX handoffs_by_task ON handoffs (task_id, created_at);
+  `,
 ];
 
 export const hashToken = (t: string) => createHash("sha256").update(t).digest("hex");
@@ -477,6 +516,23 @@ export class Store {
   deleteRecipe(id: string): void {
     this.db.query("DELETE FROM recipes WHERE id = ?").run(id);
   }
+  listLinks(): SessionLink[] {
+    const end = (kind: string, agent: string | null, ref: string): LinkEnd => (kind === "maalem" ? { kind: "maalem", id: ref } : { kind: "external", agent: agent ?? "", id: ref });
+    const rows = this.db.query("SELECT * FROM session_links ORDER BY created_at, id").all() as Record<string, string | number | null>[];
+    return rows.map((r) => ({
+      id: r.id as string, workspaceId: r.workspace_id as string, kind: r.kind as LinkKind, createdAt: r.created_at as number,
+      from: end(r.from_kind as string, r.from_agent as string | null, r.from_ref as string), to: end(r.to_kind as string, r.to_agent as string | null, r.to_ref as string),
+      ...(r.note ? { note: r.note as string } : {}), ...(r.created_by ? { createdBy: r.created_by as string } : {}),
+    }));
+  }
+  addLink(l: SessionLink): void {
+    const a = (e: LinkEnd) => (e.kind === "external" ? e.agent : null);
+    this.db.query("INSERT INTO session_links (id, workspace_id, from_kind, from_agent, from_ref, to_kind, to_agent, to_ref, kind, note, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .run(l.id, l.workspaceId, l.from.kind, a(l.from), l.from.id, l.to.kind, a(l.to), l.to.id, l.kind, l.note ?? null, l.createdBy ?? null, l.createdAt);
+  }
+  deleteLink(id: string): void {
+    this.db.query("DELETE FROM session_links WHERE id = ?").run(id);
+  }
   deleteRule(id: string): void {
     this.db.query("DELETE FROM approval_rules WHERE id = ?").run(id);
   }
@@ -484,6 +540,7 @@ export class Store {
     this.db.query("DELETE FROM approval_rules WHERE workspace_id = ?").run(id);
     this.db.query("DELETE FROM workspace_checks WHERE workspace_id = ?").run(id);
     this.db.query("DELETE FROM recipes WHERE workspace_id = ?").run(id);
+    this.db.query("DELETE FROM session_links WHERE workspace_id = ?").run(id);
     this.db.query("DELETE FROM settings WHERE scope = 'workspace' AND owner = ?").run(id);
     this.db.query("DELETE FROM workspaces WHERE id = $id").run({ $id: id });
   }
@@ -576,8 +633,8 @@ export class Store {
   insertHandoff(h: HandoffInfo): void {
     this.db
       .query(
-        `INSERT INTO handoffs (id, task_id, kind, from_session, to_session, text, summary, base_version, status, created_at)
-         VALUES ($id, $taskId, $kind, $from, $to, $text, $summary, $baseVersion, $status, $createdAt)`,
+        `INSERT INTO handoffs (id, task_id, workspace_id, kind, from_session, to_session, text, summary, base_version, status, created_at)
+         VALUES ($id, $taskId, $workspaceId, $kind, $from, $to, $text, $summary, $baseVersion, $status, $createdAt)`,
       )
       .run(toParams(h));
   }
@@ -593,11 +650,12 @@ export class Store {
          ORDER BY created_at`,
       )
       .all() as {
-        id: string; task_id: string; kind: "message" | "contract"; from_session: string; to_session: string | null; text: string; summary: string;
+        id: string; task_id: string | null; workspace_id: string | null; kind: "message" | "contract"; from_session: string; to_session: string | null; text: string; summary: string;
         base_version: number | null; status: HandoffStatus; reason: string | null; created_at: number; decided_at: number | null; decided_by: string | null;
       }[];
     return rows.map((r) => ({
-      id: r.id, taskId: r.task_id, kind: r.kind, from: r.from_session, text: r.text, summary: r.summary, status: r.status, createdAt: r.created_at,
+      id: r.id, kind: r.kind, from: r.from_session,
+      ...(r.task_id ? { taskId: r.task_id } : {}), ...(r.workspace_id ? { workspaceId: r.workspace_id } : {}), text: r.text, summary: r.summary, status: r.status, createdAt: r.created_at,
       ...(r.to_session ? { to: r.to_session } : {}),
       ...(r.base_version != null ? { baseVersion: r.base_version } : {}),
       ...(r.reason ? { reason: r.reason } : {}),
@@ -631,6 +689,7 @@ export class Store {
 
   deleteSession(id: string): void {
     this.db.query("DELETE FROM sessions WHERE id = $id").run({ $id: id }); // events cascade
+    this.db.query("DELETE FROM session_links WHERE (from_kind = 'maalem' AND from_ref = ?1) OR (to_kind = 'maalem' AND to_ref = ?1)").run(id);
   }
 
   listSessions(): SessionRow[] {
