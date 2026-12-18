@@ -9,6 +9,7 @@ import { copyText, openMenu } from "@/lib/contextmenu";
 import { activePanel, CORE_ITEMS } from "@/lib/activity";
 import { activityItems } from "@/extensions/host";
 import { sidebarOpen } from "@/lib/layout";
+import { isMobile } from "@/lib/mobile";
 import { cn } from "@/lib/utils";
 import { useMaalem } from "@/stores/maalem";
 
@@ -64,7 +65,7 @@ const pendingOf = (id: string) => store.pendingHandoffs.filter((h) => h.taskId =
   <aside class="flex h-full min-h-0 min-w-0 flex-1 flex-col border-r bg-card/40">
     <div class="flex items-center gap-2 border-b px-3 py-2">
       <span class="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{{ title }}</span>
-      <button type="button" class="ml-auto rounded p-1 text-muted-foreground hover:bg-accent" :title="sidebarOpen ? 'Masquer le panneau (Ctrl/⌘ B)' : 'Épingler le panneau (Ctrl/⌘ B)'" @click="sidebarOpen = !sidebarOpen">
+      <button v-if="!isMobile" type="button" class="ml-auto rounded p-1 text-muted-foreground hover:bg-accent" :title="sidebarOpen ? 'Masquer le panneau (Ctrl/⌘ B)' : 'Épingler le panneau (Ctrl/⌘ B)'" @click="sidebarOpen = !sidebarOpen">
         <PanelLeftClose v-if="sidebarOpen" class="size-4" /><PanelLeftOpen v-else class="size-4" />
       </button>
     </div>

@@ -111,7 +111,7 @@ const SIGN = { add: "+", del: "-", ctx: " ", hunk: "", meta: "" } as const;
 <template>
   <div class="flex h-full min-h-0">
   <aside v-if="files.length" class="hidden w-64 shrink-0 border-r md:block"><ReviewTree :files="files" @goto="goto" /></aside>
-  <div ref="main" class="min-w-0 flex-1 overflow-y-auto p-6">
+  <div ref="main" class="min-w-0 flex-1 overflow-y-auto p-3 md:p-6">
     <div class="mx-auto max-w-5xl"><ChecksPanel /></div>
     <p v-if="!state" class="text-sm text-muted-foreground">Chargement du diff…</p>
     <div v-else-if="!files.length" class="text-sm text-muted-foreground">
@@ -119,7 +119,7 @@ const SIGN = { add: "+", del: "-", ctx: " ", hunk: "", meta: "" } as const;
       <pre class="mt-2 font-mono text-xs">{{ statusText }}</pre>
     </div>
     <div v-else class="mx-auto flex max-w-5xl flex-col gap-4">
-      <div class="flex items-center gap-3 text-sm text-muted-foreground">
+      <div class="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-muted-foreground">
         <FileDiff class="size-4" /> {{ files.length }} fichier(s)
         <span class="font-mono text-emerald-400">+{{ totals.adds }}</span>
         <span class="font-mono text-red-400">−{{ totals.dels }}</span>

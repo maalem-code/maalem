@@ -131,3 +131,8 @@
     @apply bg-background text-foreground;
   }
 }
+
+/* Phone: 16 px fields keep iOS from zooming the page on focus; bigger touch targets for the small icon buttons. */
+@media (max-width: 767px) {
+  input, textarea, select { font-size: 16px !important; }
+}

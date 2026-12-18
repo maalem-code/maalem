@@ -1,5 +1,6 @@
 import { checksGate, foldChecks, foldPromptQueue, resolveSetting, type SettingDef, type SettingScope, type SettingValue, type SettingValues } from "@maalem/protocol";
 import type { AgentSummary, ApprovalRule, CheckDef, Recipe, ExtensionSummary, ApiResult, ApiSpec, ClientMessage, ContractVersion, DeliveryItem, UserInfo, HandoffInfo, RepoInfo, ReviewComment, ServerMessage, SessionEvent, QuotaPoolInfo, SessionSummary, TaskInfo, WorkspaceInfo } from "@maalem/protocol";
+import { mobileDetail } from "@/lib/mobile";
 import { defineStore } from "pinia";
 import { computed, ref, watch } from "vue";
 import { toast } from "vue-sonner";
@@ -395,6 +396,7 @@ export const useMaalem = defineStore("maalem", () => {
     const w = sessions.value.find((s) => s.id === id)?.workspaceId;
     if (w && w !== workspace.value?.id) openWorkspace(w);
     view.value = { kind: "session" };
+    mobileDetail.value = true; // phone layout: open the session full screen
     refreshDiff();
   }
   function loadFiles() {

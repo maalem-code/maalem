@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { GitBranch, History, Play, ShieldCheck, Swords } from "@lucide/vue";
-import { ChevronRight } from "@lucide/vue";
+import { ChevronLeft, ChevronRight } from "@lucide/vue";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import LoginView from "@/components/LoginView.vue";
 import TeamView from "@/components/TeamView.vue";
@@ -19,6 +19,9 @@ import ContextMenu from "@/components/ContextMenu.vue";
 import { Toaster } from "@/components/ui/sonner";
 import EditorNode from "@/components/EditorNode.vue";
 import ActivityBar from "@/components/ActivityBar.vue";
+import MobileNav from "@/components/MobileNav.vue";
+import MobileSession from "@/components/MobileSession.vue";
+import { isMobile, mobileDetail } from "@/lib/mobile";
 import { activityItems } from "@/extensions/host";
 import { activate, visibleItems } from "@/lib/activity";
 import { sidebarOpen } from "@/lib/layout";
@@ -82,11 +85,36 @@ onBeforeUnmount(() => removeEventListener("keydown", onKey));
 </script>
 
 <template>
-  <div class="h-screen bg-background text-foreground">
+  <div class="h-dvh bg-background text-foreground">
     <Toaster position="top-right" />
     <ContextMenu />
     <div v-if="store.auth === 'checking'" class="grid h-full place-items-center text-sm text-muted-foreground">…</div>
     <LoginView v-else-if="store.auth === 'anonymous'" />
+    <!-- phone: one thing at a time, a bottom bar for the lists -->
+    <div v-else-if="isMobile" class="flex h-full min-h-0 min-w-0 flex-col">
+      <template v-if="store.view.kind === 'session'">
+        <MobileSession v-if="mobileDetail" class="min-h-0 flex-1" />
+        <template v-else>
+          <div class="flex min-h-0 flex-1"><SessionSidebar /></div>
+          <MobileNav />
+        </template>
+      </template>
+      <template v-else>
+        <header class="flex shrink-0 items-center border-b px-1 py-1">
+          <button type="button" class="flex min-h-10 items-center gap-1 rounded-md pr-3 text-sm text-muted-foreground active:bg-accent" @click="(store.view = { kind: 'session' }), (mobileDetail = false)"><ChevronLeft class="size-6" />Retour</button>
+        </header>
+        <div class="min-h-0 flex-1 overflow-y-auto">
+          <component :is="extView.view" v-if="extView" :key="extView.key" :api="extView.api" />
+          <TeamView v-else-if="store.view.kind === 'team'" />
+          <SettingsView v-else-if="store.view.kind === 'settings'" />
+          <WorkspaceView v-else-if="store.view.kind === 'workspace'" />
+          <TaskView v-else-if="store.view.kind === 'task'" />
+          <UsageView v-else-if="store.view.kind === 'usage'" />
+          <RaceView v-else-if="store.view.kind === 'race'" />
+          <AuditView v-else-if="store.view.kind === 'audit'" />
+        </div>
+      </template>
+    </div>
     <div v-else class="flex h-full min-w-0">
     <ActivityBar />
     <ResizablePanelGroup direction="horizontal" class="min-w-0 flex-1">
@@ -125,7 +153,7 @@ onBeforeUnmount(() => removeEventListener("keydown", onKey));
     </ResizablePanelGroup>
     </div>
     <!-- hidden bar: a strip on the left edge reveals it over the page -->
-    <template v-if="store.auth === 'ready' && !sidebarOpen">
+    <template v-if="store.auth === 'ready' && !isMobile && !sidebarOpen">
       <div class="fixed inset-y-0 left-12 z-30 flex w-4 items-center justify-center bg-muted/40 text-muted-foreground hover:bg-muted" title="Afficher la barre latérale" @mouseenter="peek = true" @click="sidebarOpen = true"><ChevronRight class="size-4" /></div>
       <aside v-if="peek" class="fixed inset-y-0 left-12 z-40 w-80 border-r bg-background shadow-2xl" @mouseleave="peek = false"><SessionSidebar /></aside>
     </template>

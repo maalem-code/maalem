@@ -75,7 +75,7 @@ const reset = (d: SettingDef) => store.setSetting(scope.value, d.key, null);
       <p v-if="!shown.length" class="text-sm text-muted-foreground">Aucun paramètre {{ query ? "ne correspond" : "à ce niveau" }}.</p>
       <section v-for="c in categories" :key="c.name" class="flex flex-col">
         <h3 class="mb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{{ c.name }}</h3>
-        <div v-for="d in c.items" :key="d.key" class="flex items-start gap-4 border-b py-3 last:border-0">
+        <div v-for="d in c.items" :key="d.key" class="flex flex-col items-stretch gap-2 border-b py-3 last:border-0 md:flex-row md:items-start md:gap-4">
           <div class="min-w-0 flex-1">
             <div class="flex items-center gap-2">
               <span v-if="modified(d)" class="size-1.5 shrink-0 rounded-full bg-primary" title="Modifié à ce niveau" />
