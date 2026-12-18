@@ -24,6 +24,10 @@ function addWorkspace() {
 }
 const adding = ref(false);
 const newSession = ref(false);
+// reviewer sessions (reviewOf) are reached from the diff; they stay out of the list unless asked
+const showReviewers = ref(false);
+const reviewerCount = computed(() => store.wsSessions.filter((s) => s.reviewOf).length);
+const listed = computed(() => (showReviewers.value ? store.wsSessions : store.wsSessions.filter((s) => !s.reviewOf)));
 const extPanel = computed(() => activityItems.value.find((i) => i.key === activePanel.value && i.panel));
 const title = computed(() => extPanel.value?.label ?? CORE_ITEMS.find((c) => c.key === activePanel.value)?.label ?? "Sessions");
 function addTask() {
@@ -147,14 +151,15 @@ const pendingOf = (id: string) => store.pendingHandoffs.filter((h) => h.taskId =
       </section>
       <section class="flex min-h-0 flex-1 flex-col">
         <div class="flex items-center gap-1 px-3 pb-1 pt-1.5 text-[11px] uppercase tracking-wide text-muted-foreground">
-          <MessagesSquare class="size-3.5" /> Sessions <span class="tabular-nums">{{ store.wsSessions.length }}</span>
+          <MessagesSquare class="size-3.5" /> Sessions <span class="tabular-nums">{{ listed.length }}</span>
+          <button v-if="reviewerCount" type="button" :class="cn('ml-1 rounded px-1 text-[10px] normal-case hover:bg-accent', showReviewers && 'bg-accent')" :title="showReviewers ? 'Masquer les sessions de relecture' : 'Afficher les sessions de relecture'" @click="showReviewers = !showReviewers">{{ reviewerCount }} relecture{{ reviewerCount > 1 ? 's' : '' }}</button>
           <button type="button" :class="cn('ml-auto rounded p-0.5 hover:bg-accent', newSession && 'bg-accent')" title="Nouvelle session" @click="newSession = !newSession"><Plus class="size-3.5" /></button>
         </div>
         <NewSessionForm v-if="newSession" class="max-h-[60%] shrink-0 overflow-y-auto border-y" @created="newSession = false" />
         <nav class="min-h-0 flex-1 overflow-y-auto">
-          <p v-if="!store.wsSessions.length && !newSession" class="px-3 py-2 text-xs text-muted-foreground">Aucune session. <button type="button" class="underline" @click="newSession = true">En créer une</button></p>
+          <p v-if="!listed.length && !newSession" class="px-3 py-2 text-xs text-muted-foreground">Aucune session. <button type="button" class="underline" @click="newSession = true">En créer une</button></p>
           <button
-            v-for="s in store.wsSessions"
+            v-for="s in listed"
             :key="s.id"
             type="button"
             :class="cn('block w-full px-3 py-1.5 text-left transition-colors hover:bg-accent/50', s.id === store.selectedId && store.view.kind === 'session' && 'bg-accent')"
