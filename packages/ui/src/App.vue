@@ -8,6 +8,7 @@ import SettingsView from "@/components/SettingsView.vue";
 import WorkspaceView from "@/components/WorkspaceView.vue";
 import WorkspaceWelcome from "@/components/WorkspaceWelcome.vue";
 import SessionSidebar from "@/components/SessionSidebar.vue";
+import UsageView from "@/components/UsageView.vue";
 import RaceView from "@/components/RaceView.vue";
 import AuditView from "@/components/AuditView.vue";
 import TaskView from "@/components/TaskView.vue";
@@ -82,6 +83,7 @@ onBeforeUnmount(() => removeEventListener("keydown", onKey));
         <WorkspaceWelcome v-else-if="!store.workspaces.length" />
         <WorkspaceView v-else-if="store.view.kind === 'workspace'" />
         <TaskView v-else-if="store.view.kind === 'task'" />
+        <UsageView v-else-if="store.view.kind === 'usage'" />
         <RaceView v-else-if="store.view.kind === 'race'" />
         <AuditView v-else-if="store.view.kind === 'audit'" />
         <main v-else class="flex h-full min-h-0 flex-col">

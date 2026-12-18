@@ -121,6 +121,12 @@ export function foldAudit(events: Ev[], who: Who = (id) => id): AuditEntry[] {
         add(e, a, "delivery", `${name(a)} ${DELIVERY[String(d.action)] ?? `a fait « ${String(d.action)} »`}${d.mount ? ` (${String(d.mount)})` : ""}`, str(d.message ?? d.title));
         break;
       }
+      case "budget_warning":
+      case "budget_reached": {
+        const pct = Number(d.limit) > 0 ? Math.round((Number(d.used) / Number(d.limit)) * 100) : 0;
+        add(e, { kind: "system" }, "agent", e.kind === "budget_warning" ? `Budget ${d.scope === "week" ? "de la semaine" : "de la session"} à ${pct} %` : `Budget ${d.scope === "week" ? "de la semaine" : "de la session"} atteint${d.mode === "stop" ? " : la session n'accepte plus de consigne" : " (mode prévenir : rien n'est bloqué)"}`);
+        break;
+      }
       case "race_kept": {
         const a = user(d.by);
         const gone = ((d.discarded as { agent?: string; title?: string }[] | undefined) ?? []).map((x) => x.agent ?? "?").join(", ");

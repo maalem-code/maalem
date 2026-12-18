@@ -148,6 +148,15 @@ export function buildTranscript(events: SessionEvent[]): TranscriptItem[] {
         }
         break;
       }
+      case "budget_warning":
+      case "budget_reached": {
+        const used = Number(d.used) || 0, limit = Number(d.limit) || 0;
+        const cur = typeof d.currency === "string" ? d.currency : "USD";
+        const fmt = (n: number) => new Intl.NumberFormat("fr-FR", { style: "currency", currency: cur, maximumFractionDigits: 2 }).format(n);
+        const what = d.scope === "week" ? "de la semaine (workspace)" : "de la session";
+        out.push({ kind: "note", key, text: ev.kind === "budget_warning" ? `Budget ${what} bientôt atteint : ${fmt(used)} sur ${fmt(limit)}` : `Budget ${what} atteint : ${fmt(used)} sur ${fmt(limit)}${d.mode === "stop" ? ". La session n'accepte plus de consigne tant qu'un admin ne relève pas le budget." : " (mode prévenir : rien n'est bloqué)."}` });
+        break;
+      }
       case "auto_approved":
       case "auto_denied": {
         // answered by a workspace rule (the proposal tools of Maalem itself are auto-approved too, without a rule: not shown)

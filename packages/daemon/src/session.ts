@@ -48,6 +48,8 @@ export class Session {
   /** Finds the agent provider (an extension's contribution) by id. */
   static agentFor?: (id: string) => AgentProvider | undefined;
   /** The approval rules of a workspace (set by the app). */
+  /** Why this session may not get a new prompt right now (a budget is used up), or undefined. Set by the app. */
+  static budgetBlock?: (s: Session) => string | undefined;
   static rulesFor?: (workspaceId: string | undefined) => ApprovalRule[];
   static isOwnTool?: (params: acp.RequestPermissionRequest) => boolean;
 
@@ -549,6 +551,8 @@ export class Session {
   /** `onAccepted` runs once the prompt is really on its way (agent ready, turn about to start). */
   async prompt(text: string, onAccepted?: () => void, by?: string): Promise<void> {
     if (this.state === "working" || this.state === "waiting-approval") throw new Error("a turn is already running");
+    const blocked = Session.budgetBlock?.(this);
+    if (blocked) throw new Error(blocked);
     await this.resume(); // transparently restarts a suspended/failed session
     if (!this.conn || !this.acpSessionId) throw new Error("agent not ready");
     if (!this.title) {
@@ -591,7 +595,7 @@ export class Session {
   /** Sends the first queued prompt if the agent is idle. Returns whether a turn was started. */
   drainQueue(): boolean {
     const next = this.queued[0];
-    if (!next || this.state !== "idle") return false;
+    if (!next || this.state !== "idle" || Session.budgetBlock?.(this)) return false; // over budget: the queue waits for a raised budget
     this.emit("prompt_dequeued", { id: next.id, reason: "sent" });
     this.prompt(next.text, undefined, next.by).catch((err) => {
       // the turn never started (agent not ready): keep the text, first in line, and say why

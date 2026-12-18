@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { BellRing, PanelLeftClose, PanelLeftOpen, MessagesSquare, AppWindow, Boxes, Check, ChevronRight, Copy, ExternalLink, FolderGit2, GitBranch, ListChecks, LogOut, Play, Plus, ShieldQuestion, Square, Settings, Trash2, Undo2, Users } from "@lucide/vue";
+import { BellRing, Gauge, PanelLeftClose, PanelLeftOpen, MessagesSquare, AppWindow, Boxes, Check, ChevronRight, Copy, ExternalLink, FolderGit2, GitBranch, ListChecks, LogOut, Play, Plus, ShieldQuestion, Square, Settings, Trash2, Undo2, Users } from "@lucide/vue";
 import { ref } from "vue";
 import StateBadge from "./StateBadge.vue";
 import NewSessionForm from "./NewSessionForm.vue";
@@ -205,6 +205,7 @@ const pendingOf = (id: string) => store.pendingHandoffs.filter((h) => h.taskId =
       </button>
       <template v-if="store.me">
         <span class="ml-auto min-w-0 truncate text-muted-foreground" :title="`Connecté : ${store.me.name}`">{{ store.me.name }}</span>
+        <button type="button" :class="cn('text-muted-foreground hover:text-foreground', store.view.kind === 'usage' && 'text-foreground')" title="Usage et coûts" @click="store.showUsage()"><Gauge class="size-3.5" /></button>
         <button type="button" :class="cn('text-muted-foreground hover:text-foreground', store.view.kind === 'settings' && 'text-foreground')" title="Paramètres (Ctrl/⌘ ,)" @click="store.showSettings()"><Settings class="size-3.5" /></button>
         <button type="button" class="text-muted-foreground hover:text-foreground" title="Se déconnecter" @click="store.logout()"><LogOut class="size-3.5" /></button>
       </template>

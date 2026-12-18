@@ -8,6 +8,7 @@ import type { SettingDef, SettingValues } from "./settings.js";
 export * from "./audit.js";
 export * from "./checks.js";
 export * from "./recipes.js";
+export * from "./usage.js";
 export * from "./queue.js";
 export * from "./rules.js";
 

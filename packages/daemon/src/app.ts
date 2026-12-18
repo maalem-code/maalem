@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import os from "node:os";
 import type { RepoInfo, ServerMessage, SettingDef, UserInfo } from "@maalem/protocol";
-import { CORE_SETTINGS, resolveSetting } from "@maalem/protocol";
+import { budgetState, CORE_SETTINGS, foldUsage, resolveSetting, weekStart, type BudgetState } from "@maalem/protocol";
 import type { WebSocket } from "ws";
 import { Team } from "./auth.js";
 import { BUILTIN } from "./builtin.js";
@@ -257,12 +257,58 @@ export async function createApp(opts: { port: number; defaultRepo: string }): Pr
       }, delay),
     );
   }
+  // ---- budgets: cost per session and per workspace week, from the usage the agents report
+  const usageCache = new Map<string, { n: number; usage: ReturnType<typeof foldUsage> }>();
+  const usageOf = (s: Session) => {
+    const hit = usageCache.get(s.id);
+    if (hit && hit.n === s.events.length) return hit.usage;
+    const usage = foldUsage(s.events);
+    usageCache.set(s.id, { n: s.events.length, usage });
+    return usage;
+  };
+  const money = (n: number, cur: string) => new Intl.NumberFormat("fr-FR", { style: "currency", currency: cur, maximumFractionDigits: 2 }).format(n);
+  interface BudgetView { scope: "session" | "week"; used: number; limit: number; state: BudgetState; currency: string; week: number }
+  const budgetsOf = (s: Session): { views: BudgetView[]; mode: string; warnAt: number } => {
+    const w = s.workspaceId;
+    const num = (k: string) => workspaceSetting<number>(w, k) ?? 0;
+    const warnAt = workspaceSetting<number>(w, "budget.warnAt") ?? 80;
+    const mode = workspaceSetting<string>(w, "budget.mode") ?? "stop";
+    const mine = usageOf(s);
+    const wk = weekStart(Date.now());
+    const week = [...sessions.values()].filter((x) => x.workspaceId === w).reduce((n, x) => n + usageOf(x).entries.filter((e) => e.ts >= wk).reduce((c, e) => c + e.cost, 0), 0);
+    return {
+      mode, warnAt,
+      views: [
+        { scope: "session", used: mine.cost, limit: num("budget.session.cost"), state: budgetState(mine.cost, num("budget.session.cost"), warnAt), currency: mine.currency, week: 0 },
+        { scope: "week", used: week, limit: num("budget.weekly.cost"), state: budgetState(week, num("budget.weekly.cost"), warnAt), currency: mine.currency, week: wk },
+      ],
+    };
+  };
+  Session.budgetBlock = (s) => {
+    const { views, mode } = budgetsOf(s);
+    if (mode !== "stop") return undefined;
+    const v = views.find((x) => x.state === "reached");
+    return v ? `Budget atteint (${money(v.used, v.currency)} sur ${money(v.limit, v.currency)} ${v.scope === "week" ? "cette semaine pour le workspace" : "pour cette session"}) : un admin peut le relever dans les paramètres du workspace.` : undefined;
+  };
+  /** Says once per budget and level that it is near or used up, and stops a running turn when the mode is « stop ». */
+  function checkBudgets(s: Session) {
+    const { views, mode } = budgetsOf(s);
+    for (const v of views) {
+      if (v.state !== "warn" && v.state !== "reached") continue;
+      const kind = v.state === "warn" ? "budget_warning" : "budget_reached";
+      const said = s.events.some((e) => e.kind === kind && (e.data as { scope?: string; limit?: number; week?: number }).scope === v.scope && (e.data as { limit?: number }).limit === v.limit && (e.data as { week?: number }).week === v.week);
+      if (!said) s.note(kind, { scope: v.scope, used: v.used, limit: v.limit, currency: v.currency, week: v.week, mode });
+      if (v.state === "reached" && mode === "stop" && (s.state === "working" || s.state === "waiting-approval")) s.cancel().catch(() => {});
+    }
+  }
+
   function track(s: Session) {
     sessions.set(s.id, s);
     s.onEvent((ev) => {
       broadcast({ t: "event", session: s.id, ev });
       if (ev.kind.startsWith("prompt_")) broadcast({ t: "sessions", list: listSessions() }); // the queue length is part of the summary
       if (ev.kind === "fs_write" || ev.kind === "turn_end") scheduleDiff(s);
+      if (ev.kind === "turn_end" || (ev.kind === "update" && (ev.data as { sessionUpdate?: string }).sessionUpdate === "usage_update")) checkBudgets(s);
       if (ev.kind === "turn_end" && s.workspaceId && workspaceSetting<boolean>(s.workspaceId, "checks.runOnTurnEnd")) {
         const defs = store.listChecks().filter((c) => c.workspaceId === s.workspaceId);
         if (defs.length) s.runChecks(defs).catch((e) => console.warn(`maalem: checks of ${s.id}: ${e instanceof Error ? e.message : e}`));

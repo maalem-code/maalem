@@ -40,14 +40,28 @@ export async function removeWorktree(wt: Worktree): Promise<void> {
 }
 
 /** Everything the session changed since it branched, including untracked files. */
-export async function diffAgainstBase(wt: Worktree): Promise<string> {
-  // Intent-to-add makes untracked files show up in `git diff`.
-  await git(wt.dir, ["add", "-N", "."]).catch(() => {});
-  return git(wt.dir, ["diff", "--no-color", wt.base]);
+/** One diff at a time per worktree: `git add -N` takes the index lock, and a second one running at once fails (silently), hiding new files from the diff. */
+const diffing = new Map<string, Promise<unknown>>();
+
+export function diffAgainstBase(wt: Worktree): Promise<string> {
+  const run = async () => {
+    // Intent-to-add makes untracked files show up in `git diff`.
+    // (the lock can still be held for a moment by another git command: try again before giving up on the new files)
+    await git(wt.dir, ["add", "-N", "."]).catch(() => new Promise((r) => setTimeout(r, 60)).then(() => git(wt.dir, ["add", "-N", "."])).catch(() => {}));
+    return git(wt.dir, ["--no-optional-locks", "diff", "--no-color", wt.base]);
+  };
+  const next = (diffing.get(wt.dir) ?? Promise.resolve()).then(run, run);
+  const tail = next.catch(() => {});
+  diffing.set(wt.dir, tail);
+  void tail.then(() => {
+    if (diffing.get(wt.dir) === tail) diffing.delete(wt.dir);
+  });
+  return next;
 }
 
 export async function statusShort(wt: Worktree): Promise<string> {
-  return git(wt.dir, ["status", "--porcelain=v1", "-b"]);
+  // read-only: without --no-optional-locks `git status` refreshes the index and can make a concurrent `add -N` fail
+  return git(wt.dir, ["--no-optional-locks", "status", "--porcelain=v1", "-b"]);
 }
 
 export async function commitsSinceBase(wt: Worktree): Promise<string> {

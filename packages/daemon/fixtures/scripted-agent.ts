@@ -9,6 +9,14 @@ let n = 0;
 const cwds = new Map<string, string>();
 const mcp = new Map<string, { url: string; headers: { name: string; value: string }[] }>();
 let rpcId = 0;
+const spent = new Map<string, number>();
+/** Every turn costs 0.40 and uses 15 tokens: enough to test usage and budgets without a model. */
+async function bill(client: { notify: (m: never, p: never) => unknown }, sessionId: string) {
+  const total = (spent.get(sessionId) ?? 0) + 0.4;
+  spent.set(sessionId, total);
+  await (client as any).notify(acp.methods.client.session.update, { sessionId, update: { sessionUpdate: "usage_update", used: 100, size: 1000, cost: { amount: total, currency: "USD" } } });
+  return { inputTokens: 10, outputTokens: 5, totalTokens: 15 };
+}
 async function callTool(sessionId: string, args: Record<string, unknown>): Promise<string> {
   const srv = mcp.get(sessionId);
   if (!srv) return "no mcp server";
@@ -52,12 +60,12 @@ const app = acp
     if (slow) {
       await new Promise((r) => setTimeout(r, Number(slow[1])));
       await say(`echo: ${slow[2]}`);
-      return { stopReason: "end_turn" as const };
+      return { stopReason: "end_turn" as const, usage: await bill(client, params.sessionId) };
     }
     const m = /^write (\S+) (.+)$/s.exec(text(params.prompt as never).trim());
     if (!m) {
       await say(`echo: ${text(params.prompt as never)}`);
-      return { stopReason: "end_turn" as const };
+      return { stopReason: "end_turn" as const, usage: await bill(client, params.sessionId) };
     }
     const [, rel, content] = m;
     const cwd = cwds.get(params.sessionId) ?? process.cwd();

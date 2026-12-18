@@ -5,7 +5,7 @@ import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { auditMarkdown, buildPrBody, foldAudit } from "../packages/protocol/src/index.js";
+import { auditMarkdown, buildPrBody, foldAudit, foldUsage } from "../packages/protocol/src/index.js";
 import WebSocket from "ws";
 
 const PORT = 4380 + Math.floor(Math.random() * 8);
@@ -360,6 +360,42 @@ try {
   p.send({ t: "recipe_delete", id: recipe.id });
   await p.until("recipe deleted", () => p.recipes.length === 0);
   check(p.sessions.some((x: any) => x.id === fromRecipe.id), "deleting a recipe leaves the sessions it started");
+
+  // ---- budgets: cost reported by the agent is counted; the session warns, then stops when its budget is used up
+  const nB = p.sessions.length;
+  p.send({ t: "setting_set", scope: "workspace", workspaceId: ws.id, key: "budget.session.cost", value: 1 });
+  p.send({ t: "create", workspaceId: ws.id, agent: "scripted", prompt: "turn one" });
+  await p.until("budget session", () => p.sessions.length === nB + 1);
+  const bs = p.sessions.find((x: any) => x.title === "turn one").id;
+  await p.until("turn 1", () => p.turnEnds(bs) === 1 && p.sessions.find((x: any) => x.id === bs)?.state === "idle");
+  p.send({ t: "prompt", session: bs, text: "turn two" });
+  await p.until("turn 2", () => p.turnEnds(bs) === 2 && p.sessions.find((x: any) => x.id === bs)?.state === "idle");
+  const ev = (k: string) => (p.events[bs] ?? []).filter((e: any) => e.kind === k);
+  check(ev("budget_warning").length === 1 && ev("budget_reached").length === 0, "at 80 % of its budget the session warns once, and keeps going", `${ev("budget_warning").length}/${ev("budget_reached").length}`);
+  p.send({ t: "prompt", session: bs, text: "turn three" });
+  await p.until("turn 3", () => p.turnEnds(bs) === 3 && p.sessions.find((x: any) => x.id === bs)?.state === "idle");
+  check(ev("budget_reached").length === 1, "at its budget the session says so once");
+  p.errors.length = 0;
+  p.send({ t: "prompt", session: bs, text: "turn four" });
+  await p.until("refused", () => p.errors.length > 0);
+  check(/Budget atteint/.test(p.errors[0]) && p.turnEnds(bs) === 3, "over budget, a new prompt is refused with a clear message", p.errors[0]);
+  p.send({ t: "setting_set", scope: "workspace", workspaceId: ws.id, key: "budget.session.cost", value: 5 });
+  await new Promise((r) => setTimeout(r, 300));
+  p.send({ t: "prompt", session: bs, text: "turn four" });
+  await p.until("turn 4 after raising", () => p.turnEnds(bs) === 4);
+  check(true, "an admin raising the budget lets the session go on");
+  p.send({ t: "setting_set", scope: "workspace", workspaceId: ws.id, key: "budget.session.cost", value: 1 });
+  p.send({ t: "setting_set", scope: "workspace", workspaceId: ws.id, key: "budget.mode", value: "warn" });
+  await new Promise((r) => setTimeout(r, 300));
+  await p.until("idle again", () => p.sessions.find((x: any) => x.id === bs)?.state === "idle");
+  p.send({ t: "prompt", session: bs, text: "turn five" });
+  await p.until("turn 5 in warn mode", () => p.turnEnds(bs) === 5);
+  check(true, "in « warn » mode nothing is blocked even over budget");
+  const usage = foldUsage(p.events[bs] ?? []);
+  check(Math.abs(usage.cost - 2.0) < 1e-9 && usage.tokens.total === 75 && usage.entries.length === 5, "the usage folded from the log adds up (5 turns × 0.40 and 15 tokens)", JSON.stringify([usage.cost, usage.tokens.total]));
+  check(foldAudit(p.events[bs] ?? [], () => "Tester").some((x) => x.text.includes("Budget de la session atteint")), "the audit timeline mentions the budget");
+  p.send({ t: "setting_set", scope: "workspace", workspaceId: ws.id, key: "budget.session.cost", value: null });
+  p.send({ t: "setting_set", scope: "workspace", workspaceId: ws.id, key: "budget.mode", value: null });
 } catch (e) {
   failed++;
   console.log(`FAIL  ${(e as Error).message}`);
