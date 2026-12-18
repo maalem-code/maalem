@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { Columns2, Eye, GitCompareArrows, MessageSquare, Plus, Rows2, X } from "@lucide/vue";
+import { Columns2, Eye, GitCompareArrows, MessageSquare, Rows2, X } from "@lucide/vue";
 import { computed, provide, ref } from "vue";
 import TabContent from "./TabContent.vue";
-import { openMenu, type MenuItem } from "@/lib/contextmenu";
+import { openMenu } from "@/lib/contextmenu";
 import type { Group, Panel, Side, Tab } from "@/lib/editorlayout";
 import { fileIcon } from "@/lib/fileicon";
 import { cn } from "@/lib/utils";
@@ -24,6 +24,8 @@ const meta = (t: Tab) => {
   return { label: name, icon, color, title: t.path };
 };
 const active = computed(() => props.group.tabs.find((t) => t.id === props.group.active));
+// The views (Transcript, Review, Aperçu) are picked in the session list on the left: this strip only holds files.
+const shown = computed(() => props.group.tabs.filter((t) => t.kind === "file"));
 const focused = computed(() => editor.state.focused === props.group.id);
 const focus = () => (editor.state.focused = props.group.id);
 
@@ -42,12 +44,6 @@ function tabMenu(e: MouseEvent, t: Tab) {
     { label: "Fractionner vers le haut", disabled: !many, action: () => split("top", t.id) },
   ]);
 }
-function addMenu(e: MouseEvent) {
-  const open = new Set(props.group.tabs.map((t) => t.id));
-  const items: MenuItem[] = (Object.keys(PANELS) as Panel[]).map((p) => ({ label: PANELS[p].label, icon: PANELS[p].icon, disabled: open.has(`panel:${p}`), action: () => editor.openPanel(p, props.group.id) }));
-  openMenu(e, items);
-}
-
 // dragging a tab: dropping in the middle moves it here, dropping near an edge splits that way
 const zone = ref<Side | "center" | null>(null);
 const body = ref<HTMLElement>();
@@ -83,10 +79,10 @@ function dragStart(e: DragEvent, t: Tab) {
 
 <template>
   <section :class="cn('flex h-full min-h-0 min-w-0 flex-col bg-background', focused && 'ring-1 ring-inset ring-ring/30')" @mousedown.capture="focus">
-    <div class="flex shrink-0 items-stretch border-b bg-muted/30" @dragover.prevent @drop.prevent="(e) => { const id = e.dataTransfer?.getData('application/x-maalem-tab'); editor.dragging = null; if (id) editor.move(id, group.id); }">
+    <div v-if="shown.length" class="flex shrink-0 items-stretch border-b bg-muted/30" @dragover.prevent @drop.prevent="(e) => { const id = e.dataTransfer?.getData('application/x-maalem-tab'); editor.dragging = null; if (id) editor.move(id, group.id); }">
       <div class="flex min-w-0 flex-1 items-stretch overflow-x-auto" role="tablist">
         <button
-          v-for="t in group.tabs"
+          v-for="t in shown"
           :key="t.id"
           type="button"
           role="tab"
@@ -106,7 +102,6 @@ function dragStart(e: DragEvent, t: Tab) {
         </button>
       </div>
       <div class="flex shrink-0 items-center gap-0.5 px-1 text-muted-foreground">
-        <button type="button" class="rounded p-1 hover:bg-accent" title="Ouvrir une vue" @click="addMenu"><Plus class="size-3.5" /></button>
         <button type="button" class="rounded p-1 hover:bg-accent disabled:opacity-30" :disabled="group.tabs.length < 2" title="Fractionner à droite" @click="split('right')"><Columns2 class="size-3.5" /></button>
         <button type="button" class="rounded p-1 hover:bg-accent disabled:opacity-30" :disabled="group.tabs.length < 2" title="Fractionner vers le bas" @click="split('bottom')"><Rows2 class="size-3.5" /></button>
       </div>
@@ -115,7 +110,7 @@ function dragStart(e: DragEvent, t: Tab) {
       <KeepAlive :max="24">
         <TabContent v-if="active" :key="active.id" :tab="active" />
       </KeepAlive>
-      <div v-if="!active" class="grid h-full place-items-center text-sm text-muted-foreground">Aucun onglet. Ouvrez un fichier dans la barre latérale, ou une vue avec « + ».</div>
+      <div v-if="!active" class="grid h-full place-items-center text-sm text-muted-foreground">Aucun onglet. Ouvrez un fichier dans la barre latérale.</div>
       <!-- while a tab is dragged this layer catches the drop (iframes would swallow it) -->
       <div v-if="editor.dragging" class="absolute inset-0 z-20" @dragover.prevent="zone = zoneAt($event)" @dragleave.self="zone = null" @drop.prevent="onDrop">
         <div v-if="zone" :class="cn('pointer-events-none absolute border border-ring bg-ring/15', overlay)" />

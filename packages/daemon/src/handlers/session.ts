@@ -14,7 +14,7 @@ function ownQueued(s: Session, id: string, me: UserInfo): void {
 }
 
 /** Starting, driving and closing sessions, and reading what they produced. */
-export const sessionHandlers: Handlers<"hello" | "create" | "race_keep" | "prompt" | "prompt_cancel" | "prompt_move" | "check_run" | "permission" | "cancel" | "resume" | "diff" | "files" | "file" | "session_config" | "quota_status" | "session_task" | "close"> = {
+export const sessionHandlers: Handlers<"hello" | "create" | "race_keep" | "prompt" | "prompt_cancel" | "prompt_move" | "check_run" | "permission" | "cancel" | "resume" | "diff" | "files" | "search" | "file" | "session_config" | "quota_status" | "session_task" | "close"> = {
   hello(m, { app, ws }) {
     // On (re)connect and on every workspace switch: scope the page and replay what it has not seen yet.
     app.syncPage(ws, m.workspaceId, m.cursors);
@@ -146,6 +146,9 @@ export const sessionHandlers: Handlers<"hello" | "create" | "race_keep" | "promp
   },
   async files(_m, { s, reply }) {
     reply({ t: "files", session: s.id, ...(await s.listFiles()) });
+  },
+  async search(m, { s, reply }) {
+    reply({ t: "search_result", id: m.id, ...(await s.searchFiles(m)) });
   },
   async file(m, { s, reply }) {
     reply({ t: "file", session: s.id, path: m.path, ...(await s.readWorktreeFile(m.path)) });

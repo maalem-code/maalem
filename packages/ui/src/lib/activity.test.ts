@@ -14,11 +14,11 @@ describe("activity bar order", () => {
     m.activityHidden.value = [];
   });
   test("core items come first, in a fixed natural order", () => {
-    expect(m.allItems.value.map((i) => i.key).slice(0, 3)).toEqual(["sessions", "explorer", "tasks"]);
+    expect(m.allItems.value.map((i) => i.key).slice(0, 2)).toEqual(["explorer", "tasks"]);
   });
   test("moving an icon puts it before the target and is remembered", async () => {
-    m.moveItem("tasks", "sessions");
-    expect(m.visibleItems.value.map((i) => i.key).slice(0, 3)).toEqual(["tasks", "sessions", "explorer"]);
+    m.moveItem("tasks", "explorer");
+    expect(m.visibleItems.value.map((i) => i.key).slice(0, 2)).toEqual(["tasks", "explorer"]);
     await Promise.resolve();
     expect(m.activityOrder.value).toContain("tasks");
   });
@@ -27,7 +27,6 @@ describe("activity bar order", () => {
     expect(m.visibleItems.value.some((i) => i.key === "explorer")).toBe(false);
     m.showItem("explorer");
     expect(m.visibleItems.value.some((i) => i.key === "explorer")).toBe(true);
-    m.hideItem("sessions");
     m.hideItem("explorer");
     m.hideItem("tasks");
     expect(m.visibleItems.value.length).toBe(1);

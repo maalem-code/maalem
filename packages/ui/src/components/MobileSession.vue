@@ -7,6 +7,7 @@ import { openMenu } from "@/lib/contextmenu";
 import { groups, type Panel, type Tab } from "@/lib/editorlayout";
 import { fileIcon } from "@/lib/fileicon";
 import { mobileDetail } from "@/lib/mobile";
+import { previewEntries, previewSub } from "@/lib/preview";
 import { cn } from "@/lib/utils";
 import { useEditor } from "@/stores/editor";
 import { useMaalem } from "@/stores/maalem";
@@ -59,6 +60,9 @@ function more(e: MouseEvent) {
       >
         <component :is="label(x.tab).icon" class="size-3.5" />{{ label(x.tab).label }}
       </button>
+    </div>
+    <div v-if="current?.tab.kind === 'panel' && current.tab.panel === 'preview'" class="flex shrink-0 gap-1 overflow-x-auto border-b px-2 py-1.5" role="tablist" aria-label="Aperçu">
+      <button v-for="e in previewEntries" :key="e.key" type="button" role="tab" :aria-selected="previewSub === e.key" :class="cn('min-h-9 shrink-0 rounded-full px-3 text-xs', previewSub === e.key ? 'bg-accent text-foreground' : 'text-muted-foreground')" @click="previewSub = e.key">{{ e.label }}</button>
     </div>
     <div class="relative min-h-0 flex-1">
       <KeepAlive :max="12">

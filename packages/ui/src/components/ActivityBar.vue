@@ -1,26 +1,44 @@
 <script setup lang="ts">
 import { Ellipsis, FolderTree, Gauge, ListChecks, MessagesSquare, Settings, Users, type LucideIcon } from "@lucide/vue";
+import SessionPicker from "./SessionPicker.vue";
+import StateBadge from "./StateBadge.vue";
+import WorkspaceSelect from "./WorkspaceSelect.vue";
 import { computed, ref } from "vue";
 import { activityItems } from "@/extensions/host";
 import { activate, activityHidden, hideItem, hiddenItems, isActive, moveItem, showItem, visibleItems } from "@/lib/activity";
 import { openMenu } from "@/lib/contextmenu";
 import { iconFor } from "@/lib/icons";
+import { isShown, openView, sessionViews } from "@/lib/sessionviews";
 import { cn } from "@/lib/utils";
 import { useMaalem } from "@/stores/maalem";
 
 /** The narrow bar on the far left: one icon per view of the side panel (core ones, then extensions'), the app's own pages at the bottom. */
 const store = useMaalem();
-const CORE_ICONS: Record<string, LucideIcon> = { sessions: MessagesSquare, explorer: FolderTree, tasks: ListChecks };
+const CORE_ICONS: Record<string, LucideIcon> = { explorer: FolderTree, tasks: ListChecks };
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
 const mod = isMac ? "⌘" : "Ctrl+";
 
 const items = computed(() =>
   visibleItems.value.map((i, n) => {
     const ext = activityItems.value.find((x) => x.key === i.key);
-    const badge = i.key === "sessions" ? store.attention.length : i.key === "tasks" ? store.pendingHandoffs.length : ext?.badge?.();
-    return { ...i, icon: ext ? iconFor(ext.icon) : CORE_ICONS[i.key]!, badge: badge || undefined, pulse: i.key === "sessions" && store.pendingTotal > 0, shortcut: n < 9 ? `${mod}${n + 1}` : "" };
+    const badge = i.key === "tasks" ? store.pendingHandoffs.length : ext?.badge?.();
+    return { ...i, icon: ext ? iconFor(ext.icon) : CORE_ICONS[i.key]!, badge: badge || undefined, pulse: false, shortcut: n < 9 ? `${mod}${n + 1}` : "" };
   }),
 );
+
+// the session at the top of the bar: its picker (a popover) and the views of the selected one
+const picker = ref(false);
+const current = computed(() => store.selected);
+const onSession = computed(() => store.view.kind === "session");
+const showPicker = () => (picker.value = !picker.value);
+
+// The explorer is the session's files: it sits with the session's views at the top. The rest (tasks, extensions) follows.
+// Transcript, then the files of that session, then its other views (Review, Aperçu…).
+const viewsBefore = computed(() => sessionViews.value.filter((v) => v.panel === "transcript"));
+const viewsAfter = computed(() => sessionViews.value.filter((v) => v.panel !== "transcript"));
+const topItems = computed(() => items.value.filter((i) => i.key === "explorer"));
+const restItems = computed(() => items.value.filter((i) => i.key !== "explorer"));
+const wsPicker = ref(false);
 
 const dragging = ref("");
 const over = ref("");
@@ -43,9 +61,79 @@ const pageBtn = (kind: string) => cn('relative grid size-10 place-items-center r
 
 <template>
   <nav class="flex h-full w-12 shrink-0 flex-col items-center border-r bg-card/60 py-1" aria-label="Barre d'activité">
-    <div class="flex flex-1 flex-col items-center gap-0.5 overflow-y-auto overflow-x-hidden">
+    <div class="relative flex flex-col items-center gap-0.5 pb-1">
+      <button type="button" :class="cn('grid size-8 place-items-center rounded-md border bg-background text-[11px] font-semibold uppercase text-muted-foreground hover:text-foreground', wsPicker && 'bg-accent text-foreground')" :title="store.workspace ? `Workspace : ${store.workspace.name}` : 'Workspace'" aria-label="Workspace" aria-haspopup="dialog" :aria-expanded="wsPicker" @click="wsPicker = !wsPicker">{{ (store.workspace?.name ?? "?").slice(0, 2) }}</button>
+      <template v-if="wsPicker">
+        <div class="fixed inset-0 z-30" @click="wsPicker = false" />
+        <div class="fixed left-14 top-2 z-40 w-72 overflow-hidden rounded-lg border bg-popover shadow-xl" role="dialog" aria-label="Workspace"><WorkspaceSelect /></div>
+      </template>
+    </div>
+    <div class="relative flex flex-col items-center gap-0.5 border-b pb-1">
+      <button type="button" :class="cn('relative grid size-10 place-items-center rounded-md text-muted-foreground transition-colors hover:text-foreground', picker && 'bg-accent text-foreground')" :title="current ? `${current.title} : changer de session` : 'Choisir une session'" :aria-label="current ? `Session : ${current.title}` : 'Choisir une session'" aria-haspopup="dialog" :aria-expanded="picker" @click="showPicker">
+        <StateBadge v-if="current" :state="current.state" class="[&_svg]:size-5" />
+        <MessagesSquare v-else class="size-5" />
+        <span v-if="store.attention.length" :class="cn('absolute right-0.5 top-0.5 grid min-w-4 place-items-center rounded-full bg-primary px-1 text-[10px] font-medium leading-4 text-primary-foreground', store.pendingTotal > 0 && 'animate-pulse bg-amber-500 text-black')">{{ store.attention.length > 99 ? "99+" : store.attention.length }}</span>
+      </button>
+      <template v-if="current">
+        <button
+          v-for="v in viewsBefore"
+          :key="v.key"
+          type="button"
+          :title="`${v.label} · ${current.title}`"
+          :aria-label="v.label"
+          :aria-pressed="onSession && isShown(v)"
+          :class="cn('relative grid size-10 place-items-center rounded-md text-muted-foreground transition-colors hover:text-foreground', onSession && isShown(v) && 'text-foreground before:absolute before:inset-y-2 before:left-0 before:w-0.5 before:rounded before:bg-primary')"
+          @click="openView(v)"
+        >
+          <component :is="v.icon" class="size-5" />
+          <span v-if="v.panel === 'transcript' && current.state === 'waiting-approval'" class="absolute right-1.5 top-1.5 size-2 rounded-full bg-amber-400" />
+        </button>
+      </template>
       <button
-        v-for="i in items"
+        v-for="i in topItems"
+        :key="i.key"
+        type="button"
+        draggable="true"
+        :title="i.shortcut ? `${i.label} (${i.shortcut})` : i.label"
+        :aria-label="i.label"
+        :aria-pressed="isActive(i.key)"
+        :class="cn('relative grid size-10 place-items-center rounded-md text-muted-foreground transition-colors hover:text-foreground', isActive(i.key) && 'text-foreground before:absolute before:inset-y-2 before:left-0 before:w-0.5 before:rounded before:bg-primary', over === i.key && 'bg-accent')"
+        @click="activate(i.key)"
+        @contextmenu="itemMenu($event, i.key, i.label)"
+        @dragstart="dragging = i.key"
+        @dragover.prevent="over = i.key"
+        @dragleave="over = ''"
+        @drop.prevent="drop(i.key)"
+        @dragend="dragging = over = ''"
+      >
+        <component :is="i.icon" class="size-5" />
+        <span v-if="i.badge" :class="cn('absolute right-0.5 top-0.5 grid min-w-4 place-items-center rounded-full bg-primary px-1 text-[10px] font-medium leading-4 text-primary-foreground', i.pulse && 'animate-pulse bg-amber-500 text-black')">{{ i.badge > 99 ? "99+" : i.badge }}</span>
+      </button>
+      <template v-if="current">
+        <button
+          v-for="v in viewsAfter"
+          :key="v.key"
+          type="button"
+          :title="`${v.label} · ${current.title}`"
+          :aria-label="v.label"
+          :aria-pressed="onSession && isShown(v)"
+          :class="cn('relative grid size-10 place-items-center rounded-md text-muted-foreground transition-colors hover:text-foreground', onSession && isShown(v) && 'text-foreground before:absolute before:inset-y-2 before:left-0 before:w-0.5 before:rounded before:bg-primary')"
+          @click="openView(v)"
+        >
+          <component :is="v.icon" class="size-5" />
+          <span v-if="v.panel === 'transcript' && current.state === 'waiting-approval'" class="absolute right-1.5 top-1.5 size-2 rounded-full bg-amber-400" />
+        </button>
+      </template>
+      <template v-if="picker">
+        <div class="fixed inset-0 z-30" @click="picker = false" />
+        <div class="fixed left-14 top-2 z-40 flex max-h-[calc(100dvh-1rem)] w-80 flex-col overflow-hidden rounded-lg border bg-popover shadow-xl" role="dialog" aria-label="Sessions">
+          <SessionPicker class="min-h-0 flex-1" @picked="picker = false" />
+        </div>
+      </template>
+    </div>
+    <div class="flex flex-1 flex-col items-center gap-0.5 overflow-y-auto overflow-x-hidden pt-1">
+      <button
+        v-for="i in restItems"
         :key="i.key"
         type="button"
         draggable="true"

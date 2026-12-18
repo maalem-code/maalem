@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { can } from "../auth.js";
 import { listCheckout, listDirs, readConfined } from "../browse.js";
+import { searchCheckout } from "../search.js";
 import type { Handlers } from "./types.js";
 
 /** Repositories and workspaces: registering, naming, composing. Mostly admin-only. */
-export const workspaceHandlers: Handlers<"dir_list" | "repo_files" | "repo_file" | "repo_add" | "repo_remove" | "workspace_create" | "workspace_rename" | "workspace_delete" | "workspace_add_repo" | "workspace_remove_repo" | "rule_add" | "rule_delete" | "check_add" | "check_delete" | "recipe_add" | "recipe_delete"> = {
+export const workspaceHandlers: Handlers<"dir_list" | "repo_files" | "repo_search" | "repo_file" | "repo_add" | "repo_remove" | "workspace_create" | "workspace_rename" | "workspace_delete" | "workspace_add_repo" | "workspace_remove_repo" | "rule_add" | "rule_delete" | "check_add" | "check_delete" | "recipe_add" | "recipe_delete"> = {
   async dir_list(m, { me, reply }) {
     if (!can.manageRepos(me)) throw new Error("only an admin can browse folders to register repositories");
     reply({ t: "dir_list", ...(await listDirs(m.path)) });
@@ -12,6 +13,10 @@ export const workspaceHandlers: Handlers<"dir_list" | "repo_files" | "repo_file"
   async repo_files(m, { app, reply }) {
     const r = app.repoById(m.repo);
     reply({ t: "repo_files", repo: r.id, ...(await listCheckout(r.path)) });
+  },
+  async repo_search(m, { app, reply }) {
+    const r = app.repoById(m.repo);
+    reply({ t: "search_result", id: m.id, ...(await searchCheckout(r.path, m)) });
   },
   async repo_file(m, { app, reply }) {
     const r = app.repoById(m.repo);

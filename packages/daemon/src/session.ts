@@ -8,6 +8,7 @@ import * as acp from "@agentclientprotocol/sdk";
 import type { AgentProvider } from "@maalem/ext-api";
 import { applyQueueEvent, decide, describeGate, type CheckDef, type GateOutcome, toolCallPaths, type ApprovalRule, foldPromptQueue, MAX_QUEUED_PROMPTS, type MountInfo, type QueuedPrompt, type QuotaPoolInfo, type RepoInfo, type SessionEvent, type SessionState, type SessionSummary } from "@maalem/protocol";
 import { listCheckout, readConfined, type CheckoutFiles } from "./browse.js";
+import { MAX_HITS, searchCheckout, type SearchOpts } from "./search.js";
 import { runCommand } from "./checks.js";
 import { buildPolicy, confine, detectEngine, summarize } from "./confine.js";
 import { createWorktree, diffAgainstBase, git, removeWorktree, statusShort, type Worktree } from "./git.js";
@@ -702,6 +703,14 @@ export class Session {
     const lists = await Promise.all(this.mounts.map((m) => listCheckout(m.dir, m.base, (f) => (multi ? `${m.name}/${f}` : f))));
     // working tree vs the commit the session started from: committed and uncommitted edits alike
     return { files: lists.flatMap((l) => l.files).sort(), changed: Object.assign({}, ...lists.map((l) => l.changed)) };
+  }
+
+  /** Text search in the worktree(s); with several repositories the paths are qualified like `listFiles` does. */
+  async searchFiles(o: SearchOpts) {
+    const multi = this.mounts.length > 1;
+    const parts = await Promise.all(this.mounts.map((m) => searchCheckout(m.dir, o, (f) => (multi ? `${m.name}/${f}` : f))));
+    const hits = parts.flatMap((p) => p.hits);
+    return { hits: hits.slice(0, MAX_HITS), truncated: hits.length > MAX_HITS || parts.some((p) => p.truncated), error: parts.find((p) => p.error)?.error };
   }
 
   /** Read-only file access for the UI. Refuses anything that resolves outside the worktree (symlinks included). */

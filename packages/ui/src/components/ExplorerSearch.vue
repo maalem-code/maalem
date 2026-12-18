@@ -1,0 +1,175 @@
+<script setup lang="ts">
+import { CaseSensitive, ChevronRight, Ellipsis, Regex, WholeWord, X } from "@lucide/vue";
+import type { SearchHit } from "@maalem/protocol";
+import { computed, onBeforeUnmount, ref, watch } from "vue";
+import { fileIcon } from "@/lib/fileicon";
+import { cn } from "@/lib/utils";
+import { useEditor } from "@/stores/editor";
+import { useMaalem } from "@/stores/maalem";
+
+/** Search of the explorer: file names (instant, from the listing) and file contents with include/exclude globs (by the daemon, `git grep`). */
+const props = defineProps<{ mode: "session" | "repos" }>();
+const store = useMaalem();
+const editor = useEditor();
+
+const query = ref("");
+const regex = ref(false);
+const caseSensitive = ref(false);
+const wholeWord = ref(false);
+const include = ref("");
+const exclude = ref("");
+const details = ref(false);
+const loading = ref(false);
+const error = ref("");
+const truncated = ref(false);
+/** One place that was searched: the selected session, or one repository of the workspace. */
+interface Place {
+  key: string;
+  label: string;
+  open: (path: string) => void;
+  files: string[];
+  run: (o: Parameters<typeof store.search>[1]) => ReturnType<typeof store.search>;
+}
+const places = computed<Place[]>(() => {
+  if (props.mode === "session") {
+    const id = store.selectedId;
+    return id ? [{ key: id, label: "", open: (p) => editor.openSessionFile(id, p), files: store.files[id] ?? [], run: (o) => store.search({ session: id }, o) }] : [];
+  }
+  return store.wsRepos.map((r) => ({ key: r.id, label: store.wsRepos.length > 1 ? r.name : "", open: (p) => editor.openRepoFile(r.id, p), files: store.repoFiles[r.id]?.files ?? [], run: (o) => store.search({ repo: r.id }, o) }));
+});
+
+const active = computed(() => query.value.trim().length > 0);
+const matcher = computed<((s: string) => boolean) | null>(() => {
+  const q = query.value.trim();
+  if (!q) return null;
+  try {
+    const re = new RegExp(regex.value ? q : q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), caseSensitive.value ? "" : "i");
+    return (s) => re.test(s);
+  } catch {
+    return null; // an incomplete regex: the daemon reports it
+  }
+});
+/** Names that match, in every place (the whole path, so `src/lib` finds the folder's files). */
+const nameHits = computed(() => {
+  const m = matcher.value;
+  if (!m) return [] as { place: Place; path: string }[];
+  const out: { place: Place; path: string }[] = [];
+  for (const place of places.value) for (const f of place.files) if (m(f) && out.length < 100) out.push({ place, path: f });
+  return out;
+});
+
+interface Group { place: Place; path: string; hits: SearchHit[] }
+const groups = ref<Group[]>([]);
+const folded = ref(new Set<string>());
+let seq = 0;
+let timer: ReturnType<typeof setTimeout> | undefined;
+async function run() {
+  const my = ++seq;
+  if (!active.value || !places.value.length) {
+    groups.value = [];
+    loading.value = false;
+    return;
+  }
+  loading.value = true;
+  const opts = { query: query.value, regex: regex.value, caseSensitive: caseSensitive.value, wholeWord: wholeWord.value, include: include.value, exclude: exclude.value };
+  const results = await Promise.all(places.value.map(async (place) => ({ place, r: await place.run(opts) })));
+  if (my !== seq) return; // a newer search is on its way
+  error.value = results.find((x) => x.r.error)?.r.error ?? "";
+  truncated.value = results.some((x) => x.r.truncated);
+  const out: Group[] = [];
+  for (const { place, r } of results) {
+    const byPath = new Map<string, SearchHit[]>();
+    for (const h of r.hits) (byPath.get(h.path) ?? byPath.set(h.path, []).get(h.path)!).push(h);
+    for (const [path, hits] of byPath) out.push({ place, path, hits });
+  }
+  groups.value = out;
+  folded.value = new Set();
+  loading.value = false;
+}
+watch([query, regex, caseSensitive, wholeWord, include, exclude, () => props.mode, () => store.selectedId], () => {
+  clearTimeout(timer);
+  if (!active.value) return void run();
+  timer = setTimeout(run, 300); // typing: wait for a pause
+});
+onBeforeUnmount(() => clearTimeout(timer));
+
+const total = computed(() => groups.value.reduce((n, g) => n + g.hits.length, 0));
+const gk = (g: Group) => `${g.place.key}\0${g.path}`;
+function toggle(g: Group) {
+  const s = new Set(folded.value);
+  if (s.has(gk(g))) s.delete(gk(g));
+  else s.add(gk(g));
+  folded.value = s;
+}
+const base = (p: string) => p.slice(p.lastIndexOf("/") + 1);
+const dir = (p: string) => (p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : "");
+const toggleBtn = (on: boolean) => cn("grid size-5 place-items-center rounded text-muted-foreground hover:bg-accent", on && "bg-accent text-foreground ring-1 ring-ring/50");
+defineExpose({ clear: () => (query.value = ""), active });
+</script>
+
+<template>
+  <div class="flex min-h-0 flex-col">
+    <div class="shrink-0 space-y-1 border-b px-2 py-1.5">
+      <div class="relative">
+        <input
+          v-model="query"
+          type="text"
+          class="h-7 w-full rounded-md border bg-background pl-2 pr-[4.5rem] text-xs"
+          placeholder="Rechercher (nom ou contenu)"
+          aria-label="Rechercher dans les fichiers"
+          @keydown.esc="query = ''"
+        />
+        <div class="absolute right-1 top-1 flex items-center gap-0.5">
+          <button type="button" :class="toggleBtn(caseSensitive)" title="Respecter la casse" aria-label="Respecter la casse" :aria-pressed="caseSensitive" @click="caseSensitive = !caseSensitive"><CaseSensitive class="size-3.5" /></button>
+          <button type="button" :class="toggleBtn(wholeWord)" title="Mot entier" aria-label="Mot entier" :aria-pressed="wholeWord" @click="wholeWord = !wholeWord"><WholeWord class="size-3.5" /></button>
+          <button type="button" :class="toggleBtn(regex)" title="Expression régulière" aria-label="Expression régulière" :aria-pressed="regex" @click="regex = !regex"><Regex class="size-3.5" /></button>
+        </div>
+      </div>
+      <button type="button" class="flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground" :aria-expanded="details" @click="details = !details"><Ellipsis class="size-3.5" />fichiers à inclure / exclure</button>
+      <template v-if="details">
+        <input v-model="include" class="h-7 w-full rounded-md border bg-background px-2 text-xs" placeholder="Inclure : *.ts, src/" aria-label="Fichiers à inclure" />
+        <input v-model="exclude" class="h-7 w-full rounded-md border bg-background px-2 text-xs" placeholder="Exclure : *.test.ts, docs/" aria-label="Fichiers à exclure" />
+      </template>
+    </div>
+
+    <div v-if="active" class="min-h-0 flex-1 overflow-y-auto pb-2 text-[13px]" aria-live="polite">
+      <p v-if="!places.length" class="px-3 py-2 text-xs text-muted-foreground">{{ mode === "session" ? "Aucune session sélectionnée." : "Aucun dépôt." }}</p>
+      <p v-if="error" class="px-3 py-2 text-xs text-red-400">{{ error }}</p>
+
+      <section v-if="nameHits.length">
+        <div class="px-3 pb-0.5 pt-2 text-[11px] uppercase tracking-wide text-muted-foreground">Fichiers <span class="tabular-nums">{{ nameHits.length }}</span></div>
+        <button v-for="n in nameHits" :key="`${n.place.key}\0${n.path}`" type="button" class="flex h-[22px] w-full items-center gap-1.5 px-3 text-left hover:bg-accent/40" :title="n.path" @click="n.place.open(n.path)">
+          <component :is="fileIcon(base(n.path)).icon" :class="cn('size-3.5 shrink-0', fileIcon(base(n.path)).color)" />
+          <span class="truncate">{{ base(n.path) }}</span>
+          <span class="truncate text-[11px] text-muted-foreground">{{ n.place.label ? `${n.place.label}/` : "" }}{{ dir(n.path) }}</span>
+        </button>
+      </section>
+
+      <section>
+        <div class="flex items-center gap-1 px-3 pb-0.5 pt-2 text-[11px] uppercase tracking-wide text-muted-foreground">
+          Contenu
+          <span v-if="loading">…</span>
+          <span v-else class="normal-case tabular-nums">{{ total }} résultat{{ total > 1 ? "s" : "" }} dans {{ groups.length }} fichier{{ groups.length > 1 ? "s" : "" }}</span>
+          <button v-if="query" type="button" class="ml-auto rounded p-0.5 hover:bg-accent" title="Effacer la recherche" aria-label="Effacer la recherche" @click="query = ''"><X class="size-3.5" /></button>
+        </div>
+        <p v-if="!loading && !groups.length && !error" class="px-3 py-1 text-xs text-muted-foreground">Aucun résultat dans le contenu.</p>
+        <div v-for="g in groups" :key="gk(g)">
+          <button type="button" class="flex h-[22px] w-full items-center gap-1 px-2 text-left hover:bg-accent/40" :title="g.path" :aria-expanded="!folded.has(gk(g))" @click="toggle(g)">
+            <ChevronRight :class="cn('size-3.5 shrink-0 transition-transform', !folded.has(gk(g)) && 'rotate-90')" />
+            <component :is="fileIcon(base(g.path)).icon" :class="cn('size-3.5 shrink-0', fileIcon(base(g.path)).color)" />
+            <span class="truncate">{{ base(g.path) }}</span>
+            <span class="truncate text-[11px] text-muted-foreground">{{ g.place.label ? `${g.place.label}/` : "" }}{{ dir(g.path) }}</span>
+            <span class="ml-auto shrink-0 rounded-full bg-accent px-1.5 text-[10px] tabular-nums">{{ g.hits.length }}</span>
+          </button>
+          <template v-if="!folded.has(gk(g))">
+            <button v-for="h in g.hits" :key="h.line" type="button" class="flex h-[22px] w-full items-center gap-2 pl-8 pr-2 text-left font-mono text-[12px] hover:bg-accent/40" :title="`${g.path}:${h.line}`" @click="g.place.open(g.path)">
+              <span class="w-8 shrink-0 text-right text-[11px] tabular-nums text-muted-foreground">{{ h.line }}</span>
+              <span class="truncate">{{ h.text.trim() }}</span>
+            </button>
+          </template>
+        </div>
+        <p v-if="truncated" class="px-3 py-1 text-xs text-amber-300">Résultats limités aux 1000 premiers : affinez la recherche.</p>
+      </section>
+    </div>
+  </div>
+</template>

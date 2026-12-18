@@ -19,6 +19,22 @@ export type SessionState = (typeof SESSION_STATES)[number];
 
 const sessionId = z.string().min(1);
 
+/** What a text search asks for (as in VS Code's search view). `include`/`exclude`: comma-separated globs, relative to the repository. */
+const searchOptions = {
+  id: z.string().min(1).max(100),
+  query: z.string().min(1).max(500),
+  regex: z.boolean().default(false),
+  caseSensitive: z.boolean().default(false),
+  wholeWord: z.boolean().default(false),
+  include: z.string().max(500).default(""),
+  exclude: z.string().max(500).default(""),
+};
+export interface SearchHit {
+  path: string;
+  line: number;
+  text: string;
+}
+
 export const ClientMessage = z.discriminatedUnion("t", [
   /** On (re)connect and when the page switches workspace: scope the page to `workspaceId` (absent = everything) and replay every event after the given per-session cursor. */
   z.object({ t: z.literal("hello"), workspaceId: z.string().max(100).optional(), cursors: z.record(z.string(), z.number()).default({}) }),
@@ -58,6 +74,8 @@ export const ClientMessage = z.discriminatedUnion("t", [
   /** Repository registry. A repo is registered once and reused by any number of sessions and tasks. */
   /** Browse a registered repository as it is on disk (its own checkout), without any session. Read-only. */
   z.object({ t: z.literal("repo_files"), repo: z.string() }),
+  /** Search a repository's checkout (see `searchOptions`). The answer is a `search_result` carrying the same `id`. */
+  z.object({ t: z.literal("repo_search"), repo: z.string(), ...searchOptions }),
   /** Folder picker for registering a repository (admin): sub-folders of a path on the daemon machine. */
   z.object({ t: z.literal("dir_list"), path: z.string().optional() }),
   z.object({ t: z.literal("repo_file"), repo: z.string(), path: z.string().min(1) }),
@@ -166,6 +184,8 @@ export const ClientMessage = z.discriminatedUnion("t", [
   z.object({ t: z.literal("diff"), session: sessionId }),
   /** Read-only code browsing, always scoped to the session's worktree. */
   z.object({ t: z.literal("files"), session: sessionId }),
+  /** Search the session's worktree(s): the text of the files, with include/exclude globs. */
+  z.object({ t: z.literal("search"), session: sessionId, ...searchOptions }),
   z.object({ t: z.literal("file"), session: sessionId, path: z.string().min(1) }),
   /** Review comments anchored on diff lines. Stored by the daemon, shared by every client. */
   z.object({
@@ -515,6 +535,7 @@ export type ServerMessage =
   | { t: "contract"; taskId: string; versions: ContractVersion[] }
   | { t: "diff"; session: string; parts: { mount: string; diff: string; status: string }[] }
   /** `changed`: files that differ from where the session started ("A" added or untracked, "M" modified), same path spelling as `files`. */
+  | { t: "search_result"; id: string; hits: SearchHit[]; truncated: boolean; error?: string }
   | { t: "files"; session: string; files: string[]; changed?: Record<string, "A" | "M"> }
   | { t: "dir_list"; path: string; parent: string | null; home: string; isRepo: boolean; entries: { name: string; isRepo: boolean }[] }
   | { t: "repo_files"; repo: string; files: string[]; changed: Record<string, "A" | "M"> }

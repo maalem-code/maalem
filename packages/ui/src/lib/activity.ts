@@ -1,11 +1,14 @@
 import { computed, ref, watch } from "vue";
 import { activityItems } from "@/extensions/host";
 import { sidebarOpen } from "@/lib/layout";
+import { isMobile } from "@/lib/mobile";
 import { useMaalem } from "@/stores/maalem";
 
 /** What the side panel shows. The core ones are fixed; an extension's is `ext:<extension>:<id>`. */
 export type CorePanel = "sessions" | "explorer" | "tasks";
-export const activePanel = ref<string>(localStorage.getItem("maalem.activity.panel") || "sessions");
+// On a desktop the sessions live in the activity bar itself (picker + views), not in the side panel.
+const storedPanel = localStorage.getItem("maalem.activity.panel") || "explorer";
+export const activePanel = ref<string>(storedPanel === "sessions" && !isMobile.value ? "explorer" : storedPanel);
 watch(activePanel, (v) => localStorage.setItem("maalem.activity.panel", v));
 
 const read = <T>(key: string, fallback: T): T => {
@@ -29,7 +32,7 @@ export const CORE_ITEMS: { key: CorePanel; label: string }[] = [
 
 /** Every icon of the top group, in the order the reader chose (core ones first by default, then the extensions'). */
 export const allItems = computed(() => {
-  const natural = [...CORE_ITEMS.map((c) => ({ key: c.key as string, label: c.label, ext: false })), ...activityItems.value.map((i) => ({ key: i.key, label: i.label, ext: true }))];
+  const natural = [...CORE_ITEMS.filter((c) => c.key !== "sessions").map((c) => ({ key: c.key as string, label: c.label, ext: false })), ...activityItems.value.map((i) => ({ key: i.key, label: i.label, ext: true }))];
   const rank = (k: string) => {
     const at = activityOrder.value.indexOf(k);
     return at === -1 ? 1000 + natural.findIndex((n) => n.key === k) : at;
