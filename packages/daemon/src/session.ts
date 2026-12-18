@@ -188,6 +188,15 @@ export class Session {
     return s;
   }
 
+  /** Did this session have an agent running when the daemon last stopped? */
+  get wasActiveAtShutdown(): boolean {
+    for (let i = this.events.length - 1; i >= 0; i--) {
+      const e = this.events[i]!;
+      if (e.kind === "suspended") return (e.data as { active?: boolean }).active === true;
+    }
+    return false;
+  }
+
   /** After a daemon restart: rebuild the session from SQLite. No agent is running yet. */
   static restore(row: SessionRow, store: Store): Session {
     const s = new Session(store, { row, events: store.loadEvents(row.id) });
@@ -553,9 +562,12 @@ export class Session {
   /** Stop the agent process but keep everything: the session can be resumed later. */
   async suspend(): Promise<void> {
     if (this.state === "closed") return;
+    // remembered in the log: after the next start, a session that had an agent running is brought back on its own
+    const active = this.state === "idle" || this.state === "working" || this.state === "waiting-approval";
     if (this.state === "working" || this.state === "waiting-approval") {
       this.emit("interrupted", { reason: "daemon shutdown during a turn" });
     }
+    this.emit("suspended", { reason: "daemon shutdown", active });
     this.kill();
     this.dropPending("session suspended");
     this.setState("suspended");

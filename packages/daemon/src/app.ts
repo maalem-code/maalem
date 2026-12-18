@@ -73,6 +73,9 @@ export interface App {
   track(s: Session): void;
 }
 
+/** At most this many sessions are brought back at start (each one is an agent process). */
+const RESUME_MAX = 8;
+
 export async function createApp(opts: { port: number; defaultRepo: string }): Promise<App> {
   const store = new Store();
   const sessions = new Map<string, Session>();
@@ -343,6 +346,16 @@ export async function createApp(opts: { port: number; defaultRepo: string }): Pr
 
   // Bring back every session that was persisted: they start `suspended` (no agent process yet).
   for (const row of store.listSessions()) track(Session.restore(row, store));
+  // The ones that had an agent running when the daemon stopped come back on their own (workspace setting
+  // `sessions.resumeOnStart`), a few at a time and at most `RESUME_MAX`: every one starts an agent process.
+  const toResume = [...sessions.values()].filter((s) => s.state === "suspended" && s.wasActiveAtShutdown && !s.reviewOf && workspaceSetting<boolean>(s.workspaceId, "sessions.resumeOnStart") !== false);
+  const lastTs = (s: Session) => s.events[s.events.length - 1]?.ts ?? 0;
+  toResume.sort((a, b) => lastTs(b) - lastTs(a));
+  void (async () => {
+    for (const s of toResume.slice(0, RESUME_MAX)) {
+      await s.resume().catch((e) => console.warn(`could not bring back session ${s.id.slice(0, 8)}: ${e instanceof Error ? e.message : e}`));
+    }
+  })();
   // Data from before workspaces: group each session / task under a workspace made of its repositories.
   for (const sess of sessions.values()) if (!sess.workspaceId) sess.setWorkspace(workspaceFor(sess.mounts.map((m) => m.repoId)));
   for (const t of store.listTasks()) if (!t.workspaceId) store.setTaskWorkspace(t.id, workspaceFor(t.repoIds));

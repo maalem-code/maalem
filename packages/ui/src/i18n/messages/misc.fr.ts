@@ -128,6 +128,10 @@ export const miscFr = {
       }
     },
     sessions: {
+      resumeOnStart: {
+        label: "Reprendre les sessions au démarrage",
+        description: "Au redémarrage du démon, relance l'agent des sessions de ce workspace qui étaient actives à l'arrêt (au plus 8, les plus récentes). Sinon elles restent suspendues jusqu'au prochain message."
+      },
       defaultAgent: {
         label: "Agent par défaut",
         description: "L'agent présélectionné quand on crée une session (identifiant fourni par une extension, par exemple claude-code)."

@@ -141,8 +141,9 @@ try {
   p.send({ t: "hello", workspaceId: ws.id, cursors: {} });
   await p.until("restored", () => p.sessions.some((s: any) => s.id === sid));
   check(p.sessions.find((s: any) => s.id === sid).agent === "scripted", "after a restart the session is restored with its agent");
-  p.send({ t: "resume", session: sid });
-  await p.until("resumed idle", () => p.sessions.find((s: any) => s.id === sid)?.state === "idle");
+  // it was active when the daemon stopped, so the daemon brings its agent back on its own
+  await p.until("resumed idle without being asked", () => p.sessions.find((s: any) => s.id === sid)?.state === "idle", 20_000);
+  check(true, "a session that was active comes back by itself after a restart");
   p.send({ t: "prompt", session: sid, text: "again" });
   await p.until("answer after restart", () => p.turnEnds(sid) >= 1 && p.said(sid).endsWith("echo: again"), 20_000);
   check(true, "the restored session answers again");
@@ -185,9 +186,9 @@ try {
   p = new Page();
   await p.opened();
   p.send({ t: "hello", workspaceId: ws.id, cursors: {} });
-  await p.until("restored with queue", () => p.sessions.find((x: any) => x.id === sid)?.queued === 2);
-  check(true, "the queue survives a daemon restart");
-  p.send({ t: "resume", session: sid });
+  // the session was active, so the daemon resumes it by itself and the queue starts draining at once
+  await p.until("restored", () => p.sessions.some((x: any) => x.id === sid));
+  check(true, "the queue survives a daemon restart (it drains by itself once the session is back)");
   await p.until("queue drained", () => p.sessions.find((x: any) => x.id === sid)?.queued === 0 && p.sessions.find((x: any) => x.id === sid)?.state === "idle", 30_000);
   const tail = users(p).slice(-2);
   check(tail.join("|") === "after restart A|after restart B", "after the restart, queued prompts ran in order", tail.join("|"));
@@ -245,7 +246,7 @@ try {
   p.errors.length = 0;
   p.send({ t: "delivery_merge", session: sid, mount: "app", message: "merge it" });
   await p.until("merge refused", () => p.errors.length > 0);
-  check(/vérifications/.test(p.errors[0]!) && /always-fails/.test(p.errors[0]!), "the merge is refused while a check fails, and the message says which", p.errors[0]);
+  check(/checks are not green/.test(p.errors[0]!) && /always-fails/.test(p.errors[0]!), "the merge is refused while a check fails, and the message says which", p.errors[0]);
 
   // a member cannot override
   p.send({ t: "user_create", name: "Member", role: "member" });
@@ -277,8 +278,8 @@ try {
   const has = (code: string) => codes.includes(code);
   check(has("prompt.sent") && has("approval.allowed") && has("approval.ruleAllowed") && entries.some((x) => x.code === "review.commented" && x.params.where === "notes/a.txt:1" && x.params.name === "Tester") && has("delivery.commit") && has("check.override") && has("delivery.merge"), "the audit timeline tells who prompted, approved, commented, committed, overrode and merged", codes.join(" | "));
   const md = auditMarkdown("e2e", [{ title: "s", entries }], { text: (x) => `${x.code} ${String(x.params.name ?? "")}`, labels: { heading: (t) => t, generated: (w) => w, none: "none" } });
-  const body = buildPrBody({ title: "e2e", sessions: [{ title: "s", events: p.events[sid] ?? [] }] }, () => "Tester", (k) => k);
-  check(md.includes("delivery.merge Tester") && body.includes("⚠️ Fusion malgré des vérifications non vertes par Tester : known failing check, reviewed by hand") && body.includes("❌ always-fails"), "the Markdown export and the generated pull request body reflect the log", body.slice(0, 400));
+  const body = buildPrBody({ title: "e2e", sessions: [{ title: "s", events: p.events[sid] ?? [] }] }, () => "Tester", (k, params) => `${k}${params ? JSON.stringify(params) : ""}`);
+  check(md.includes("delivery.merge Tester") && body.includes("known failing check, reviewed by hand") && body.includes("overrideBy") && body.includes("❌ always-fails"), "the Markdown export and the generated pull request body reflect the log", body.slice(0, 400));
 
   // ---- race: one prompt, two sessions, keep one
   const nSessions = p.sessions.length;

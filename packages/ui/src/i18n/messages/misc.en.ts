@@ -129,6 +129,10 @@ export const miscEn: typeof miscFr = {
       }
     },
     sessions: {
+      resumeOnStart: {
+        label: "Resume sessions at start",
+        description: "When the daemon restarts, brings back the agent of this workspace's sessions that were active when it stopped (at most 8, the most recent). Otherwise they stay suspended until the next message."
+      },
       defaultAgent: {
         label: "Default agent",
         description: "The agent preselected when creating a session (an identifier provided by an extension, for example claude-code)."
