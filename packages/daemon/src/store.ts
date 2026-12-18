@@ -3,7 +3,7 @@ import { existsSync, mkdirSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { createHash } from "node:crypto";
-import type { CommentStatus, Role, UserInfo, ContractVersion, DeliveryState, HandoffInfo, HandoffStatus, RepoInfo, ReviewComment, SessionEvent, SessionState, TaskInfo, WorkspaceInfo } from "@maalem/protocol";
+import type { ApprovalRule, CommentStatus, Role, UserInfo, ContractVersion, DeliveryState, HandoffInfo, HandoffStatus, RepoInfo, ReviewComment, SessionEvent, SessionState, TaskInfo, WorkspaceInfo } from "@maalem/protocol";
 
 export interface SessionRow {
   id: string;
@@ -228,6 +228,19 @@ export const MIGRATIONS: Migration[] = [
     PRIMARY KEY (scope, owner, key)
   );
   `,
+  // v10: approval rules per workspace
+  `
+  CREATE TABLE approval_rules (
+    id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL,
+    tool TEXT NOT NULL,
+    scope TEXT NOT NULL,
+    action TEXT NOT NULL,
+    note TEXT,
+    created_by TEXT,
+    created_at INTEGER NOT NULL
+  );
+  `,
 ];
 
 export const hashToken = (t: string) => createHash("sha256").update(t).digest("hex");
@@ -369,7 +382,18 @@ export class Store {
     else this.db.query("INSERT INTO settings (scope, owner, key, value) VALUES (?, ?, ?, ?) ON CONFLICT (scope, owner, key) DO UPDATE SET value = excluded.value").run(scope, owner, key, JSON.stringify(value));
   }
 
+  listRules(): ApprovalRule[] {
+    const rows = this.db.query("SELECT * FROM approval_rules ORDER BY created_at, id").all() as { id: string; workspace_id: string; tool: string; scope: string; action: string; note: string | null; created_by: string | null; created_at: number }[];
+    return rows.map((r) => ({ id: r.id, workspaceId: r.workspace_id, tool: r.tool as ApprovalRule["tool"], scope: r.scope as ApprovalRule["scope"], action: r.action as ApprovalRule["action"], createdAt: r.created_at, ...(r.note ? { note: r.note } : {}), ...(r.created_by ? { createdBy: r.created_by } : {}) }));
+  }
+  addRule(r: ApprovalRule): void {
+    this.db.query("INSERT INTO approval_rules (id, workspace_id, tool, scope, action, note, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run(r.id, r.workspaceId, r.tool, r.scope, r.action, r.note ?? null, r.createdBy ?? null, r.createdAt);
+  }
+  deleteRule(id: string): void {
+    this.db.query("DELETE FROM approval_rules WHERE id = ?").run(id);
+  }
   deleteWorkspace(id: string): void {
+    this.db.query("DELETE FROM approval_rules WHERE workspace_id = ?").run(id);
     this.db.query("DELETE FROM settings WHERE scope = 'workspace' AND owner = ?").run(id);
     this.db.query("DELETE FROM workspaces WHERE id = $id").run({ $id: id });
   }

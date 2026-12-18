@@ -1,11 +1,18 @@
-import type { RepoInfo } from "@maalem/protocol";
+import type { RepoInfo, UserInfo } from "@maalem/protocol";
 import { can } from "../auth.js";
 import { DEFAULT_AGENT } from "../builtin.js";
 import { Session } from "../session.js";
 import type { Handlers } from "./types.js";
 
+/** Only whoever queued a prompt, or an admin, may take it back or reorder it. */
+function ownQueued(s: Session, id: string, me: UserInfo): void {
+  const q = s.queued.find((x) => x.id === id);
+  if (!q) throw new Error("this prompt is no longer queued");
+  if (me.role !== "admin" && q.by !== me.id) throw new Error("seul l'auteur du message ou un admin peut le retirer ou le déplacer");
+}
+
 /** Starting, driving and closing sessions, and reading what they produced. */
-export const sessionHandlers: Handlers<"hello" | "create" | "prompt" | "permission" | "cancel" | "resume" | "diff" | "files" | "file" | "session_config" | "quota_status" | "session_task" | "close"> = {
+export const sessionHandlers: Handlers<"hello" | "create" | "prompt" | "prompt_cancel" | "prompt_move" | "permission" | "cancel" | "resume" | "diff" | "files" | "file" | "session_config" | "quota_status" | "session_task" | "close"> = {
   hello(m, { app, ws }) {
     // On (re)connect and on every workspace switch: scope the page and replay what it has not seen yet.
     app.syncPage(ws, m.workspaceId, m.cursors);
@@ -47,7 +54,15 @@ export const sessionHandlers: Handlers<"hello" | "create" | "prompt" | "permissi
     if (m.prompt && sess.state === "idle") sess.prompt(m.prompt, undefined, me.id).catch(fail);
   },
   prompt(m, { s, me, fail }) {
-    s.prompt(m.text, undefined, me.id).catch(fail);
+    s.submit(m.text, me.id).catch(fail);
+  },
+  prompt_cancel(m, { s, me }) {
+    ownQueued(s, m.id, me);
+    s.cancelQueued(m.id);
+  },
+  prompt_move(m, { s, me }) {
+    ownQueued(s, m.id, me);
+    s.moveQueued(m.id, m.to);
   },
   permission(m, { s }) {
     s.resolvePermission(m.id, m.optionId ?? null);

@@ -6,7 +6,7 @@ import path from "node:path";
 import { Readable, Writable } from "node:stream";
 import * as acp from "@agentclientprotocol/sdk";
 import type { AgentProvider } from "@maalem/ext-api";
-import type { MountInfo, QuotaPoolInfo, RepoInfo, SessionEvent, SessionState, SessionSummary } from "@maalem/protocol";
+import { applyQueueEvent, decide, toolCallPaths, type ApprovalRule, foldPromptQueue, MAX_QUEUED_PROMPTS, type MountInfo, type QueuedPrompt, type QuotaPoolInfo, type RepoInfo, type SessionEvent, type SessionState, type SessionSummary } from "@maalem/protocol";
 import { listCheckout, readConfined, type CheckoutFiles } from "./browse.js";
 import { createWorktree, diffAgainstBase, git, removeWorktree, statusShort, type Worktree } from "./git.js";
 import type { SessionRow, Store } from "./store.js";
@@ -46,6 +46,8 @@ export class Session {
   static onQuota?: (pools: QuotaPoolInfo[]) => void;
   /** Finds the agent provider (an extension's contribution) by id. */
   static agentFor?: (id: string) => AgentProvider | undefined;
+  /** The approval rules of a workspace (set by the app). */
+  static rulesFor?: (workspaceId: string | undefined) => ApprovalRule[];
   static isOwnTool?: (params: acp.RequestPermissionRequest) => boolean;
 
   readonly id: string;
@@ -56,6 +58,8 @@ export class Session {
   state: SessionState;
   title: string;
   events: SessionEvent[];
+  /** Prompts waiting for the agent to be free; a fold of the event log, kept up to date by `emit`. */
+  queued: QueuedPrompt[] = [];
   readonly mounts: Mount[];
   /** Where the agent runs: the worktree (one repo) or a folder with one worktree per repo. */
   readonly cwd: string;
@@ -87,6 +91,7 @@ export class Session {
     this.title = row.title;
     this.acpSessionId = row.acp_session_id ?? undefined;
     this.events = init.events;
+    this.queued = foldPromptQueue(init.events);
     this.taskId = row.task_id ?? undefined;
     this.workspaceId = row.workspace_id ?? undefined;
     const repoPath = new Map(store.listRepos().map((r) => [r.id, r.path]));
@@ -186,8 +191,10 @@ export class Session {
   }
 
   private emit(kind: string, data: unknown): SessionEvent {
-    const e: SessionEvent = { seq: this.events.length + 1, ts: Date.now(), kind, data };
+    // the last seq + 1, never the count: a log with holes (old failures, manual repairs) must not make new events collide with stored ones
+    const e: SessionEvent = { seq: (this.events[this.events.length - 1]?.seq ?? 0) + 1, ts: Date.now(), kind, data };
     this.events.push(e);
+    this.queued = applyQueueEvent(this.queued, e);
     if (!this.deleted) {
       try {
         this.store.insertEvent(this.id, e);
@@ -219,6 +226,7 @@ export class Session {
       cwd: this.cwd,
       createdAt: this.createdAt,
       ...(this.createdBy ? { createdBy: this.createdBy } : {}),
+      queued: this.queued.length,
       pendingApprovals: this.pending.size,
       inboxPending: this.store.pendingInbox(this.id).length,
       lastSeq: this.events.length,
@@ -409,10 +417,25 @@ export class Session {
         return Promise.resolve({ outcome: { outcome: "selected", optionId: allow.optionId } });
       }
     }
+    // Workspace rules can take a question away from the human, never invent an answer: no match, or no fitting option, means ask.
+    const rules = Session.rulesFor?.(this.workspaceId) ?? [];
+    let ruleNote: { id: string; tool: string; scope: string; action: string } | undefined;
+    if (rules.length) {
+      const tc = params.toolCall as { kind?: string | null; locations?: { path?: string }[] | null; rawInput?: unknown };
+      const d = decide(rules, { kind: tc.kind, paths: toolCallPaths(tc) }, [this.cwd, ...this.mounts.map((m) => m.dir)]);
+      if (d.rule) {
+        ruleNote = { id: d.rule.id, tool: d.rule.tool, scope: d.rule.scope, action: d.rule.action };
+        const option = d.action === "allow" ? params.options.find((o) => o.kind === "allow_once") : d.action === "deny" ? params.options.find((o) => o.kind === "reject_once") : undefined;
+        if (option) {
+          this.emit(d.action === "allow" ? "auto_approved" : "auto_denied", { toolCall: params.toolCall, optionId: option.optionId, rule: ruleNote });
+          return Promise.resolve({ outcome: { outcome: "selected", optionId: option.optionId } });
+        }
+      }
+    }
     return new Promise((resolve) => {
       this.pending.set(id, { resolve });
       this.setState("waiting-approval");
-      this.emit("permission", { id, toolCall: params.toolCall, options: params.options });
+      this.emit("permission", { id, toolCall: params.toolCall, options: params.options, ...(ruleNote ? { rule: ruleNote } : {}) });
     });
   }
 
@@ -522,6 +545,43 @@ export class Session {
       this.emit("error", { message: errMsg(err) });
       this.setState("failed");
     }
+  }
+
+  /**
+   * What the human types: sent now if the agent is free and nothing is waiting, otherwise queued (and sent, in order,
+   * as soon as the agent is idle: see `drainQueue`). Resolves once the prompt is sent or queued.
+   */
+  async submit(text: string, by?: string): Promise<void> {
+    const busy = this.state === "working" || this.state === "waiting-approval" || this.state === "starting";
+    if (!busy && this.queued.length === 0) return this.prompt(text, undefined, by);
+    if (this.state === "closed") throw new Error("session is closed");
+    if (this.queued.length >= MAX_QUEUED_PROMPTS) throw new Error(`too many queued prompts (${MAX_QUEUED_PROMPTS})`);
+    this.emit("prompt_queued", { id: randomUUID(), text, ...(by ? { by } : {}) });
+    if (this.state === "suspended" || this.state === "failed") void this.resume().catch(() => {}); // idle again => the queue drains (see app.track)
+    else this.drainQueue(); // the agent may be idle with older prompts waiting
+  }
+
+  /** Sends the first queued prompt if the agent is idle. Returns whether a turn was started. */
+  drainQueue(): boolean {
+    const next = this.queued[0];
+    if (!next || this.state !== "idle") return false;
+    this.emit("prompt_dequeued", { id: next.id, reason: "sent" });
+    this.prompt(next.text, undefined, next.by).catch((err) => {
+      // the turn never started (agent not ready): keep the text, first in line, and say why
+      this.emit("error", { message: `queued prompt not sent: ${errMsg(err)}` });
+      this.emit("prompt_queued", { id: next.id, text: next.text, front: true, ...(next.by ? { by: next.by } : {}) });
+    });
+    return true;
+  }
+
+  cancelQueued(id: string): void {
+    if (!this.queued.some((q) => q.id === id)) throw new Error("this prompt is no longer queued");
+    this.emit("prompt_dequeued", { id, reason: "cancelled" });
+  }
+
+  moveQueued(id: string, to: number): void {
+    if (!this.queued.some((q) => q.id === id)) throw new Error("this prompt is no longer queued");
+    this.emit("prompt_queue_moved", { id, to });
   }
 
   /** Model, effort, permission mode… : whatever the agent lists in its config options. */

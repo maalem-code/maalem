@@ -27,6 +27,8 @@ export function scopeMessage(msg: ServerMessage, scope: string | undefined, look
       return { ...msg, list: msg.list.filter((s) => visible(s.workspaceId)) };
     case "tasks":
       return { ...msg, list: msg.list.filter((t) => visible(t.workspaceId)) };
+    case "rules":
+      return { ...msg, list: msg.list.filter((r) => visible(r.workspaceId)) };
     case "handoffs":
       return { ...msg, list: msg.list.filter((h) => visible(look.taskWorkspace(h.taskId))) };
     default:

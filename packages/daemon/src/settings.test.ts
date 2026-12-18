@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { CORE_SETTINGS, resolveSetting, type SettingDef, validateSetting } from "@maalem/protocol";
-import { Store } from "./store.js";
+import { MIGRATIONS, Store } from "./store.js";
 import { existsSync, mkdtempSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -79,11 +79,13 @@ describe("schema versions", () => {
     fresh.close();
     // pretend the data predates the last migration
     const db = new Database(path.join(dir, "maalem.db"));
-    db.exec("DROP TABLE settings; PRAGMA user_version = 8");
+    const previous = MIGRATIONS.length - 1;
+    db.exec(`DROP TABLE approval_rules; PRAGMA user_version = ${previous}`); // the last migration created approval_rules: undo it
     db.close();
     const upgraded = new Store(dir);
-    expect(existsSync(path.join(dir, "maalem.db.before-v8"))).toBe(true);
-    expect(upgraded.settingsOf("application", "")).toEqual({});
+    expect(existsSync(path.join(dir, `maalem.db.before-v${previous}`))).toBe(true);
+    expect(upgraded.settingsOf("application", "")).toEqual({ "update.autoCheck": false }); // existing data survives the migration
+    expect(upgraded.listRules()).toEqual([]);
     upgraded.close();
   });
 });

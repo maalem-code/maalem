@@ -4,7 +4,7 @@ import { listCheckout, listDirs, readConfined } from "../browse.js";
 import type { Handlers } from "./types.js";
 
 /** Repositories and workspaces: registering, naming, composing. Mostly admin-only. */
-export const workspaceHandlers: Handlers<"dir_list" | "repo_files" | "repo_file" | "repo_add" | "repo_remove" | "workspace_create" | "workspace_rename" | "workspace_delete" | "workspace_add_repo" | "workspace_remove_repo"> = {
+export const workspaceHandlers: Handlers<"dir_list" | "repo_files" | "repo_file" | "repo_add" | "repo_remove" | "workspace_create" | "workspace_rename" | "workspace_delete" | "workspace_add_repo" | "workspace_remove_repo" | "rule_add" | "rule_delete"> = {
   async dir_list(m, { me, reply }) {
     if (!can.manageRepos(me)) throw new Error("only an admin can browse folders to register repositories");
     reply({ t: "dir_list", ...(await listDirs(m.path)) });
@@ -44,6 +44,21 @@ export const workspaceHandlers: Handlers<"dir_list" | "repo_files" | "repo_file"
     if (app.store.listWorkspaces().some((w) => w.name === m.name && w.id !== m.id)) throw new Error(`a workspace named "${m.name}" already exists`);
     app.store.renameWorkspace(m.id, m.name);
     app.pushWorkspaces();
+  },
+  rule_add(m, { app, me }) {
+    if (!can.manageRepos(me)) throw new Error("only an admin can set approval rules");
+    app.workspaceById(m.workspaceId);
+    const mine = app.store.listRules().filter((r) => r.workspaceId === m.workspaceId);
+    if (mine.length >= 50) throw new Error("too many rules in this workspace (50)");
+    if (mine.some((r) => r.tool === m.tool && r.scope === m.scope && r.action === m.action)) throw new Error("this rule already exists");
+    app.store.addRule({ id: randomUUID().slice(0, 8), workspaceId: m.workspaceId, tool: m.tool, scope: m.scope, action: m.action, ...(m.note ? { note: m.note } : {}), createdBy: me.id, createdAt: Date.now() });
+    app.pushRules();
+  },
+  rule_delete(m, { app, me }) {
+    if (!can.manageRepos(me)) throw new Error("only an admin can set approval rules");
+    if (!app.store.listRules().some((r) => r.id === m.id)) throw new Error("unknown rule");
+    app.store.deleteRule(m.id);
+    app.pushRules();
   },
   workspace_delete(m, { app, me }) {
     if (!can.manageRepos(me)) throw new Error("only an admin can delete workspaces");

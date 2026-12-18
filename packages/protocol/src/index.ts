@@ -1,7 +1,10 @@
 // Contract between the Maalem daemon and any client (web UI, tests, future CLI).
 // Client -> server messages are validated at runtime (zod); server -> client messages are typed.
 import { z } from "zod";
+import { TOOL_KINDS, type ApprovalRule } from "./rules.js";
 import type { SettingDef, SettingValues } from "./settings.js";
+export * from "./queue.js";
+export * from "./rules.js";
 
 export * from "./settings.js";
 
@@ -109,6 +112,20 @@ export const ClientMessage = z.discriminatedUnion("t", [
   /** optionId = null/absent means "refuse / cancel". */
   z.object({ t: z.literal("permission"), session: sessionId, id: z.string(), optionId: z.string().nullish() }),
   z.object({ t: z.literal("cancel"), session: sessionId }),
+  /** Approval rule of a workspace (admin only). See `decide` in rules.ts for how rules combine. */
+  z.object({
+    t: z.literal("rule_add"),
+    workspaceId: z.string().min(1).max(100),
+    tool: z.enum([...TOOL_KINDS, "*"]),
+    scope: z.enum(["worktree", "any"]),
+    action: z.enum(["allow", "ask", "deny"]),
+    note: z.string().trim().max(200).optional(),
+  }),
+  z.object({ t: z.literal("rule_delete"), id: z.string().min(1).max(100) }),
+  /** Remove a prompt from the queue of a session (its author, or an admin). */
+  z.object({ t: z.literal("prompt_cancel"), session: sessionId, id: z.string().min(1).max(100) }),
+  /** Move a queued prompt to position `to` (0 = next). Its author, or an admin. */
+  z.object({ t: z.literal("prompt_move"), session: sessionId, id: z.string().min(1).max(100), to: z.number().int().min(0).max(100) }),
   /** Restart the agent of a suspended/failed session and restore its context. */
   z.object({ t: z.literal("resume"), session: sessionId }),
   z.object({ t: z.literal("diff"), session: sessionId }),
@@ -400,6 +417,8 @@ export interface SessionSummary {
   cwd: string;
   createdAt: number;
   pendingApprovals: number;
+  /** Prompts typed while the agent was busy, waiting to be sent (see `foldPromptQueue`). */
+  queued: number;
   /** Approved messages from other sessions waiting for this one to be free. */
   inboxPending: number;
   lastSeq: number;
@@ -434,6 +453,7 @@ export type ServerMessage =
   | { t: "quota"; pools: QuotaPoolInfo[] }
   | { t: "tasks"; list: TaskInfo[] }
   | { t: "handoffs"; list: HandoffInfo[] }
+  | { t: "rules"; list: ApprovalRule[] }
   | { t: "preview"; session: string; mine: PreviewPort[]; others: PreviewPort[]; docker: { ok: true; containers: PreviewContainer[] } | { ok: false; reason: string } }
   /** A message from an extension's daemon half to its UI half. */
   | { t: "ext"; ext: string; type: string; data?: unknown }

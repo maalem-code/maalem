@@ -19,7 +19,7 @@ jobs:
       - run: bun run typecheck
       - run: bun test
         working-directory: packages/daemon
-      - run: bun test extensions packages/desktop
+      - run: bun test extensions packages/desktop packages/protocol
       - run: bunx vitest run
         working-directory: packages/ui
       - run: bun run build:ui

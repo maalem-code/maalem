@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { FolderGit2, FolderOpen, Plus, Trash2, X } from "@lucide/vue";
 import { computed, ref, watch } from "vue";
+import { describeRule, TOOL_KINDS, TOOL_LABEL_FR, type RuleAction, type RuleScope, type ToolKind } from "@maalem/protocol";
 import FolderPicker from "./FolderPicker.vue";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -17,6 +18,12 @@ watch(ws, (w) => (name.value = w?.name ?? ""), { immediate: true });
 const available = computed(() => store.repos.filter((r) => !ws.value?.repoIds.includes(r.id)));
 const sessionsOf = (repoId: string) => store.wsSessions.filter((s) => s.mounts.some((m) => m.repoId === repoId)).length;
 const usage = computed(() => store.wsSessions.length + store.wsTasks.length);
+
+const rule = ref<{ tool: ToolKind | "*"; scope: RuleScope; action: RuleAction }>({ tool: "read", scope: "worktree", action: "allow" });
+const TOOL_LABEL = TOOL_LABEL_FR;
+function addRule() {
+  store.addRule({ ...rule.value });
+}
 
 function rename() {
   const n = name.value.trim();
@@ -84,6 +91,26 @@ function picked(p: string) {
             + {{ r.name }}
           </button>
         </div>
+      </section>
+
+      <section class="flex flex-col gap-2" aria-label="Règles d'approbation">
+        <h3 class="text-sm font-medium">Règles d'approbation</h3>
+        <p class="text-xs text-muted-foreground">Une règle répond à la place de l'humain quand un agent de ce workspace demande une autorisation. Refuser l'emporte sur demander, qui l'emporte sur autoriser ; sans règle applicable, c'est vous qu'on interroge. « Dans le worktree » ne s'applique que si tous les fichiers visés sont dans le worktree de la session.</p>
+        <ul v-if="store.wsRules.length" class="divide-y rounded-lg border">
+          <li v-for="r in store.wsRules" :key="r.id" class="flex items-center gap-2 px-3 py-1.5 text-sm">
+            <span :class="r.action === 'allow' ? 'text-emerald-400' : r.action === 'deny' ? 'text-red-400' : 'text-amber-300'">●</span>
+            <span class="flex-1">{{ describeRule(r) }}</span>
+            <span v-if="r.createdBy" class="text-xs text-muted-foreground">{{ store.userName(r.createdBy) }}</span>
+            <Button v-if="store.isAdmin" size="sm" variant="ghost" title="Supprimer la règle" @click="store.deleteRule(r.id)"><X class="size-4" /></Button>
+          </li>
+        </ul>
+        <p v-else class="text-xs text-muted-foreground">Aucune règle : toutes les demandes vous sont posées.</p>
+        <form v-if="store.isAdmin" class="flex flex-wrap items-center gap-2 text-sm" @submit.prevent="addRule">
+          <select v-model="rule.action" class="h-8 rounded-md border bg-background px-2" aria-label="Action"><option value="allow">Toujours autoriser</option><option value="ask">Toujours demander</option><option value="deny">Toujours refuser</option></select>
+          <select v-model="rule.tool" class="h-8 rounded-md border bg-background px-2" aria-label="Outil"><option v-for="k in ['*', ...TOOL_KINDS]" :key="k" :value="k">{{ TOOL_LABEL[k] }}</option></select>
+          <select v-model="rule.scope" class="h-8 rounded-md border bg-background px-2" aria-label="Portée"><option value="worktree">dans le worktree</option><option value="any">n'importe où</option></select>
+          <Button size="sm" type="submit"><Plus class="size-4" /> Ajouter</Button>
+        </form>
       </section>
 
       <div v-if="ws.repoIds.length" class="rounded-lg border bg-card p-4 text-sm">

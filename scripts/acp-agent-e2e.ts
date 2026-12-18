@@ -44,6 +44,7 @@ class Page {
   sessions: any[] = [];
   extensions: any;
   workspaces: any[] = [];
+  rules: any[] = [];
   repos: any[] = [];
   diffs: Record<string, string> = {};
   errors: string[] = [];
@@ -56,6 +57,7 @@ class Page {
       if (m.t === "sessions") this.sessions = m.list;
       else if (m.t === "extensions") this.extensions = m;
       else if (m.t === "workspaces") this.workspaces = m.list;
+      else if (m.t === "rules") this.rules = m.list;
       else if (m.t === "repos") this.repos = m.list;
       else if (m.t === "diff") this.diffs[m.session] = m.parts.map((p: any) => p.diff).join("");
       else if (m.t === "error") this.errors.push(m.message);
@@ -134,6 +136,87 @@ try {
   p.send({ t: "prompt", session: sid, text: "again" });
   await p.until("answer after restart", () => p.turnEnds(sid) >= 1 && p.said(sid).endsWith("echo: again"), 20_000);
   check(true, "the restored session answers again");
+
+  // ---- queueing: prompts typed while a turn runs are sent in order, can be cancelled and moved, and survive a restart
+  const users = (e: Page) => (e.events[sid] ?? []).filter((x) => x.kind === "user_prompt").map((x) => x.data.text as string);
+  const queued = (e: Page) => (e.events[sid] ?? []).filter((x) => x.kind === "prompt_queued");
+  const turnsBefore = p.turnEnds(sid);
+  p.send({ t: "prompt", session: sid, text: "slow 1500 first" });
+  await p.until("busy", () => p.sessions.find((x: any) => x.id === sid)?.state === "working");
+  p.send({ t: "prompt", session: sid, text: "second" });
+  p.send({ t: "prompt", session: sid, text: "third" });
+  p.send({ t: "prompt", session: sid, text: "fourth" });
+  await p.until("queued", () => queued(p).length === 3);
+  check(p.sessions.find((x: any) => x.id === sid).queued === 3, "the session summary counts the queued prompts");
+  const idOf = (text: string) => queued(p).find((x) => x.data.text === text)!.data.id as string;
+  p.send({ t: "prompt_cancel", session: sid, id: idOf("third") });
+  p.send({ t: "prompt_move", session: sid, id: idOf("fourth"), to: 0 });
+  await p.until("reordered", () => (p.events[sid] ?? []).some((x) => x.kind === "prompt_queue_moved"));
+  await p.until("all sent", () => p.turnEnds(sid) === turnsBefore + 3, 30_000);
+  const sent = users(p).slice(-3);
+  check(sent.join("|") === "slow 1500 first|fourth|second", "queued prompts ran in order after a cancel and a move", sent.join("|"));
+  check(p.sessions.find((x: any) => x.id === sid).queued === 0, "the queue is empty afterwards");
+
+  // restart while a turn runs with prompts waiting: they are still queued, and run once the session is resumed
+  p.send({ t: "prompt", session: sid, text: "slow 5000 long" });
+  await p.until("busy again", () => p.sessions.find((x: any) => x.id === sid)?.state === "working");
+  p.send({ t: "prompt", session: sid, text: "after restart A" });
+  p.send({ t: "prompt", session: sid, text: "after restart B" });
+  await p.until("queued before restart", () => p.sessions.find((x: any) => x.id === sid)?.queued === 2);
+  p.ws.close();
+  await stop(daemon);
+  // punch holes in the stored log (as old failures did): new events must still be stored and shown
+  const { Database } = await import("bun:sqlite");
+  const raw = new Database(path.join(dataDir, "maalem.db"));
+  const before = (raw.query("SELECT count(*) AS n FROM events WHERE session_id = ?").get(sid) as { n: number }).n;
+  raw.query("DELETE FROM events WHERE session_id = ? AND seq BETWEEN 3 AND 6").run(sid);
+  raw.close();
+  daemon = await startDaemon();
+  p = new Page();
+  await p.opened();
+  p.send({ t: "hello", workspaceId: ws.id, cursors: {} });
+  await p.until("restored with queue", () => p.sessions.find((x: any) => x.id === sid)?.queued === 2);
+  check(true, "the queue survives a daemon restart");
+  p.send({ t: "resume", session: sid });
+  await p.until("queue drained", () => p.sessions.find((x: any) => x.id === sid)?.queued === 0 && p.sessions.find((x: any) => x.id === sid)?.state === "idle", 30_000);
+  const tail = users(p).slice(-2);
+  check(tail.join("|") === "after restart A|after restart B", "after the restart, queued prompts ran in order", tail.join("|"));
+  {
+    const seqs = (p.events[sid] ?? []).map((x) => x.seq);
+    const raw2 = new Database(path.join(dataDir, "maalem.db"));
+    const stored = (raw2.query("SELECT count(*) AS n FROM events WHERE session_id = ?").get(sid) as { n: number }).n;
+    raw2.close();
+    check(before > 0 && new Set(seqs).size === seqs.length && stored >= seqs.length - 0, "a log with holes still takes new events: no duplicate seq, all stored", `${stored} stored, ${seqs.length} shown`);
+  }
+
+  // ---- approval rules: a workspace rule answers the agent's permission request, a deny rule refuses, removing it asks again
+  const kinds = (e: Page, k: string) => (e.events[sid] ?? []).filter((x) => x.kind === k);
+  const permsBefore = kinds(p, "permission").length;
+  p.send({ t: "rule_add", workspaceId: ws.id, tool: "edit", scope: "worktree", action: "allow", note: "e2e" });
+  await p.until("rule stored", () => p.rules.length === 1);
+  check(p.rules[0].action === "allow" && !!p.rules[0].createdBy, "an admin can add a rule and the page receives it");
+  const turns = p.turnEnds(sid);
+  p.send({ t: "prompt", session: sid, text: "write rules/ok.txt allowed by rule" });
+  await p.until("rule turn", () => p.turnEnds(sid) === turns + 1);
+  check(kinds(p, "permission").length === permsBefore && kinds(p, "auto_approved").some((x) => x.data.rule?.action === "allow"), "an allow rule answers without bothering the human, and the event names the rule");
+  p.send({ t: "diff", session: sid });
+  await p.until("rule diff", () => !!p.diffs[sid]?.includes("rules/ok.txt"));
+  check(true, "the allowed write happened");
+
+  p.send({ t: "rule_add", workspaceId: ws.id, tool: "edit", scope: "any", action: "deny" });
+  await p.until("deny stored", () => p.rules.length === 2);
+  p.send({ t: "prompt", session: sid, text: "write rules/no.txt denied by rule" });
+  await p.until("deny turn", () => p.turnEnds(sid) === turns + 2);
+  p.send({ t: "diff", session: sid });
+  await wait(600);
+  check(kinds(p, "auto_denied").length === 1 && !p.diffs[sid]!.includes("rules/no.txt"), "a deny rule beats the allow rule and nothing is written");
+
+  for (const r of [...p.rules]) p.send({ t: "rule_delete", id: r.id });
+  await p.until("rules removed", () => p.rules.length === 0);
+  p.send({ t: "prompt", session: sid, text: "write rules/ask.txt asked again" });
+  await p.until("asked again", () => kinds(p, "permission").length === permsBefore + 1);
+  check(true, "without rules the human is asked again");
+  await p.until("ask turn done", () => p.turnEnds(sid) === turns + 3);
 } catch (e) {
   failed++;
   console.log(`FAIL  ${(e as Error).message}`);

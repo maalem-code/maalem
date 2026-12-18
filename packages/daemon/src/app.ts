@@ -54,6 +54,7 @@ export interface App {
   pushRepos(): void;
   pushWorkspaces(): void;
   pushTasks(): void;
+  pushRules(): void;
   listSessions(): ReturnType<Session["summary"]>[];
   sessionDirs(s: Session): string[];
   registerRepo(p: string): Promise<RepoInfo>;
@@ -86,6 +87,7 @@ export async function createApp(opts: { port: number; defaultRepo: string }): Pr
     scopes.set(ws, scope);
     send(ws, { t: "tasks", list: store.listTasks() });
     send(ws, { t: "handoffs", list: store.listHandoffs() });
+    send(ws, { t: "rules", list: store.listRules() });
     for (const t of store.listTasks()) send(ws, { t: "contract", taskId: t.id, versions: store.contractVersions(t.id) });
     send(ws, { t: "sessions", list: listSessions() });
     for (const sess of sessions.values()) {
@@ -107,6 +109,7 @@ export async function createApp(opts: { port: number; defaultRepo: string }): Pr
   const pushContract = (taskId: string) => broadcast({ t: "contract", taskId, versions: store.contractVersions(taskId) });
   const pushRepos = () => broadcast({ t: "repos", list: store.listRepos() });
   const pushWorkspaces = () => broadcast({ t: "workspaces", list: store.listWorkspaces() });
+  const pushRules = () => broadcast({ t: "rules", list: store.listRules() });
   const pushTasks = () => broadcast({ t: "tasks", list: store.listTasks() });
 
   const coordinator = new Coordinator({
@@ -123,6 +126,7 @@ export async function createApp(opts: { port: number; defaultRepo: string }): Pr
   });
   Session.mcpServersFor = (id) => [coordinator.mcpServer(id)];
   Session.onQuota = (pools) => broadcast({ t: "quota", pools });
+  Session.rulesFor = (w) => (w ? store.listRules().filter((r) => r.workspaceId === w) : []);
   Session.isOwnTool = (params) => coordinator.isOwnTool(params);
 
   const delivery: DeliveryService = new DeliveryService({
@@ -228,6 +232,7 @@ export async function createApp(opts: { port: number; defaultRepo: string }): Pr
     sessions.set(s.id, s);
     s.onEvent((ev) => {
       broadcast({ t: "event", session: s.id, ev });
+      if (ev.kind.startsWith("prompt_")) broadcast({ t: "sessions", list: listSessions() }); // the queue length is part of the summary
       if (ev.kind === "fs_write" || ev.kind === "turn_end") scheduleDiff(s);
       if (ev.kind === "update") {
         const u = ev.data as { sessionUpdate?: string; status?: string };
@@ -236,14 +241,14 @@ export async function createApp(opts: { port: number; defaultRepo: string }): Pr
     });
     s.onState(() => {
       broadcast({ t: "sessions", list: listSessions() });
-      if (s.state === "idle") void coordinator.deliver(s); // approved messages from other sessions wait for a free moment
+      if (s.state === "idle" && !s.drainQueue()) void coordinator.deliver(s); // the human's queued prompts go first; approved messages from other sessions wait for a free moment
     });
   }
 
   const app: App = {
     port: opts.port, defaultRepo: opts.defaultRepo, store, team, sessions, clients, who, coordinator, delivery, extHost, bootstrapToken,
     send, scopes, syncPage, broadcast, usersNow, pushUsers: () => broadcast({ t: "users", list: usersNow() }), settingSchema, settingsFor, pushSettings, dropUser,
-    pushComments, pushHandoffs, pushContract, pushDelivery, pushRepos, pushWorkspaces, pushTasks, listSessions, sessionDirs,
+    pushComments, pushHandoffs, pushContract, pushDelivery, pushRepos, pushWorkspaces, pushTasks, pushRules, listSessions, sessionDirs,
     registerRepo, workspaceFor, workspaceById, repoById, track,
   };
 

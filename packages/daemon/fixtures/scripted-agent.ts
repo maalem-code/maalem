@@ -1,6 +1,6 @@
 // A tiny ACP agent with no model behind it, to prove that the core works with something that is not Claude.
 // Prompt "write <path> <text>": asks permission, writes the file through the client, answers in a message.
-// Anything else is echoed. It speaks ACP over stdio like any other agent: run it as `bun packages/daemon/fixtures/scripted-agent.ts`.
+// Prompt "slow <ms> <text>": waits, then echoes (a turn that lasts, to test queueing). Anything else is echoed. It speaks ACP over stdio like any other agent: run it as `bun packages/daemon/fixtures/scripted-agent.ts`.
 import { Readable, Writable } from "node:stream";
 import * as acp from "@agentclientprotocol/sdk";
 
@@ -22,6 +22,12 @@ const app = acp
   })
   .onRequest(acp.methods.agent.session.prompt, async ({ params, client }) => {
     const say = (t: string) => client.notify(acp.methods.client.session.update, { sessionId: params.sessionId, update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: t } } });
+    const slow = /^slow (\d+) (.*)$/s.exec(text(params.prompt as never).trim());
+    if (slow) {
+      await new Promise((r) => setTimeout(r, Number(slow[1])));
+      await say(`echo: ${slow[2]}`);
+      return { stopReason: "end_turn" as const };
+    }
     const m = /^write (\S+) (.+)$/s.exec(text(params.prompt as never).trim());
     if (!m) {
       await say(`echo: ${text(params.prompt as never)}`);
@@ -32,7 +38,7 @@ const app = acp
     const file = `${cwd}/${rel}`;
     const answer = await client.request(acp.methods.client.session.requestPermission, {
       sessionId: params.sessionId,
-      toolCall: { toolCallId: `t${++n}`, title: `Write ${rel}`, kind: "edit", status: "pending" },
+      toolCall: { toolCallId: `t${++n}`, title: `Write ${rel}`, kind: "edit", status: "pending", locations: [{ path: file }] },
       options: [
         { optionId: "allow", name: "Allow", kind: "allow_once" },
         { optionId: "deny", name: "Deny", kind: "reject_once" },

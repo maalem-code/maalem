@@ -1,8 +1,9 @@
-import { resolveSetting, type SettingDef, type SettingScope, type SettingValue, type SettingValues } from "@maalem/protocol";
-import type { AgentSummary, ExtensionSummary, ApiResult, ApiSpec, ClientMessage, ContractVersion, DeliveryItem, UserInfo, HandoffInfo, RepoInfo, ReviewComment, ServerMessage, SessionEvent, QuotaPoolInfo, SessionSummary, TaskInfo, WorkspaceInfo } from "@maalem/protocol";
+import { foldPromptQueue, resolveSetting, type SettingDef, type SettingScope, type SettingValue, type SettingValues } from "@maalem/protocol";
+import type { AgentSummary, ApprovalRule, ExtensionSummary, ApiResult, ApiSpec, ClientMessage, ContractVersion, DeliveryItem, UserInfo, HandoffInfo, RepoInfo, ReviewComment, ServerMessage, SessionEvent, QuotaPoolInfo, SessionSummary, TaskInfo, WorkspaceInfo } from "@maalem/protocol";
 import { defineStore } from "pinia";
 import { computed, ref, watch } from "vue";
 import { toast } from "vue-sonner";
+import { ATTENTION_LABEL, attentionItems } from "@/lib/attention";
 import { buildTranscript } from "@/lib/transcript";
 import { sessionMeta } from "@/lib/sessionmeta";
 import * as extensionHost from "@/extensions/host";
@@ -15,6 +16,7 @@ export const useMaalem = defineStore("maalem", () => {
   const diffs = ref<Record<string, { mount: string; diff: string; status: string }[]>>({});
   const repos = ref<RepoInfo[]>([]);
   const handoffs = ref<HandoffInfo[]>([]);
+  const rules = ref<ApprovalRule[]>([]);
   const delivery = ref<Record<string, DeliveryItem[]>>({});
   const contracts = ref<Record<string, ContractVersion[]>>({});
   const tasks = ref<TaskInfo[]>([]);
@@ -93,6 +95,60 @@ export const useMaalem = defineStore("maalem", () => {
   const fetchQuota = () => selectedId.value && send({ t: "quota_status", session: selectedId.value });
   const setConfig = (configId: string, value: string | boolean) => selectedId.value && send({ t: "session_config", session: selectedId.value, configId, value });
   const transcript = computed(() => buildTranscript(events.value[selectedId.value ?? ""] ?? []));
+  // Attention inbox: a view of session state (lib/attention.ts). What the human has looked at is remembered per browser.
+  const lastTurnEnd = ref<Record<string, number>>({});
+  const loadJson = <T>(key: string, fallback: T): T => {
+    try {
+      return JSON.parse(localStorage.getItem(key) ?? "") as T;
+    } catch {
+      return fallback;
+    }
+  };
+  const seenAt = ref<Record<string, number>>(loadJson("maalem.seenAt", {}));
+  const lastVisit = ref<number>(loadJson("maalem.lastVisit", Date.now()));
+  const touchVisit = () => {
+    lastVisit.value = Date.now();
+    localStorage.setItem("maalem.lastVisit", String(lastVisit.value));
+  };
+  function markSeen(id: string) {
+    seenAt.value[id] = Date.now();
+    localStorage.setItem("maalem.seenAt", JSON.stringify(seenAt.value));
+  }
+  addEventListener("blur", touchVisit);
+  addEventListener("pagehide", touchVisit);
+  setInterval(() => document.hasFocus() && touchVisit(), 30_000);
+  const attention = computed(() => attentionItems({ sessions: wsSessions.value, handoffs: handoffs.value.filter((h) => tasks.value.some((t) => t.id === h.taskId)), lastTurnEnd: lastTurnEnd.value, seenAt: seenAt.value, lastVisit: lastVisit.value }));
+  // looking at the session that just finished is looking at it
+  watch([() => lastTurnEnd.value[selectedId.value ?? ""], view], () => {
+    if (selectedId.value && view.value.kind === "session" && document.hasFocus()) markSeen(selectedId.value);
+  });
+  watch(attention, (items) => {
+    document.title = `${items.length ? `(${items.length}) ` : ""}${workspace.value ? `${workspace.value.name} — Maalem` : "Maalem"}`;
+  });
+  // Desktop notification for what newly needs the human, when asked for (user setting) and not already looking at it.
+  const notified = new Set<string>();
+  let notifyAfter = Date.now() + 4000; // events replayed at connection are not news
+  watch(connected, () => (notifyAfter = Date.now() + 4000));
+  watch(attention, (items) => {
+    const live = new Set(items.map((i) => `${i.sessionId}:${i.kind}:${i.since}`));
+    for (const k of [...notified]) if (!live.has(k)) notified.delete(k);
+    for (const i of items) {
+      const key = `${i.sessionId}:${i.kind}:${i.since}`;
+      if (notified.has(key)) continue;
+      notified.add(key);
+      if (Date.now() < notifyAfter || !setting<boolean>("ui.notifications") || typeof Notification === "undefined") continue;
+      if (document.hasFocus() && i.sessionId === selectedId.value) continue;
+      if (Notification.permission === "default") void Notification.requestPermission();
+      if (Notification.permission === "granted") new Notification(`Maalem — ${i.title}`, { body: ATTENTION_LABEL[i.kind] });
+    }
+  });
+  /** Prompts of the selected session waiting for the agent (see `foldPromptQueue`). */
+  const queue = computed(() => foldPromptQueue(events.value[selectedId.value ?? ""] ?? []));
+  const cancelQueued = (id: string) => selectedId.value && send({ t: "prompt_cancel", session: selectedId.value, id });
+  const moveQueued = (id: string, to: number) => selectedId.value && send({ t: "prompt_move", session: selectedId.value, id, to });
+  const wsRules = computed(() => rules.value.filter((r) => r.workspaceId === workspace.value?.id));
+  const addRule = (r: Pick<ApprovalRule, "tool" | "scope" | "action" | "note">) => workspace.value && send({ t: "rule_add", workspaceId: workspace.value.id, ...r });
+  const deleteRule = (id: string) => send({ t: "rule_delete", id });
   const pendingTotal = computed(() => wsSessions.value.reduce((n, s) => n + s.pendingApprovals, 0));
 
   function send(msg: ClientMessage) {
@@ -109,6 +165,7 @@ export const useMaalem = defineStore("maalem", () => {
         if (msg.ev.seq > (cursors[msg.session] ?? 0)) {
           list.push(msg.ev);
           cursors[msg.session] = msg.ev.seq;
+          if (msg.ev.kind === "turn_end") lastTurnEnd.value[msg.session] = msg.ev.ts;
         }
         break;
       }
@@ -177,6 +234,9 @@ export const useMaalem = defineStore("maalem", () => {
         break;
       case "delivery":
         delivery.value[msg.taskId] = msg.items;
+        break;
+      case "rules":
+        rules.value = msg.list;
         break;
       case "handoffs":
         handoffs.value = msg.list;
@@ -298,6 +358,7 @@ export const useMaalem = defineStore("maalem", () => {
 
   function select(id: string) {
     selectedId.value = id;
+    markSeen(id);
     const w = sessions.value.find((s) => s.id === id)?.workspaceId;
     if (w && w !== workspace.value?.id) openWorkspace(w);
     view.value = { kind: "session" };
@@ -423,5 +484,5 @@ export const useMaalem = defineStore("maalem", () => {
     if (selectedId.value) send({ t: "cancel", session: selectedId.value });
   }
 
-  return { settingSchema, settingsApp, settingsUser, settingsWs, setting, setSetting, showSettings, extensions, agents, openWorkspaceWindow, meta, quota, fetchQuota, setConfig, workspaces, workspace, wsRepos, wsSessions, wsTasks, showWorkspace, openWorkspace, createWorkspace, renameWorkspace, deleteWorkspace, addWorkspaceRepo, removeWorkspaceRepo, dirListing, listDirs, repoFiles, refreshRepo, loadRepoFile, repoFile, loadSessionFile, sessionFile, previews, containerLogs, apiSpecs, apiResponses, scanPreview, dockerLogs, dockerAction, loadApi, apiRequest, changedFiles, auth, loginError, me, users, issued, login, logout, userName, isAdmin, showTeam, teamAction, dismissIssued, delivery, inspectDelivery, setTaskOrder, deliver, handoffs, contracts, pendingHandoffs, decideHandoff, saveContract, sessionLabel, repos, tasks, view, showTask, addRepo, removeRepo, createTask, updateTask, deleteTask, setSessionTask, taskOf, connected, sessions, selectedId, selected, events, diffs, defaultRepo, files, openPath, sessionComments, openComments, addComment, removeComment, setCommentStatus, sendReview, currentFile, loadFiles, openFile, transcript, pendingTotal, init, select, refreshDiff, createSession, prompt, decide, cancel, resume };
+  return { wsRules, addRule, deleteRule, queue, cancelQueued, moveQueued, attention, markSeen, settingSchema, settingsApp, settingsUser, settingsWs, setting, setSetting, showSettings, extensions, agents, openWorkspaceWindow, meta, quota, fetchQuota, setConfig, workspaces, workspace, wsRepos, wsSessions, wsTasks, showWorkspace, openWorkspace, createWorkspace, renameWorkspace, deleteWorkspace, addWorkspaceRepo, removeWorkspaceRepo, dirListing, listDirs, repoFiles, refreshRepo, loadRepoFile, repoFile, loadSessionFile, sessionFile, previews, containerLogs, apiSpecs, apiResponses, scanPreview, dockerLogs, dockerAction, loadApi, apiRequest, changedFiles, auth, loginError, me, users, issued, login, logout, userName, isAdmin, showTeam, teamAction, dismissIssued, delivery, inspectDelivery, setTaskOrder, deliver, handoffs, contracts, pendingHandoffs, decideHandoff, saveContract, sessionLabel, repos, tasks, view, showTask, addRepo, removeRepo, createTask, updateTask, deleteTask, setSessionTask, taskOf, connected, sessions, selectedId, selected, events, diffs, defaultRepo, files, openPath, sessionComments, openComments, addComment, removeComment, setCommentStatus, sendReview, currentFile, loadFiles, openFile, transcript, pendingTotal, init, select, refreshDiff, createSession, prompt, decide, cancel, resume };
 });

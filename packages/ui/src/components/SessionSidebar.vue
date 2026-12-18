@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { PanelLeftClose, PanelLeftOpen, MessagesSquare, AppWindow, Boxes, Check, ChevronRight, Copy, ExternalLink, FolderGit2, GitBranch, ListChecks, LogOut, Play, Plus, ShieldQuestion, Square, Settings, Trash2, Undo2, Users } from "@lucide/vue";
+import { BellRing, PanelLeftClose, PanelLeftOpen, MessagesSquare, AppWindow, Boxes, Check, ChevronRight, Copy, ExternalLink, FolderGit2, GitBranch, ListChecks, LogOut, Play, Plus, ShieldQuestion, Square, Settings, Trash2, Undo2, Users } from "@lucide/vue";
 import { ref } from "vue";
 import StateBadge from "./StateBadge.vue";
 import NewSessionForm from "./NewSessionForm.vue";
 import SidebarRepos from "./SidebarRepos.vue";
+import { ATTENTION_LABEL } from "@/lib/attention";
 import { copyText, openMenu } from "@/lib/contextmenu";
 import { reposOpen, sessionsOpen, sidebarOpen } from "@/lib/layout";
 import { cn } from "@/lib/utils";
@@ -118,6 +119,22 @@ const pendingOf = (id: string) => store.pendingHandoffs.filter((h) => h.taskId =
     <div v-if="store.workspace && sessionsOpen && reposOpen" class="group relative h-1 shrink-0 cursor-row-resize border-t" role="separator" aria-orientation="horizontal" title="Glisser pour ajuster la hauteur" @pointerdown.prevent="startResize">
       <span class="absolute inset-x-0 -top-0.5 h-1.5 group-hover:bg-ring/40" />
     </div>
+    <section v-if="store.attention.length" class="shrink-0 border-y bg-amber-500/5" aria-label="À traiter">
+      <div class="flex items-center gap-1.5 px-3 pb-0.5 pt-1.5 text-[11px] uppercase tracking-wide text-amber-300">
+        <BellRing class="size-3.5" /> À traiter <span class="tabular-nums">{{ store.attention.length }}</span>
+      </div>
+      <button
+        v-for="i in store.attention"
+        :key="i.sessionId"
+        type="button"
+        class="flex w-full items-center gap-2 px-3 py-1 text-left text-[12px] hover:bg-accent/50"
+        @click="store.select(i.sessionId)"
+      >
+        <span :class="cn('size-1.5 shrink-0 rounded-full', i.kind === 'approval' && 'bg-amber-400', i.kind === 'error' && 'bg-red-400', i.kind === 'handoff' && 'bg-sky-400', i.kind === 'done' && 'bg-emerald-400')" />
+        <span class="min-w-0 flex-1 truncate">{{ i.title }}</span>
+        <span class="shrink-0 text-[11px] text-muted-foreground">{{ i.count > 1 ? `${i.count} · ` : "" }}{{ ATTENTION_LABEL[i.kind] }}</span>
+      </button>
+    </section>
     <section v-if="store.workspace" :class="cn('flex flex-col', !sessionsOpen ? 'shrink-0 border-t' : reposOpen ? 'shrink-0' : 'min-h-0 flex-1')" :style="sessionsOpen && reposOpen ? { height: `${sessionsHeight}px` } : undefined">
       <div class="flex items-center gap-1 px-2 pb-1 pt-1.5 text-[11px] uppercase tracking-wide text-muted-foreground">
         <button type="button" class="flex items-center gap-1.5 rounded px-1 uppercase tracking-wide hover:bg-accent/50" :aria-expanded="sessionsOpen" @click="toggleSessions">

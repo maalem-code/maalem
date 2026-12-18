@@ -1,4 +1,4 @@
-import type { PermissionEventData, PermissionOption, SessionEvent } from "@maalem/protocol";
+import { describeRule, type PermissionEventData, type PermissionOption, type SessionEvent } from "@maalem/protocol";
 
 export type TranscriptItem =
   | { kind: "user"; key: string; text: string; by?: string }
@@ -146,6 +146,15 @@ export function buildTranscript(events: SessionEvent[]): TranscriptItem[] {
           streaming = null;
           out.push({ kind: "plan", key, entries: u.entries ?? [] });
         }
+        break;
+      }
+      case "auto_approved":
+      case "auto_denied": {
+        // answered by a workspace rule (the proposal tools of Maalem itself are auto-approved too, without a rule: not shown)
+        const r = d.rule as { tool: string; scope: string; action: string } | undefined;
+        if (!r) break;
+        const tc = d.toolCall as { title?: string | null; kind?: string | null } | undefined;
+        out.push({ kind: "note", key, text: `${ev.kind === "auto_approved" ? "Autorisé" : "Refusé"} par une règle (${describeRule(r as never)}) : ${tc?.title ?? tc?.kind ?? "action"}` });
         break;
       }
       case "permission": {

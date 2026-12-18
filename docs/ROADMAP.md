@@ -34,18 +34,21 @@ Small, unglamorous, and what lets the rest go fast.
 
 The human's scarce resource is attention. These make ten sessions manageable.
 
-1. **Attention inbox.** One list of what needs me: waiting for approval, turn finished, error, blocked by a handoff,
+1. ~~**Attention inbox.**~~ **Built** (see below). One list of what needs me: waiting for approval, turn finished, error, blocked by a handoff,
    review comments answered. Badges in the sidebar, optional desktop notifications (Electron) and a "since you left"
    digest. Core feature (it reads session state); notification channel is a setting (`user` scope).
    *Done when:* with five sessions running, the inbox shows exactly the ones waiting on me and clears as I act.
-2. **Message queueing while the agent works.** Type the next instruction while a turn runs; it is sent when the turn
+   *State:* "À traiter" section in the sidebar (`lib/attention.ts`, tested), tab title count, optional desktop notifications (user setting `ui.notifications`). Checked in a browser with three sessions (approval, finished turn, idle). Not built: the daemon-side digest across devices (what was seen is remembered per browser), notifications were not seen firing, handoff and error cases are unit-tested only.
+2. ~~**Message queueing while the agent works.**~~ **Built** (see below). Type the next instruction while a turn runs; it is sent when the turn
    ends, can be reordered or cancelled, and shows who queued it. Core (session). New events: `prompt_queued`,
    `prompt_dequeued`.
    *Done when:* two queued prompts run in order, survive a daemon restart, and appear in the transcript.
-3. **Approval rules.** "Always allow reading inside the worktree", "always ask before network or deletes", per
+   *State:* events `prompt_queued` / `prompt_dequeued` / `prompt_queue_moved`, folded by `foldPromptQueue` (protocol, tested); `Session.submit` / `drainQueue`; messages `prompt_cancel`, `prompt_move` (author or admin). `bun run e2e:acp-agent` checks order, cancel, move and restart with a scripted agent; checked in a browser too. Not done: queued prompts show in a strip above the composer, not inside the transcript; stopping a turn lets the next queued prompt start; a restarted daemon keeps the queue but waits for *Resume* or a new message.
+3. ~~**Approval rules.**~~ **Built** (see below). "Always allow reading inside the worktree", "always ask before network or deletes", per
    workspace. Rules are explicit, listed, attributable, and never apply to `bypassPermissions` shortcuts that are
    already admin-only. Daemon-enforced; rules live in the `workspace` settings scope.
    *Done when:* a rule removes a repeated prompt, and the transcript shows which rule answered.
+   *State:* rules per workspace (table `approval_rules`, messages `rule_add` / `rule_delete`, admin only), engine `decide` in `packages/protocol/src/rules.ts` (deny > ask > allow, no match = ask, a rule never invents an answer), events `auto_approved` / `auto_denied` carry the rule and show in the transcript; managed in the workspace page. Differences from the plan: rules live in their own table, not in the settings scopes (a list of rules is not a scalar setting). Limits: matching is on the paths the agent names, resolved lexically (a symlink inside the worktree pointing outside would pass); an agent that reports no path or a wrong `kind` falls back to the human; only tried with the scripted agent and in a browser, not with Claude.
 4. **Evidence before delivery: checks.** A workspace declares commands (tests, typecheck, lint). Maalem runs them in
    the session's worktree on demand or at turn end and shows results in Review next to the diff; delivery can require
    them green (admin setting). The human still never edits: they read results and decide. Core runner, commands
