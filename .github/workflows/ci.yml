@@ -12,7 +12,7 @@ jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
       # --ignore-scripts: no Electron binary download, the type packages are enough
       - run: bun install --frozen-lockfile --ignore-scripts
