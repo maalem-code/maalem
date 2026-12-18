@@ -29,6 +29,13 @@ const searchOptions = {
   include: z.string().max(500).default(""),
   exclude: z.string().max(500).default(""),
 };
+/** One stage of an agent check; the stages stop at the first one that fails. */
+export interface AgentCheckStep {
+  id: "available" | "start" | "handshake" | "session" | "reply";
+  ok: boolean;
+  /** What was found (agent name and version) or why it failed. */
+  detail?: string;
+}
 export interface SearchHit {
   path: string;
   line: number;
@@ -71,6 +78,10 @@ export const ClientMessage = z.discriminatedUnion("t", [
   /** Put a repository in the workspace: an already registered one (`repoId`) or a folder of the daemon machine (`path`, registered on the fly). */
   z.object({ t: z.literal("workspace_add_repo"), id: z.string(), repoId: z.string().optional(), path: z.string().optional() }),
   z.object({ t: z.literal("workspace_remove_repo"), id: z.string(), repoId: z.string() }),
+  /** Try an agent on this machine (admin): is it installed, does it start, does it open a session, and (`withReply`) does it answer a short message. */
+  z.object({ t: z.literal("agent_check"), id: z.string().min(1).max(100), agent: z.string().min(1).max(100), withReply: z.boolean().default(false) }),
+  /** Clone a remote repository into the daemon's data folder and register it; with `workspaceId`, add it to that workspace (admin). */
+  z.object({ t: z.literal("repo_clone"), url: z.string().trim().min(1).max(500), workspaceId: z.string().optional() }),
   /** Repository registry. A repo is registered once and reused by any number of sessions and tasks. */
   /** Browse a registered repository as it is on disk (its own checkout), without any session. Read-only. */
   z.object({ t: z.literal("repo_files"), repo: z.string() }),
@@ -535,6 +546,8 @@ export type ServerMessage =
   | { t: "contract"; taskId: string; versions: ContractVersion[] }
   | { t: "diff"; session: string; parts: { mount: string; diff: string; status: string }[] }
   /** `changed`: files that differ from where the session started ("A" added or untracked, "M" modified), same path spelling as `files`. */
+  | { t: "agent_check_result"; id: string; agent: string; ok: boolean; steps: AgentCheckStep[]; reply?: string }
+  | { t: "clone_result"; url: string; repoId?: string; error?: string }
   | { t: "search_result"; id: string; hits: SearchHit[]; truncated: boolean; error?: string }
   | { t: "files"; session: string; files: string[]; changed?: Record<string, "A" | "M"> }
   | { t: "dir_list"; path: string; parent: string | null; home: string; isRepo: boolean; entries: { name: string; isRepo: boolean }[] }

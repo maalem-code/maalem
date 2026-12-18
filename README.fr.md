@@ -23,6 +23,8 @@ bun run login-link        # réaffiche le lien tant que le jeton d'origine n'a p
 ```
 
 Premiers pas dans l'interface :
+Au premier lancement, un administrateur est guidé par un **assistant de démarrage** : choisir un agent et le tester (installé, démarre, parle ACP, ouvre une session, répond éventuellement à un court message), créer un workspace, puis ajouter un dépôt, soit un dossier local, soit une URL distante que Maalem clone pour vous (`https`, ou `ssh` avec les clés de l'utilisateur du daemon ; il ne demande jamais de mot de passe). La page **Premiers pas** (le `?` en bas de la barre d'activité) garde la liste d'étapes et les idées clés à portée de main. Les mêmes étapes à la main :
+
 1. **Créez un workspace** (écran d'accueil) : il regroupe les dépôts d'un même projet, par exemple le back et le front.
 2. **Ajoutez-y un ou plusieurs dépôts** déjà commités : « Choisir un dossier… » parcourt les dossiers de la machine du daemon (les dépôts git sont repérés), ou saisissez un chemin.
 3. **Créez une session** (bouton « + » du bloc SESSIONS dans la barre latérale : cases des dépôts du workspace + consigne) : l'agent travaille dans son propre worktree par dépôt.

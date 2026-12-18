@@ -1,14 +1,34 @@
 import { randomUUID } from "node:crypto";
 import { can } from "../auth.js";
 import { listCheckout, listDirs, readConfined } from "../browse.js";
+import { checkAgent } from "../agentcheck.js";
+import { cloneRepo } from "../clone.js";
 import { searchCheckout } from "../search.js";
 import type { Handlers } from "./types.js";
 
 /** Repositories and workspaces: registering, naming, composing. Mostly admin-only. */
-export const workspaceHandlers: Handlers<"dir_list" | "repo_files" | "repo_search" | "repo_file" | "repo_add" | "repo_remove" | "workspace_create" | "workspace_rename" | "workspace_delete" | "workspace_add_repo" | "workspace_remove_repo" | "rule_add" | "rule_delete" | "check_add" | "check_delete" | "recipe_add" | "recipe_delete"> = {
+export const workspaceHandlers: Handlers<"dir_list" | "agent_check" | "repo_clone" | "repo_files" | "repo_search" | "repo_file" | "repo_add" | "repo_remove" | "workspace_create" | "workspace_rename" | "workspace_delete" | "workspace_add_repo" | "workspace_remove_repo" | "rule_add" | "rule_delete" | "check_add" | "check_delete" | "recipe_add" | "recipe_delete"> = {
   async dir_list(m, { me, reply }) {
     if (!can.manageRepos(me)) throw new Error("only an admin can browse folders to register repositories");
     reply({ t: "dir_list", ...(await listDirs(m.path)) });
+  },
+  async agent_check(m, { app, me, reply }) {
+    if (!can.manageRepos(me)) throw new Error("only an admin can test an agent");
+    const provider = app.extHost.provider(m.agent);
+    if (!provider) throw new Error(`unknown agent: ${m.agent}`);
+    reply({ t: "agent_check_result", id: m.id, agent: m.agent, ...(await checkAgent(provider, { withReply: m.withReply })) });
+  },
+  async repo_clone(m, { app, me, reply }) {
+    if (!can.manageRepos(me)) throw new Error("only an admin can clone repositories");
+    if (m.workspaceId) app.workspaceById(m.workspaceId);
+    try {
+      const repo = await app.registerRepo(await cloneRepo(app.store.dataDir, m.url));
+      if (m.workspaceId) app.store.addWorkspaceRepo(m.workspaceId, repo.id);
+      app.pushWorkspaces();
+      reply({ t: "clone_result", url: m.url, repoId: repo.id });
+    } catch (e) {
+      reply({ t: "clone_result", url: m.url, error: e instanceof Error ? e.message : String(e) });
+    }
   },
   async repo_files(m, { app, reply }) {
     const r = app.repoById(m.repo);

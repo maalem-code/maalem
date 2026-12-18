@@ -1,5 +1,5 @@
 import { checksGate, foldChecks, foldPromptQueue, resolveSetting, type SettingDef, type SettingScope, type SettingValue, type SettingValues } from "@maalem/protocol";
-import type { SearchHit, AgentSummary, ApprovalRule, CheckDef, Recipe, ExtensionSummary, ApiResult, ApiSpec, ClientMessage, ContractVersion, DeliveryItem, UserInfo, HandoffInfo, RepoInfo, ReviewComment, ServerMessage, SessionEvent, QuotaPoolInfo, SessionSummary, TaskInfo, WorkspaceInfo } from "@maalem/protocol";
+import type { AgentCheckStep, SearchHit, AgentSummary, ApprovalRule, CheckDef, Recipe, ExtensionSummary, ApiResult, ApiSpec, ClientMessage, ContractVersion, DeliveryItem, UserInfo, HandoffInfo, RepoInfo, ReviewComment, ServerMessage, SessionEvent, QuotaPoolInfo, SessionSummary, TaskInfo, WorkspaceInfo } from "@maalem/protocol";
 import { mobileDetail } from "@/lib/mobile";
 import { defineStore } from "pinia";
 import { computed, ref, watch } from "vue";
@@ -41,7 +41,7 @@ export const useMaalem = defineStore("maalem", () => {
     if (!selectedId.value || !mine.some((s) => s.id === selectedId.value)) selectedId.value = mine[0]?.id ?? null;
   });
   /** What the main panel shows: the selected session, a task page, or the repository list. */
-  const view = ref<{ kind: "session" } | { kind: "task"; id: string } | { kind: "workspace" } | { kind: "team" } | { kind: "settings" } | { kind: "race"; id: string } | { kind: "usage" } | { kind: "ext"; key: string } | { kind: "audit"; scope: { session: string } | { task: string } }>({ kind: "session" });
+  const view = ref<{ kind: "session" } | { kind: "task"; id: string } | { kind: "workspace" } | { kind: "team" } | { kind: "settings" } | { kind: "race"; id: string } | { kind: "usage" } | { kind: "help" } | { kind: "ext"; key: string } | { kind: "audit"; scope: { session: string } | { task: string } }>({ kind: "session" });
   // accounts
   const auth = ref<"checking" | "anonymous" | "ready">("checking");
   const loginError = ref("");
@@ -216,6 +216,18 @@ export const useMaalem = defineStore("maalem", () => {
       case "dir_list":
         dirListing.value = msg;
         break;
+      case "agent_check_result": {
+        const done = agentChecks.get(msg.id);
+        agentChecks.delete(msg.id);
+        done?.({ ok: msg.ok, steps: msg.steps, reply: msg.reply });
+        break;
+      }
+      case "clone_result": {
+        const done = clones.get(msg.url);
+        clones.delete(msg.url);
+        done?.({ repoId: msg.repoId, error: msg.error });
+        break;
+      }
       case "search_result": {
         const done = searches.get(msg.id);
         searches.delete(msg.id);
@@ -486,6 +498,27 @@ export const useMaalem = defineStore("maalem", () => {
     const s = sessions.value.find((x) => x.id === id);
     return s ? `${s.title} [${s.mounts.map((m) => m.name).join("+")}]` : (id ?? "?");
   };
+  /** Try an agent on the daemon's machine; `withReply` also sends it one short message. Admin only. */
+  type AgentCheckOut = { ok: boolean; steps: AgentCheckStep[]; reply?: string; error?: string };
+  const agentChecks = new Map<string, (r: AgentCheckOut) => void>();
+  let checkSeq = 0;
+  function checkAgent(agent: string, withReply: boolean) {
+    const id = `c${++checkSeq}`;
+    return new Promise<AgentCheckOut>((resolve) => {
+      agentChecks.set(id, resolve);
+      send({ t: "agent_check", id, agent, withReply });
+      setTimeout(() => agentChecks.delete(id) && resolve({ ok: false, steps: [], error: "Le test a expiré." }), 150_000);
+    });
+  }
+  /** Clone a remote repository on the daemon's machine and add it to a workspace. */
+  const clones = new Map<string, (r: { repoId?: string; error?: string }) => void>();
+  function cloneRepo(url: string, workspaceId?: string) {
+    return new Promise<{ repoId?: string; error?: string }>((resolve) => {
+      clones.set(url, resolve);
+      send({ t: "repo_clone", url, ...(workspaceId ? { workspaceId } : {}) });
+      setTimeout(() => clones.delete(url) && resolve({ error: "Le clonage a expiré (5 minutes)." }), 310_000);
+    });
+  }
   /** Text search in the selected session's worktree, or in a repository's checkout. Resolves with the daemon's answer (an error is in the result). */
   type SearchOptsIn = { id: string; query: string; regex: boolean; caseSensitive: boolean; wholeWord: boolean; include: string; exclude: string };
   const searches = new Map<string, (r: { hits: SearchHit[]; truncated: boolean; error?: string }) => void>();
@@ -546,5 +579,5 @@ export const useMaalem = defineStore("maalem", () => {
     if (selectedId.value) send({ t: "cancel", session: selectedId.value });
   }
 
-  return { search, showUsage, wsRecipes, addRecipe, deleteRecipe, startReview, proposedComments, send, keepRacer, raceOf, showRace, wsChecks, checkResults, requireChecks, gateFor, runChecks, addCheck, deleteCheck, wsRules, addRule, deleteRule, queue, cancelQueued, moveQueued, attention, markSeen, settingSchema, settingsApp, settingsUser, settingsWs, setting, setSetting, showSettings, extensions, agents, openWorkspaceWindow, meta, quota, fetchQuota, setConfig, workspaces, workspace, wsRepos, wsSessions, wsTasks, showWorkspace, openWorkspace, createWorkspace, renameWorkspace, deleteWorkspace, addWorkspaceRepo, removeWorkspaceRepo, dirListing, listDirs, repoFiles, refreshRepo, loadRepoFile, repoFile, loadSessionFile, sessionFile, previews, containerLogs, apiSpecs, apiResponses, scanPreview, dockerLogs, dockerAction, loadApi, apiRequest, changedFiles, auth, loginError, me, users, issued, login, logout, userName, isAdmin, showTeam, teamAction, dismissIssued, delivery, inspectDelivery, setTaskOrder, deliver, handoffs, contracts, pendingHandoffs, decideHandoff, saveContract, sessionLabel, repos, tasks, view, showTask, addRepo, removeRepo, createTask, updateTask, deleteTask, setSessionTask, taskOf, connected, sessions, selectedId, selected, events, diffs, defaultRepo, files, openPath, sessionComments, openComments, addComment, removeComment, setCommentStatus, sendReview, currentFile, loadFiles, openFile, transcript, pendingTotal, init, select, refreshDiff, createSession, prompt, decide, cancel, resume };
+  return { checkAgent, cloneRepo, search, showUsage, wsRecipes, addRecipe, deleteRecipe, startReview, proposedComments, send, keepRacer, raceOf, showRace, wsChecks, checkResults, requireChecks, gateFor, runChecks, addCheck, deleteCheck, wsRules, addRule, deleteRule, queue, cancelQueued, moveQueued, attention, markSeen, settingSchema, settingsApp, settingsUser, settingsWs, setting, setSetting, showSettings, extensions, agents, openWorkspaceWindow, meta, quota, fetchQuota, setConfig, workspaces, workspace, wsRepos, wsSessions, wsTasks, showWorkspace, openWorkspace, createWorkspace, renameWorkspace, deleteWorkspace, addWorkspaceRepo, removeWorkspaceRepo, dirListing, listDirs, repoFiles, refreshRepo, loadRepoFile, repoFile, loadSessionFile, sessionFile, previews, containerLogs, apiSpecs, apiResponses, scanPreview, dockerLogs, dockerAction, loadApi, apiRequest, changedFiles, auth, loginError, me, users, issued, login, logout, userName, isAdmin, showTeam, teamAction, dismissIssued, delivery, inspectDelivery, setTaskOrder, deliver, handoffs, contracts, pendingHandoffs, decideHandoff, saveContract, sessionLabel, repos, tasks, view, showTask, addRepo, removeRepo, createTask, updateTask, deleteTask, setSessionTask, taskOf, connected, sessions, selectedId, selected, events, diffs, defaultRepo, files, openPath, sessionComments, openComments, addComment, removeComment, setCommentStatus, sendReview, currentFile, loadFiles, openFile, transcript, pendingTotal, init, select, refreshDiff, createSession, prompt, decide, cancel, resume };
 });

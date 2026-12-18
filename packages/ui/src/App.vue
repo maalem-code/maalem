@@ -6,6 +6,8 @@ import LoginView from "@/components/LoginView.vue";
 import TeamView from "@/components/TeamView.vue";
 import SettingsView from "@/components/SettingsView.vue";
 import WorkspaceView from "@/components/WorkspaceView.vue";
+import GettingStarted from "@/components/GettingStarted.vue";
+import Onboarding from "@/components/Onboarding.vue";
 import WorkspaceWelcome from "@/components/WorkspaceWelcome.vue";
 import SessionSidebar from "@/components/SessionSidebar.vue";
 import UsageView from "@/components/UsageView.vue";
@@ -25,6 +27,7 @@ import { isMobile, mobileDetail } from "@/lib/mobile";
 import { activityItems } from "@/extensions/host";
 import { activate, visibleItems } from "@/lib/activity";
 import { sidebarOpen } from "@/lib/layout";
+import { wizardDismissed, wizardOpen } from "@/lib/onboarding";
 import { useEditor } from "@/stores/editor";
 import { useMaalem } from "@/stores/maalem";
 
@@ -34,6 +37,12 @@ const editor = useEditor();
 // the left bar: docked, or hidden and shown over the page while the mouse is on it
 const side = ref<{ collapse: () => void; expand: () => void }>();
 const peek = ref(false);
+// An admin who arrives with no workspace gets the wizard (agent, workspace, repository); it stays up through its steps.
+watch(
+  () => store.auth === "ready" && store.connected && store.isAdmin && !store.workspaces.length && !wizardDismissed.value,
+  (yes) => { if (yes) wizardOpen.value = true; },
+  { immediate: true },
+);
 const startOpen = sidebarOpen.value; // a bar left hidden starts hidden
 watch(sidebarOpen, (open) => {
   peek.value = false;
@@ -92,7 +101,8 @@ onBeforeUnmount(() => removeEventListener("keydown", onKey));
     <LoginView v-else-if="store.auth === 'anonymous'" />
     <!-- phone: one thing at a time, a bottom bar for the lists -->
     <div v-else-if="isMobile" class="flex h-full min-h-0 min-w-0 flex-col">
-      <template v-if="store.view.kind === 'session'">
+      <Onboarding v-if="wizardOpen" class="min-h-0 flex-1" />
+      <template v-else-if="store.view.kind === 'session'">
         <MobileSession v-if="mobileDetail" class="min-h-0 flex-1" />
         <template v-else>
           <div class="flex min-h-0 flex-1"><SessionSidebar /></div>
@@ -108,6 +118,7 @@ onBeforeUnmount(() => removeEventListener("keydown", onKey));
           <TeamView v-else-if="store.view.kind === 'team'" />
           <SettingsView v-else-if="store.view.kind === 'settings'" />
           <WorkspaceView v-else-if="store.view.kind === 'workspace'" />
+          <GettingStarted v-else-if="store.view.kind === 'help'" />
           <TaskView v-else-if="store.view.kind === 'task'" />
           <UsageView v-else-if="store.view.kind === 'usage'" />
           <RaceView v-else-if="store.view.kind === 'race'" />
@@ -124,7 +135,9 @@ onBeforeUnmount(() => removeEventListener("keydown", onKey));
         <component :is="extView.view" v-if="extView" :key="extView.key" :api="extView.api" />
         <TeamView v-else-if="store.view.kind === 'team'" />
         <SettingsView v-else-if="store.view.kind === 'settings'" />
+        <Onboarding v-else-if="wizardOpen" />
         <WorkspaceWelcome v-else-if="!store.workspaces.length" />
+        <GettingStarted v-else-if="store.view.kind === 'help'" class="h-full overflow-y-auto" />
         <WorkspaceView v-else-if="store.view.kind === 'workspace'" />
         <TaskView v-else-if="store.view.kind === 'task'" />
         <UsageView v-else-if="store.view.kind === 'usage'" />

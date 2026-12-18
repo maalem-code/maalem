@@ -27,6 +27,8 @@ bun run login-link        # prints the link again as long as the original token 
 ```
 
 First steps in the interface:
+On first launch an administrator is guided by a **setup assistant**: pick an agent and test it (installed, starts, speaks ACP, opens a session, optionally answers a short message), create a workspace, then add a repository, either a local folder or a remote URL that Maalem clones for you (`https`, or `ssh` with the daemon user's keys; it never asks for a password). The **Getting started** page (the `?` at the bottom of the activity bar) keeps the checklist and the key ideas at hand. The same steps by hand:
+
 1. **Create a workspace** (welcome screen): it groups the repositories of one project, for example the back end and the front end.
 2. **Add one or more committed repositories** to it: "Choose a folder…" browses the folders of the daemon's machine (git repositories are recognised), or type a path.
 3. **Create a session** (the "+" of the SESSIONS block in the sidebar: tick the workspace's repositories and write an instruction): the agent works in its own worktree for each repository.

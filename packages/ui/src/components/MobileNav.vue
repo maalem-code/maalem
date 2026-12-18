@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Ellipsis, FolderTree, Gauge, ListChecks, LogOut, MessagesSquare, Settings, Users, X, type LucideIcon } from "@lucide/vue";
+import { CircleHelp, Ellipsis, FolderTree, Gauge, ListChecks, LogOut, MessagesSquare, Settings, Users, X, type LucideIcon } from "@lucide/vue";
 import { computed } from "vue";
 import { activityItems } from "@/extensions/host";
 import { activePanel } from "@/lib/activity";
@@ -64,6 +64,7 @@ const online = computed(() => store.users.filter((u) => u.online).length);
       </div>
       <div class="flex flex-col px-2 pb-3">
         <button v-for="i in activityItems" :key="i.key" type="button" class="flex min-h-12 items-center gap-3 rounded-lg px-3 text-left text-sm active:bg-accent" @click="goExt(i.key)"><component :is="iconFor(i.icon)" class="size-5 text-muted-foreground" />{{ i.label }}</button>
+        <button type="button" class="flex min-h-12 items-center gap-3 rounded-lg px-3 text-left text-sm active:bg-accent" @click="page(() => (store.view = { kind: 'help' }))"><CircleHelp class="size-5 text-muted-foreground" />Premiers pas</button>
         <button type="button" class="flex min-h-12 items-center gap-3 rounded-lg px-3 text-left text-sm active:bg-accent" @click="page(() => store.showUsage())"><Gauge class="size-5 text-muted-foreground" />Usage et coûts</button>
         <button type="button" class="flex min-h-12 items-center gap-3 rounded-lg px-3 text-left text-sm active:bg-accent" @click="page(() => store.showTeam())"><Users class="size-5 text-muted-foreground" />Équipe<span v-if="online" class="ml-auto text-xs text-muted-foreground">{{ online }} en ligne</span></button>
         <button type="button" class="flex min-h-12 items-center gap-3 rounded-lg px-3 text-left text-sm active:bg-accent" @click="page(() => store.showSettings())"><Settings class="size-5 text-muted-foreground" />Paramètres</button>

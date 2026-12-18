@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Ellipsis, FolderTree, Gauge, ListChecks, MessagesSquare, Settings, Users, type LucideIcon } from "@lucide/vue";
+import { CircleHelp, Ellipsis, FolderTree, Gauge, ListChecks, MessagesSquare, Settings, Users, type LucideIcon } from "@lucide/vue";
 import SessionPicker from "./SessionPicker.vue";
 import StateBadge from "./StateBadge.vue";
 import WorkspaceSelect from "./WorkspaceSelect.vue";
@@ -155,6 +155,7 @@ const pageBtn = (kind: string) => cn('relative grid size-10 place-items-center r
       <button v-if="activityHidden.length && hiddenItems.length" type="button" class="grid size-10 place-items-center rounded-md text-muted-foreground hover:text-foreground" title="Icônes masquées" @click="overflow"><Ellipsis class="size-5" /></button>
     </div>
     <div class="flex flex-col items-center gap-0.5 pt-1">
+      <button type="button" :class="pageBtn('help')" title="Premiers pas et aide" aria-label="Premiers pas et aide" @click="store.view = { kind: 'help' }"><CircleHelp class="size-5" /></button>
       <button type="button" :class="pageBtn('usage')" title="Usage et coûts" aria-label="Usage et coûts" @click="store.showUsage()"><Gauge class="size-5" /></button>
       <button type="button" :class="pageBtn('team')" :title="`Équipe (${online} en ligne)`" aria-label="Équipe" @click="store.showTeam()">
         <Users class="size-5" /><span class="absolute bottom-1.5 right-1.5 size-2 rounded-full bg-emerald-500 ring-2 ring-card" v-if="online" />
