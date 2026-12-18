@@ -184,6 +184,17 @@ export const useMaalem = defineStore("maalem", () => {
         }
         break;
       }
+      case "events": {
+        // a whole replay at once: one reactive update instead of one per event
+        const fresh = msg.list.filter((e) => e.seq > (cursors[msg.session] ?? 0));
+        if (!fresh.length) break;
+        const list = (events.value[msg.session] ??= []);
+        list.push(...fresh);
+        cursors[msg.session] = fresh[fresh.length - 1]!.seq;
+        const end = [...fresh].reverse().find((e) => e.kind === "turn_end");
+        if (end) lastTurnEnd.value[msg.session] = end.ts;
+        break;
+      }
       case "diff": {
         diffs.value[msg.session] = msg.parts;
         // The agent just changed files: keep an open Code view current.

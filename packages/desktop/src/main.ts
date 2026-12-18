@@ -15,7 +15,6 @@ import path from "node:path";
 import { app, BrowserWindow, dialog, Menu, session, shell } from "electron";
 import { setupUpdates } from "./updater.js";
 
-const COOKIE = "maalem_token";
 const dataDir = process.env.MAALEM_DATA ?? path.join(os.homedir(), ".maalem");
 // Packaged app: electron-builder puts the bundled daemon, the UI and a Bun binary in resources/ (see scripts/stage-desktop.ts).
 // From the repository: the daemon runs from its sources.
@@ -91,7 +90,7 @@ async function localBase(): Promise<string> {
 async function signInLocally(base: string) {
   const file = path.join(dataDir, "owner.token");
   if (!existsSync(file)) return; // rotated or revoked: the login page will ask for a token
-  await session.defaultSession.cookies.set({ url: base, name: COOKIE, value: readFileSync(file, "utf8").trim(), httpOnly: true, sameSite: "strict", expirationDate: Date.now() / 1000 + 30 * 86400 });
+  await session.defaultSession.cookies.set({ url: base, name: `maalem_token_${new URL(base).port}`, value: readFileSync(file, "utf8").trim(), httpOnly: true, sameSite: "strict", expirationDate: Date.now() / 1000 + 30 * 86400 });
 }
 
 function createWindow(base: string) {

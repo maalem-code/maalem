@@ -2,6 +2,7 @@
 import { Bot, Check, ChevronDown, FileDiff, MessageSquarePlus, RotateCcw, Send, X } from "@lucide/vue";
 import { computed, reactive, ref, watch } from "vue";
 import ChecksPanel from "./ChecksPanel.vue";
+import ReviewTree from "./ReviewTree.vue";
 import HighlightedLine from "./HighlightedLine.vue";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -96,12 +97,21 @@ function sendReview() {
 // Switching session drops an unsaved draft: it would point at another worktree.
 watch(() => store.selectedId, () => (draft.value = null));
 
+// the tree jumps to a file's diff
+const main = ref<HTMLElement>();
+function goto(path: string) {
+  const el = document.getElementById(`diff-${path}`);
+  if (el) el.scrollIntoView({ block: "start", behavior: "smooth" });
+}
+
 const ROW = { add: "bg-emerald-500/15", del: "bg-red-500/15", hunk: "bg-sky-500/10 text-sky-300", ctx: "", meta: "text-muted-foreground" } as const;
 const SIGN = { add: "+", del: "-", ctx: " ", hunk: "", meta: "" } as const;
 </script>
 
 <template>
-  <div class="h-full overflow-y-auto p-6">
+  <div class="flex h-full min-h-0">
+  <aside v-if="files.length" class="hidden w-64 shrink-0 border-r md:block"><ReviewTree :files="files" @goto="goto" /></aside>
+  <div ref="main" class="min-w-0 flex-1 overflow-y-auto p-6">
     <div class="mx-auto max-w-5xl"><ChecksPanel /></div>
     <p v-if="!state" class="text-sm text-muted-foreground">Chargement du diff…</p>
     <div v-else-if="!files.length" class="text-sm text-muted-foreground">
@@ -159,7 +169,7 @@ const SIGN = { add: "+", del: "-", ctx: " ", hunk: "", meta: "" } as const;
           </div>
         </div>
       </div>
-      <Collapsible v-for="f in files" :key="f.path" default-open class="overflow-hidden rounded-lg border bg-card">
+      <Collapsible v-for="f in files" :id="`diff-${f.path}`" :key="f.path" default-open class="overflow-hidden rounded-lg border bg-card">
         <CollapsibleTrigger class="flex w-full items-center gap-3 border-b px-3 py-2 text-left hover:bg-accent/40">
           <ChevronDown class="size-4 text-muted-foreground" />
           <span class="min-w-0 flex-1 truncate font-mono text-sm">{{ f.path }}</span>
@@ -219,5 +229,6 @@ const SIGN = { add: "+", del: "-", ctx: " ", hunk: "", meta: "" } as const;
         </CollapsibleContent>
       </Collapsible>
     </div>
+  </div>
   </div>
 </template>

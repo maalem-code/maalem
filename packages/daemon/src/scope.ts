@@ -17,6 +17,7 @@ export function scopeMessage(msg: ServerMessage, scope: string | undefined, look
   const visible = (w: string | undefined) => w === undefined || w === scope;
   switch (msg.t) {
     case "event":
+    case "events":
     case "diff":
     case "comments":
       return visible(look.sessionWorkspace(msg.session)) ? msg : null;

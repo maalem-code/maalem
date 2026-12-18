@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { GitBranch, History, Play, ShieldCheck, Swords } from "@lucide/vue";
-import { PanelLeftOpen } from "@lucide/vue";
+import { ChevronRight } from "@lucide/vue";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import LoginView from "@/components/LoginView.vue";
 import TeamView from "@/components/TeamView.vue";
@@ -126,7 +126,7 @@ onBeforeUnmount(() => removeEventListener("keydown", onKey));
     </div>
     <!-- hidden bar: a strip on the left edge reveals it over the page -->
     <template v-if="store.auth === 'ready' && !sidebarOpen">
-      <div class="fixed inset-y-0 left-12 z-30 flex w-3 items-center justify-center bg-muted/40 text-muted-foreground hover:bg-muted" title="Afficher la barre latérale" @mouseenter="peek = true" @click="sidebarOpen = true"><PanelLeftOpen class="size-3" /></div>
+      <div class="fixed inset-y-0 left-12 z-30 flex w-4 items-center justify-center bg-muted/40 text-muted-foreground hover:bg-muted" title="Afficher la barre latérale" @mouseenter="peek = true" @click="sidebarOpen = true"><ChevronRight class="size-4" /></div>
       <aside v-if="peek" class="fixed inset-y-0 left-12 z-40 w-80 border-r bg-background shadow-2xl" @mouseleave="peek = false"><SessionSidebar /></aside>
     </template>
   </div>

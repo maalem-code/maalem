@@ -5,7 +5,8 @@ import path from "node:path";
 import type { Role, UserInfo } from "@maalem/protocol";
 import type { Store } from "./store.js";
 
-export const COOKIE = "maalem_token";
+/** Cookies are scoped by host, not port: two daemons on 127.0.0.1 would overwrite each other's sign-in, so the name carries the port. */
+export const cookieName = (port: number | string) => `maalem_token_${port}`;
 
 export const newToken = () => `mlm_${randomBytes(32).toString("base64url")}`;
 
@@ -19,13 +20,14 @@ export function parseCookies(header: string | undefined): Record<string, string>
 }
 
 /** `Authorization: Bearer` (scripts, CLI) wins over the browser cookie. */
-export function tokenOf(req: http.IncomingMessage): string | undefined {
+export function tokenOf(req: http.IncomingMessage, port: number | string): string | undefined {
   const auth = req.headers.authorization;
   if (auth?.startsWith("Bearer ")) return auth.slice(7).trim();
-  return parseCookies(req.headers.cookie)[COOKIE] || undefined;
+  return parseCookies(req.headers.cookie)[cookieName(port)] || undefined;
 }
 
-export function sessionCookie(token: string | null, secure: boolean): string {
+export function sessionCookie(token: string | null, secure: boolean, port: number | string): string {
+  const COOKIE = cookieName(port);
   const attrs = ["Path=/", "HttpOnly", "SameSite=Strict", secure ? "Secure" : ""].filter(Boolean);
   return token ? `${COOKIE}=${token}; ${attrs.join("; ")}; Max-Age=31536000` : `${COOKIE}=; ${attrs.join("; ")}; Max-Age=0`;
 }

@@ -39,7 +39,7 @@ export type TranscriptItem =
       reason?: string;
     }
   | { kind: "plan"; key: string; entries: { content: string; status: string }[] }
-  | { kind: "note"; key: string; text: string; tone?: "error" }
+  | { kind: "note"; key: string; text: string; tone?: "error" | "warn"; /** a button the reader can press on this note */ action?: "continue" }
   /** Something the agent runtime says about itself (not the model): shown small and dismissible. */
   | { kind: "notice"; key: string; title: string; url?: string };
 
@@ -64,6 +64,14 @@ interface Update {
   rawInput?: unknown;
   locations?: { path?: string }[];
   _meta?: { claudeCode?: { toolName?: string; parentToolUseId?: string | null } };
+}
+
+/** A turn cut short by a daemon stop is not a failure of the agent: say what happened and offer to go on. */
+export function interruptedNote(key: string, reason: string): Extract<TranscriptItem, { kind: "note" }> {
+  if (/^daemon (restarted|shutdown)/.test(reason)) {
+    return { kind: "note", key, text: "Tour interrompu : le démon a été arrêté pendant que l'agent travaillait. Ce qu'il avait déjà fait est conservé.", tone: "warn", action: "continue" };
+  }
+  return { kind: "note", key, text: `Tour interrompu (${reason})`, tone: "error" };
 }
 
 export type ToolItem = Extract<TranscriptItem, { kind: "tool" }>;
@@ -203,7 +211,7 @@ export function buildTranscript(events: SessionEvent[]): TranscriptItem[] {
         break;
       case "interrupted":
         streaming = null;
-        out.push({ kind: "note", key, text: `tour interrompu (${String(d.reason)})`, tone: "error" });
+        out.push(interruptedNote(key, String(d.reason)));
         break;
       case "session_resumed":
         out.push({ kind: "note", key, text: "session reprise, contexte de l'agent restauré" });

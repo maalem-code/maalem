@@ -488,6 +488,8 @@ export interface PermissionEventData {
 export type ServerMessage =
   | { t: "sessions"; list: SessionSummary[] }
   | { t: "event"; session: string; ev: SessionEvent; replay?: boolean }
+  /** Replay in one message: a page that gets thousands of single events recomputes its state after each one. */
+  | { t: "events"; session: string; list: SessionEvent[]; replay: true }
   | { t: "repos"; list: RepoInfo[] }
   | { t: "workspaces"; list: WorkspaceInfo[] }
   | { t: "quota"; pools: QuotaPoolInfo[] }

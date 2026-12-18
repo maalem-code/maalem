@@ -42,7 +42,7 @@ export const reviewHandlers: Handlers<"comment_add" | "comment_delete" | "commen
     app.track(reviewer);
     s.note("review_requested", { by: me.id, reviewer: reviewer.id, agent });
     app.broadcast({ t: "sessions", list: app.listSessions() });
-    for (const ev of reviewer.events) app.broadcast({ t: "event", session: reviewer.id, ev, replay: true });
+    app.broadcast({ t: "events", session: reviewer.id, list: [...reviewer.events], replay: true });
     if (reviewer.state !== "idle") return;
     if (m.model) await reviewer.setConfigOption("model", m.model).catch((e) => reviewer.note("error", { message: `could not select the model "${m.model}": ${e instanceof Error ? e.message : String(e)}` }));
     await reviewer.prompt(formatReviewerPrompt(parts, s.title), undefined, me.id);

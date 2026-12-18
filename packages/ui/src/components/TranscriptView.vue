@@ -8,11 +8,25 @@ import { cn } from "@/lib/utils";
 import { copyText, openMenu } from "@/lib/contextmenu";
 import { ago } from "@/lib/sessionmeta";
 import { groupTools } from "@/lib/toolview";
+import { tailStart } from "@/lib/transcripttail";
 import { useMaalem } from "@/stores/maalem";
 
 const store = useMaalem();
 const box = ref<HTMLElement>();
-const blocks = computed(() => groupTools(store.transcript));
+const allBlocks = computed(() => groupTools(store.transcript));
+// only the last turns are drawn; older ones on demand (a long session made opening it very slow)
+const TURNS = 6;
+const shownTurns = ref(TURNS);
+watch(() => store.selectedId, () => (shownTurns.value = TURNS));
+const tail = computed(() => tailStart(allBlocks.value, shownTurns.value));
+const blocks = computed(() => (tail.value.start ? allBlocks.value.slice(tail.value.start) : allBlocks.value));
+async function showMore(all: boolean) {
+  const el = box.value;
+  const before = el ? el.scrollHeight - el.scrollTop : 0;
+  shownTurns.value = all ? Number.MAX_SAFE_INTEGER : shownTurns.value + 10;
+  await nextTick();
+  if (el) el.scrollTop = el.scrollHeight - before; // keep what the reader was looking at in place
+}
 const roots = computed(() => [store.selected?.cwd ?? "", ...(store.selected?.mounts.map((m) => m.worktree) ?? [])]);
 // notices the reader closed, remembered per session
 const dismissed = ref(new Set<string>());
@@ -34,6 +48,13 @@ function textMenu(e: MouseEvent, text: string, what: string) {
 const now = ref(Date.now());
 const clock = setInterval(() => (now.value = Date.now()), 30_000);
 onBeforeUnmount(() => clearInterval(clock));
+// "Reprendre le tour" is offered on the last interruption only, while nothing happened since
+const CONTINUE = "Le démon a été arrêté pendant ton tour précédent. Reprends là où tu t'étais arrêté, après avoir vérifié l'état actuel du worktree.";
+const resumable = computed(() => {
+  const items = store.transcript;
+  const last = items[items.length - 1];
+  return last?.kind === "note" && last.action === "continue" && !working.value ? last.key : "";
+});
 const working = computed(() => store.selected?.state === "working");
 const lastKey = computed(() => {
   const b = blocks.value[blocks.value.length - 1];
@@ -60,6 +81,11 @@ const planIcon = (s: string) => (s === "completed" ? CheckCircle2 : s === "in_pr
   <div ref="box" class="h-full overflow-y-auto px-4 py-3">
     <p v-if="!store.transcript.length" class="text-sm text-muted-foreground">Aucun événement pour l'instant.</p>
     <div class="mx-auto flex max-w-3xl flex-col gap-2.5">
+      <div v-if="tail.hiddenTurns" class="flex items-center justify-center gap-2 text-xs text-muted-foreground">
+        <span>{{ tail.hiddenTurns }} échange{{ tail.hiddenTurns > 1 ? "s" : "" }} plus ancien{{ tail.hiddenTurns > 1 ? "s" : "" }} masqué{{ tail.hiddenTurns > 1 ? "s" : "" }}</span>
+        <button type="button" class="rounded border px-2 py-0.5 hover:bg-accent" @click="showMore(false)">Voir 10 de plus</button>
+        <button type="button" class="rounded border px-2 py-0.5 hover:bg-accent" @click="showMore(true)">Tout voir</button>
+      </div>
       <template v-for="b in blocks" :key="b.kind === 'item' ? b.item.key : b.key">
         <ToolGroup v-if="b.kind === 'tools'" :tools="b.tools" :roots="roots" :live="working && b.key === lastKey || (working && b.tools.some((t) => t.key === lastKey))" />
         <template v-else>
@@ -93,7 +119,10 @@ const planIcon = (s: string) => (s === "completed" ? CheckCircle2 : s === "in_pr
               <button type="button" class="grid size-4 place-items-center rounded-full hover:bg-accent" aria-label="Masquer" title="Masquer" @click="dismiss(b.item.key)"><X class="size-3" /></button>
             </span>
           </div>
-          <div v-else-if="b.item.kind === 'note'" :class="cn('text-center text-xs text-muted-foreground', b.item.tone === 'error' && 'text-red-400')">{{ b.item.text }}</div>
+          <div v-else-if="b.item.kind === 'note'" :class="cn('text-center text-xs text-muted-foreground', b.item.tone === 'error' && 'text-red-400', b.item.tone === 'warn' && 'text-amber-300')">
+            {{ b.item.text }}
+            <button v-if="b.item.action === 'continue' && b.item.key === resumable" type="button" class="ml-2 rounded border border-amber-300/40 px-2 py-0.5 text-amber-200 hover:bg-amber-300/10" @click="store.prompt(CONTINUE)">Reprendre le tour</button>
+          </div>
         </template>
       </template>
       <div v-if="working" class="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 class="size-3.5 animate-spin" /> Travail en cours…</div>

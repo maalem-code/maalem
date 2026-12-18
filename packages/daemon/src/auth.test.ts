@@ -21,16 +21,20 @@ describe("tokens and cookies", () => {
     expect(hashToken(a)).toMatch(/^[0-9a-f]{64}$/);
   });
   test("Bearer wins over the cookie; cookies parse; cookie flags", () => {
-    expect(tokenOf({ headers: { authorization: "Bearer abc", cookie: "maalem_token=zzz" } } as any)).toBe("abc");
-    expect(tokenOf({ headers: { cookie: "a=1; maalem_token=zzz; b=2" } } as any)).toBe("zzz");
-    expect(tokenOf({ headers: {} } as any)).toBeUndefined();
+    expect(tokenOf({ headers: { authorization: "Bearer abc", cookie: "maalem_token_1=zzz" } } as any, 1)).toBe("abc");
+    expect(tokenOf({ headers: { cookie: "a=1; maalem_token_1=zzz; b=2" } } as any, 1)).toBe("zzz");
+    // another daemon on the same host (other port) must not be read nor overwritten
+    expect(tokenOf({ headers: { cookie: "maalem_token_2=other" } } as any, 1)).toBeUndefined();
+    expect(sessionCookie("t", false, 1)).toStartWith("maalem_token_1=");
+    expect(sessionCookie("t", false, 2)).toStartWith("maalem_token_2=");
+    expect(tokenOf({ headers: {} } as any, 1)).toBeUndefined();
     expect(parseCookies("x=1; y=a=b")).toEqual({ x: "1", y: "a=b" });
-    const c = sessionCookie("t", false);
+    const c = sessionCookie("t", false, 1);
     expect(c).toContain("HttpOnly");
     expect(c).toContain("SameSite=Strict");
     expect(c).not.toContain("Secure");
-    expect(sessionCookie("t", true)).toContain("Secure");
-    expect(sessionCookie(null, false)).toContain("Max-Age=0");
+    expect(sessionCookie("t", true, 1)).toContain("Secure");
+    expect(sessionCookie(null, false, 1)).toContain("Max-Age=0");
   });
 });
 

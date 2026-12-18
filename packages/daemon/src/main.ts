@@ -30,7 +30,7 @@ const sameOrigin = (req: http.IncomingMessage) => sameOriginOf(req, EXTRA_ORIGIN
 const serveStatic = (urlPath: string, res: http.ServerResponse) => serveStaticIn(UI_DIST, urlPath, res);
 const isHttps = (req: http.IncomingMessage) => req.headers["x-forwarded-proto"] === "https";
 const authed = (req: http.IncomingMessage): UserInfo | undefined => {
-  const t = tokenOf(req);
+  const t = tokenOf(req, PORT);
   return t ? store.userByToken(t) : undefined;
 };
 
@@ -51,11 +51,11 @@ async function serveApi(req: http.IncomingMessage, res: http.ServerResponse) {
       limiter.fail(addr);
       return json(res, 401, { error: "invalid token" });
     }
-    return json(res, 200, { user }, { "set-cookie": sessionCookie(token, isHttps(req)) });
+    return json(res, 200, { user }, { "set-cookie": sessionCookie(token, isHttps(req), PORT) });
   }
   if (url === "/api/logout" && req.method === "POST") {
     if (!sameOrigin(req)) return json(res, 403, { error: "bad origin" });
-    return json(res, 200, { ok: true }, { "set-cookie": sessionCookie(null, isHttps(req)) });
+    return json(res, 200, { ok: true }, { "set-cookie": sessionCookie(null, isHttps(req), PORT) });
   }
   const user = authed(req);
   if (!user) return json(res, 401, { error: "authentication required" });

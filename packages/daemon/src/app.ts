@@ -13,6 +13,7 @@ import { repoRootOf } from "./git.js";
 import { type ScopeLookup, scopeMessage } from "./scope.js";
 import { Session } from "./session.js";
 import { Store, repoNameFromPath } from "./store.js";
+import { slimEvent } from "./slim.js";
 
 /**
  * Everything the daemon holds in memory, and the helpers that read or change it.
@@ -87,7 +88,7 @@ export async function createApp(opts: { port: number; defaultRepo: string }): Pr
   const send = (ws: WebSocket, msg: ServerMessage) => {
     if (ws.readyState !== ws.OPEN) return;
     const out = scopeMessage(msg, scopes.get(ws), look);
-    if (out) ws.send(JSON.stringify(out));
+    if (out) ws.send(JSON.stringify(out.t === "event" ? { ...out, ev: slimEvent(out.ev) } : out.t === "events" ? { ...out, list: out.list.map(slimEvent) } : out));
   };
   const syncPage = (ws: WebSocket, scope: string | undefined, cursors: Record<string, number>) => {
     scopes.set(ws, scope);
@@ -100,7 +101,8 @@ export async function createApp(opts: { port: number; defaultRepo: string }): Pr
     send(ws, { t: "sessions", list: listSessions() });
     for (const sess of sessions.values()) {
       const after = cursors[sess.id] ?? 0;
-      for (const ev of sess.events) if (ev.seq > after) send(ws, { t: "event", session: sess.id, ev, replay: true });
+      const fresh = sess.events.filter((ev) => ev.seq > after);
+      if (fresh.length) send(ws, { t: "events", session: sess.id, list: fresh, replay: true });
       send(ws, { t: "comments", session: sess.id, list: store.listComments(sess.id) });
     }
   };

@@ -89,7 +89,7 @@ export const sessionHandlers: Handlers<"hello" | "create" | "race_keep" | "promp
       throw err;
     }
     app.broadcast({ t: "sessions", list: app.listSessions() });
-    for (const sess of started) for (const ev of sess.events) app.broadcast({ t: "event", session: sess.id, ev, replay: true });
+    for (const sess of started) app.broadcast({ t: "events", session: sess.id, list: [...sess.events], replay: true });
     started.forEach((sess, i) => {
       if (sess.state !== "idle") return;
       const model = racers[i]?.model;
