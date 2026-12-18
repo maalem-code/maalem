@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import WorkingIndicator from "./WorkingIndicator.vue";
 import { Brain, CheckCircle2, Circle, CircleDot, Info, Loader2, X } from "@lucide/vue";
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import Markdown from "./Markdown.vue";
@@ -56,6 +57,12 @@ const resumable = computed(() => {
   return last?.kind === "note" && last.action === "continue" && !working.value ? last.key : "";
 });
 const working = computed(() => store.selected?.state === "working");
+// when the turn began: the last prompt of the session
+const turnStart = computed(() => {
+  const list = store.events[store.selectedId ?? ""] ?? [];
+  for (let i = list.length - 1; i >= 0; i--) if (list[i]!.kind === "user_prompt") return list[i]!.ts;
+  return undefined;
+});
 const lastKey = computed(() => {
   const b = blocks.value[blocks.value.length - 1];
   return b ? (b.kind === "item" ? b.item.key : b.key) : "";
@@ -125,7 +132,7 @@ const planIcon = (s: string) => (s === "completed" ? CheckCircle2 : s === "in_pr
           </div>
         </template>
       </template>
-      <div v-if="working" class="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 class="size-3.5 animate-spin" /> Travail en cours…</div>
+      <WorkingIndicator v-if="working" :since="turnStart" />
     </div>
   </div>
 </template>
