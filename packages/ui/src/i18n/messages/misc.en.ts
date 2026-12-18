@@ -97,9 +97,11 @@ export const miscEn: typeof miscFr = {
     checks: "Checks",
     budgets: "Budgets",
     security: "Security",
-    updates: "Updates"
+    updates: "Updates",
+    preview: "Preview"
   },
   settingDefs: {
+    preview: { tabs: { label: "Preview tabs", description: "The Preview tabs shown for this workspace, comma-separated (services, web, api, ext:<extension>:<tab>). Empty: all of them. Easier to set from the workspace page." } },
     git: { pollSeconds: { label: "Git graph refresh", description: "Interval, in seconds, between two reads of the history while the Git tab is visible." } },
     github: { pollSeconds: { label: "GitHub refresh", description: "Interval, in seconds, between two reads of the list and of the open request while the tab is visible (mind the API's rate limits)." } },
     gitlab: { pollSeconds: { label: "GitLab refresh", description: "Interval, in seconds, between two reads of the list and of the open request while the tab is visible (mind the API's rate limits)." } },

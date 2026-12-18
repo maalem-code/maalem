@@ -14,6 +14,9 @@ export const workspaceFr = {
     add: "Ajouter",
     adminsOnlyRepos: "Seuls les administrateurs modifient les dépôts d'un workspace.",
     known: "Déjà connus de Maalem :",
+    previewTitle: "Aperçu",
+    previewHint: "Les onglets de l'Aperçu que ce workspace affiche : le simulateur pour une application mobile, le Web pour une application web…",
+    previewLast: "Au moins un onglet doit rester affiché.",
     rulesTitle: "Règles d'approbation",
     rulesHelp:
       "Une règle répond à la place de l'humain quand un agent de ce workspace demande une autorisation. Refuser l'emporte sur demander, qui l'emporte sur autoriser ; sans règle applicable, c'est vous qu'on interroge. « Dans le worktree » ne s'applique que si tous les fichiers visés sont dans le worktree de la session.",

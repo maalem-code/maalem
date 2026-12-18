@@ -44,6 +44,7 @@ import { isMobile, mobileDetail } from "@/lib/mobile";
 import { activityItems } from "@/extensions/host";
 import { activate, visibleItems } from "@/lib/activity";
 import { sidebarOpen } from "@/lib/layout";
+import { watchPreviewEntries } from "@/lib/preview";
 import { linksOpen } from "@/lib/history";
 import { wizardDismissed, wizardOpen } from "@/lib/onboarding";
 import { useEditor } from "@/stores/editor";
@@ -52,6 +53,7 @@ import { useMaalem } from "@/stores/maalem";
 import { useI18n } from "vue-i18n";
 
 const store = useMaalem();
+watchPreviewEntries();
 const { t } = useI18n();
 // the interface language follows the user setting (`auto` = the browser's)
 watch(() => store.setting<string>("ui.language"), (l) => setLocale(l), { immediate: true });

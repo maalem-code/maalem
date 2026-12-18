@@ -5,7 +5,7 @@ import { fr } from "./fr";
 import { i18n } from "./index";
 
 const at = (o: unknown, path: string): unknown => path.split(".").reduce<unknown>((x, k) => (x && typeof x === "object" ? (x as Record<string, unknown>)[k] : undefined), o);
-const CATEGORIES = ["appearance", "sessions", "review", "coordination", "checks", "budgets", "security", "updates"];
+const CATEGORIES = ["appearance", "sessions", "review", "coordination", "checks", "budgets", "security", "updates", "preview"];
 
 describe("core settings messages", () => {
   for (const d of CORE_SETTINGS) {

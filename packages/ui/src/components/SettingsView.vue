@@ -16,7 +16,7 @@ const query = ref("");
 const TABS: SettingScope[] = ["user", "workspace", "application"];
 
 /** The registry carries French text as its default; messages `settingDefs.<key>.*` and `settingCategories.<slug>` translate it. */
-const CATEGORY_SLUG: Record<string, string> = { Apparence: "appearance", Sessions: "sessions", Revue: "review", Coordination: "coordination", "Vérifications": "checks", Budgets: "budgets", "Sécurité": "security", "Mises à jour": "updates" };
+const CATEGORY_SLUG: Record<string, string> = { Apparence: "appearance", Sessions: "sessions", Revue: "review", Coordination: "coordination", "Vérifications": "checks", Budgets: "budgets", "Sécurité": "security", "Mises à jour": "updates", "Aperçu": "preview" };
 const tr = (key: string, fallback: string) => (te(key) ? t(key) : fallback);
 const labelOf = (d: SettingDef) => tr(`settingDefs.${d.key}.label`, d.label);
 const descriptionOf = (d: SettingDef) => tr(`settingDefs.${d.key}.description`, d.description);

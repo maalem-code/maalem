@@ -16,6 +16,9 @@ export const workspaceEn: typeof workspaceFr = {
     add: "Add",
     adminsOnlyRepos: "Only admins can change a workspace's repositories.",
     known: "Already known to Maalem:",
+    previewTitle: "Preview",
+    previewHint: "The Preview tabs this workspace shows: the emulator for a mobile app, Web for a web app…",
+    previewLast: "At least one tab must stay visible.",
     rulesTitle: "Approval rules",
     rulesHelp:
       "A rule answers in place of the human when an agent of this workspace asks for permission. Deny wins over ask, which wins over allow; with no matching rule, you are the one asked. \"In the worktree\" only applies if all the files involved are inside the session's worktree.",

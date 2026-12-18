@@ -3,6 +3,8 @@ import AgentSelect from "./AgentSelect.vue";
 import { FolderGit2, FolderOpen, Plus, Trash2, X } from "@lucide/vue";
 import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
+import { allPreviewEntries } from "@/lib/preview";
+import { enabledPreviewKeys } from "@/lib/previewtabs";
 import { describeRule, toolLabel } from "@/lib/protocolText";
 import { INPUT_PLACEHOLDER as PLACEHOLDER, recipeAsksInput, TOOL_KINDS, type RuleAction, type RuleScope, type ToolKind } from "@maalem/protocol";
 import FolderPicker from "./FolderPicker.vue";
@@ -56,6 +58,13 @@ function picked(p: string) {
   picking.value = false;
   if (ws.value) store.addWorkspaceRepo(ws.value.id, { path: p });
 }
+
+const enabledKeys = computed(() => enabledPreviewKeys(store.setting<string>("preview.tabs"), allPreviewEntries.value.map((e) => e.key)));
+function togglePreview(key: string) {
+  const all = allPreviewEntries.value.map((e) => e.key);
+  const next = enabledKeys.value.includes(key) ? enabledKeys.value.filter((k) => k !== key) : all.filter((k) => k === key || enabledKeys.value.includes(k));
+  store.setSetting("workspace", "preview.tabs", next.length === all.length ? null : next.join(","));
+}
 </script>
 
 <template>
@@ -105,6 +114,17 @@ function picked(p: string) {
           <button v-for="r in available" :key="r.id" type="button" class="rounded border px-2 py-0.5 font-mono hover:bg-accent" :title="r.path" @click="store.addWorkspaceRepo(ws.id, { repoId: r.id })">
             + {{ r.name }}
           </button>
+        </div>
+      </section>
+
+      <section class="flex flex-col gap-2" :aria-label="t('workspaceView.previewTitle')">
+        <h3 class="text-sm font-medium">{{ t("workspaceView.previewTitle") }}</h3>
+        <p class="text-xs text-muted-foreground">{{ t("workspaceView.previewHint") }}</p>
+        <div class="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+          <label v-for="e in allPreviewEntries" :key="e.key" class="flex items-center gap-1.5" :title="enabledKeys.length === 1 && enabledKeys.includes(e.key) ? t('workspaceView.previewLast') : undefined">
+            <input type="checkbox" :checked="enabledKeys.includes(e.key)" :disabled="!store.isAdmin || (enabledKeys.length === 1 && enabledKeys.includes(e.key))" @change="togglePreview(e.key)" />
+            {{ e.label }}
+          </label>
         </div>
       </section>
 

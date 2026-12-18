@@ -96,9 +96,11 @@ export const miscFr = {
     checks: "Vérifications",
     budgets: "Budgets",
     security: "Sécurité",
-    updates: "Mises à jour"
+    updates: "Mises à jour",
+    preview: "Aperçu"
   },
   settingDefs: {
+    preview: { tabs: { label: "Onglets de l'Aperçu", description: "Les onglets de l'Aperçu affichés pour ce workspace, séparés par des virgules (services, web, api, ext:<extension>:<onglet>). Vide : tous. Se règle plus simplement depuis la page du workspace." } },
     git: { pollSeconds: { label: "Rafraîchissement du graphe Git", description: "Intervalle, en secondes, entre deux relectures de l'historique quand l'onglet Git est visible." } },
     github: { pollSeconds: { label: "Rafraîchissement de GitHub", description: "Intervalle, en secondes, entre deux lectures de la liste et de la demande ouverte quand l'onglet est visible (attention aux limites de débit de l'API)." } },
     gitlab: { pollSeconds: { label: "Rafraîchissement de GitLab", description: "Intervalle, en secondes, entre deux lectures de la liste et de la demande ouverte quand l'onglet est visible (attention aux limites de débit de l'API)." } },
