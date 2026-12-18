@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AgentSelect from "./AgentSelect.vue";
 import { Plus, Swords, X } from "@lucide/vue";
 import { computed, ref, watch } from "vue";
 import { recipeAsksInput } from "@maalem/protocol";
@@ -90,9 +91,7 @@ function submit() {
     </select>
     <label v-if="store.agents.length > 1" class="flex items-center gap-2 text-xs">
       <span class="text-muted-foreground">Agent</span>
-      <select v-model="agent" class="h-8 min-w-0 flex-1 rounded-md border bg-background px-2 text-xs">
-        <option v-for="a in store.agents" :key="a.id" :value="a.id" :disabled="!a.available" :title="a.reason ?? a.description">{{ a.label }}{{ a.available ? "" : ` (indisponible : ${a.reason})` }}</option>
-      </select>
+      <AgentSelect v-model="agent" :agents="store.agents" class="flex-1" />
     </label>
     <label v-if="store.wsRecipes.length" class="flex items-center gap-2 text-xs">
       <span class="text-muted-foreground">Recette</span>
@@ -104,9 +103,7 @@ function submit() {
     <label v-if="!compact" class="flex cursor-pointer items-center gap-2 text-xs"><input v-model="race" type="checkbox" class="accent-primary" /> <Swords class="size-3.5" /> Course : même consigne sur plusieurs sessions</label>
     <div v-if="race" class="grid gap-1">
       <div v-for="(r, i) in racers" :key="i" class="flex items-center gap-1">
-        <select v-model="r.agent" class="h-8 min-w-0 flex-1 rounded-md border bg-background px-2 text-xs">
-          <option v-for="a in usable" :key="a.id" :value="a.id">{{ a.label }}</option>
-        </select>
+        <AgentSelect v-model="r.agent" :agents="usable" class="flex-1" />
         <input v-model="r.model" class="h-8 w-28 rounded-md border bg-background px-2 text-xs" placeholder="modèle (option)" title="Identifiant du modèle, tel que l'agent le propose ; vide = celui par défaut" />
         <button v-if="racers.length > 2" type="button" class="text-muted-foreground hover:text-foreground" title="Retirer ce concurrent" @click="racers.splice(i, 1)"><X class="size-3.5" /></button>
       </div>

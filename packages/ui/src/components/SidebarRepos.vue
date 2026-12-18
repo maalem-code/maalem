@@ -34,8 +34,58 @@ function toggleSessionDir(path: string) {
   sessionDirs.value = s;
 }
 function activateSession(row: Row) {
+  sCursor.value = row.node.path;
   if (row.node.dir) toggleSessionDir(row.node.path);
   else if (store.selectedId) editor.openSessionFile(store.selectedId, row.node.path);
+}
+/** The row with the keyboard cursor in the session tree. */
+const sCursor = ref("");
+function setSessionDir(path: string, open: boolean) {
+  const s = new Set(sessionDirs.value);
+  if (open) s.add(path);
+  else s.delete(path);
+  sessionDirs.value = s;
+}
+function onSessionKey(e: KeyboardEvent) {
+  const list = sessionRows.value;
+  if (!list.length) return;
+  let i = list.findIndex((r) => r.node.path === sCursor.value);
+  const cur = list[i];
+  const go = (n: number) => {
+    i = Math.max(0, Math.min(list.length - 1, n));
+    sCursor.value = list[i]!.node.path;
+    document.getElementById(`srow-${sCursor.value}`)?.scrollIntoView({ block: "nearest" });
+  };
+  if (e.key === "ArrowDown") go(i + 1);
+  else if (e.key === "ArrowUp") go(i < 0 ? 0 : i - 1);
+  else if (e.key === "ArrowRight" && cur?.node.dir) {
+    if (!cur.open) setSessionDir(cur.node.path, true);
+    else go(i + 1);
+  } else if (e.key === "ArrowLeft" && cur) {
+    if (cur.node.dir && cur.open) setSessionDir(cur.node.path, false);
+    else {
+      const parent = [...list.slice(0, i)].reverse().find((r) => r.depth < cur.depth);
+      if (parent) go(list.indexOf(parent));
+    }
+  } else if ((e.key === "Enter" || e.key === " ") && cur) activateSession(cur);
+  else return;
+  e.preventDefault();
+}
+function sessionMenu(e: MouseEvent, row: Row) {
+  sCursor.value = row.node.path;
+  const p = row.node.path;
+  const cwd = store.selected?.cwd ?? "";
+  openMenu(e, [
+    row.node.dir
+      ? { label: row.open ? "Replier" : "Déplier", icon: ChevronRight, action: () => setSessionDir(p, !row.open) }
+      : { label: "Ouvrir", icon: ExternalLink, action: () => activateSession(row) },
+    row.node.dir && { label: "Tout replier", icon: ChevronsDownUp, action: () => (sessionDirs.value = new Set()) },
+    { separator: true },
+    cwd !== "" && { label: "Copier le chemin", icon: Copy, action: () => copyText(`${cwd}/${p}`, "Chemin copié"), hint: "absolu" },
+    { label: "Copier le chemin relatif", icon: Copy, action: () => copyText(p, "Chemin copié") },
+    { separator: true },
+    { label: "Rafraîchir", icon: RefreshCw, action: () => store.loadFiles() },
+  ]);
 }
 const isCurrentSession = (path: string) => {
   const g = L.findGroup(editor.state, editor.state.focused);
@@ -87,7 +137,7 @@ function onKey(e: KeyboardEvent, id: string) {
   const go = (n: number) => {
     i = Math.max(0, Math.min(list.length - 1, n));
     cursor.value = key(id, list[i]!.node.path);
-    document.getElementById(`row-${CSS.escape(cursor.value)}`)?.scrollIntoView({ block: "nearest" });
+    document.getElementById(`row-${cursor.value}`)?.scrollIntoView({ block: "nearest" });
   };
   if (e.key === "ArrowDown") go(i + 1);
   else if (e.key === "ArrowUp") go(i < 0 ? 0 : i - 1);
@@ -160,18 +210,21 @@ const isCurrent = (id: string, path: string) => {
           <span v-if="sessionChanges" class="ml-auto grid h-4 min-w-4 shrink-0 place-items-center rounded-full bg-amber-500/25 px-1 text-[10px] text-amber-200" :title="`${sessionChanges} fichier(s) modifié(s) par la session`">{{ sessionChanges }}</span>
           <button type="button" :class="cn('rounded p-0.5 hover:bg-accent', !sessionChanges && 'ml-auto')" title="Rafraîchir" @click="store.loadFiles()"><RefreshCw class="size-3" /></button>
         </div>
-        <div class="min-h-0 flex-1 overflow-y-auto pb-1" role="tree">
+        <div class="min-h-0 flex-1 overflow-y-auto pb-1 outline-none" tabindex="0" role="tree" @keydown="onSessionKey">
           <p v-if="!store.files[store.selectedId!]" class="px-4 py-0.5 text-xs text-muted-foreground">Lecture…</p>
           <button
             v-for="row in sessionRows"
+            :id="`srow-${row.node.path}`"
             :key="row.node.path"
             type="button"
+            tabindex="-1"
             role="treeitem"
             :aria-expanded="row.node.dir ? row.open : undefined"
             :title="row.node.path"
-            :class="cn('relative flex h-[22px] w-full items-center gap-1 pr-2 text-left text-[13px] hover:bg-accent/40', isCurrentSession(row.node.path) && 'bg-accent')"
+            :class="cn('relative flex h-[22px] w-full items-center gap-1 pr-2 text-left text-[13px] hover:bg-accent/40', isCurrentSession(row.node.path) && 'bg-accent', sCursor === row.node.path && 'ring-1 ring-inset ring-ring/60')"
             :style="{ paddingLeft: `${row.depth * 12 + 8}px` }"
             @click="activateSession(row)"
+            @contextmenu="sessionMenu($event, row)"
           >
             <span v-for="d in row.depth" :key="d" class="pointer-events-none absolute inset-y-0 w-px bg-border/60" :style="{ left: `${(d - 1) * 12 + 14}px` }" />
             <ChevronRight v-if="row.node.dir" :class="cn('size-3.5 shrink-0 transition-transform', row.open && 'rotate-90')" />

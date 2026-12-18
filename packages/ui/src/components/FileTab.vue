@@ -1,11 +1,17 @@
 <script setup lang="ts">
 import { computed, watch } from "vue";
 import FileViewer from "./FileViewer.vue";
+import { useEditor } from "@/stores/editor";
 import { useMaalem } from "@/stores/maalem";
 
 /** One file in an editor tab: a repository's checkout (read-only) or a session's worktree. */
 const props = defineProps<{ scope: "repo" | "session"; owner: string; path: string }>();
 const store = useMaalem();
+const editor = useEditor();
+const reveal = computed(() => {
+  const r = editor.reveal;
+  return r && r.scope === props.scope && r.owner === props.owner && r.path === props.path ? { line: r.line, n: r.n } : undefined;
+});
 
 const load = () => (props.scope === "repo" ? store.loadRepoFile(props.owner, props.path) : store.loadSessionFile(props.owner, props.path));
 watch(() => [props.scope, props.owner, props.path], load, { immediate: true });
@@ -27,5 +33,5 @@ const badge = computed(() => {
 </script>
 
 <template>
-  <div class="flex h-full min-h-0"><FileViewer :file="file" :badge="badge" /></div>
+  <div class="flex h-full min-h-0"><FileViewer :file="file" :badge="badge" :reveal="reveal" /></div>
 </template>

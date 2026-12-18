@@ -1,9 +1,25 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, nextTick, ref, watch } from "vue";
 import HighlightedLine from "./HighlightedLine.vue";
 import { resolveLang, tokenize, type ThemedToken } from "@/lib/highlight";
 
-const props = defineProps<{ file: { path: string; content?: string; truncated?: boolean; binary?: boolean } | null; badge?: string }>();
+const props = defineProps<{ file: { path: string; content?: string; truncated?: boolean; binary?: boolean } | null; badge?: string; reveal?: { line: number; n: number } }>();
+const root = ref<HTMLElement | null>(null);
+const flash = ref(0);
+// bring a searched line into view once the file is on screen (it may still be loading)
+watch(
+  () => [props.reveal?.n, props.file?.content != null] as const,
+  async ([n, ready]) => {
+    if (!n || !ready || !props.reveal) return;
+    await nextTick();
+    const el = root.value?.querySelector<HTMLElement>(`[data-line="${props.reveal.line}"]`);
+    if (!el) return;
+    el.scrollIntoView({ block: "center" });
+    flash.value = props.reveal.line;
+    setTimeout(() => flash.value === props.reveal?.line && (flash.value = 0), 2500);
+  },
+  { immediate: true, flush: "post" },
+);
 const MAX_LINES = 5000;
 const lines = computed(() => (props.file?.content ?? "").replace(/\n$/, "").split("\n").slice(0, MAX_LINES));
 const tokens = ref<ThemedToken[][] | null>(null);
@@ -23,7 +39,7 @@ watch(
 </script>
 
 <template>
-    <div class="min-w-0 flex-1 overflow-auto">
+    <div ref="root" class="min-w-0 flex-1 overflow-auto">
       <p v-if="!file" class="p-6 text-sm text-muted-foreground">Choisissez un fichier à gauche. <kbd class="rounded border px-1">/</kbd> pour chercher, flèches et Entrée pour naviguer.</p>
       <div v-else>
         <div class="sticky top-0 z-10 flex items-center gap-2 border-b bg-background/95 px-4 py-2 font-mono text-xs backdrop-blur">
@@ -33,7 +49,7 @@ watch(
         <p v-if="file.content == null" class="p-6 text-sm text-muted-foreground">Chargement…</p>
         <p v-else-if="file.binary" class="p-6 text-sm text-muted-foreground">Fichier binaire, non affiché.</p>
         <div v-else class="py-2 font-mono text-xs leading-5">
-          <div v-for="(l, i) in lines" :key="i" class="flex min-w-max">
+          <div v-for="(l, i) in lines" :key="i" :data-line="i + 1" :class="['flex min-w-max', flash === i + 1 && 'bg-amber-500/20']">
             <span class="w-14 shrink-0 select-none px-3 text-right text-muted-foreground/60">{{ i + 1 }}</span>
             <span class="whitespace-pre pr-6"><HighlightedLine :tokens="tokens?.[i]" :text="l || ' '" /></span>
           </div>

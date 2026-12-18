@@ -36,14 +36,24 @@ export const useEditor = defineStore("editor", () => {
     return L.openTab(state.value, spec, groupId);
   };
   const openPanel = (panel: L.Panel, groupId?: string) => open({ kind: "panel", panel }, groupId);
-  const openRepoFile = (repoId: string, path: string) => open({ kind: "file", scope: "repo", owner: repoId, path });
-  const openSessionFile = (sessionId: string, path: string) => open({ kind: "file", scope: "session", owner: sessionId, path });
+  /** A line to bring into view in a file tab (from a search hit). `n` makes asking twice for the same line work. */
+  const reveal = ref<{ scope: "repo" | "session"; owner: string; path: string; line: number; n: number } | null>(null);
+  let revealCount = 0;
+  const openRepoFile = (repoId: string, path: string, line?: number) => {
+    open({ kind: "file", scope: "repo", owner: repoId, path });
+    if (line) reveal.value = { scope: "repo", owner: repoId, path, line, n: ++revealCount };
+  };
+  const openSessionFile = (sessionId: string, path: string, line?: number) => {
+    open({ kind: "file", scope: "session", owner: sessionId, path });
+    if (line) reveal.value = { scope: "session", owner: sessionId, path, line, n: ++revealCount };
+  };
 
   return {
     state,
     dragging,
     open,
     openPanel,
+    reveal,
     openRepoFile,
     openSessionFile,
     activate: (g: string, t: string) => L.activate(state.value, g, t),

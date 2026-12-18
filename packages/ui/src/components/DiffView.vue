@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AgentSelect from "./AgentSelect.vue";
 import { Bot, Check, ChevronDown, FileDiff, MessageSquarePlus, RotateCcw, Send, X } from "@lucide/vue";
 import { computed, reactive, ref, watch } from "vue";
 import ChecksPanel from "./ChecksPanel.vue";
@@ -125,7 +126,7 @@ const SIGN = { add: "+", del: "-", ctx: " ", hunk: "", meta: "" } as const;
         <span class="font-mono text-emerald-400">+{{ totals.adds }}</span>
         <span class="font-mono text-red-400">−{{ totals.dels }}</span>
         <div v-if="!store.selected?.reviewOf" class="ml-auto flex items-center gap-1.5">
-          <select v-if="usableAgents.length > 1" v-model="reviewAgent" class="h-7 rounded-md border bg-background px-1.5 text-xs" title="Agent qui relit"><option v-for="a in usableAgents" :key="a.id" :value="a.id">{{ a.label }}</option></select>
+          <AgentSelect v-if="usableAgents.length > 1" v-model="reviewAgent" :agents="usableAgents" title="Agent qui relit" class="!h-7 w-44" />
           <Button size="sm" variant="outline" class="h-7" :disabled="!canReview" :title="reviewing ? 'Une relecture est en cours' : 'Un autre agent lit ce diff et propose des commentaires que vous triez'" @click="store.startReview(reviewAgent)"><Bot class="size-4" /> {{ reviewing ? "Relecture en cours…" : "Faire relire par un agent" }}</Button>
         </div>
         <span v-else class="ml-auto text-xs">Session relectrice : ses commentaires arrivent dans la session relue.</span>

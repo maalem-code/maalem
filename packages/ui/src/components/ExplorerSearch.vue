@@ -26,16 +26,16 @@ const truncated = ref(false);
 interface Place {
   key: string;
   label: string;
-  open: (path: string) => void;
+  open: (path: string, line?: number) => void;
   files: string[];
   run: (o: Parameters<typeof store.search>[1]) => ReturnType<typeof store.search>;
 }
 const places = computed<Place[]>(() => {
   if (props.mode === "session") {
     const id = store.selectedId;
-    return id ? [{ key: id, label: "", open: (p) => editor.openSessionFile(id, p), files: store.files[id] ?? [], run: (o) => store.search({ session: id }, o) }] : [];
+    return id ? [{ key: id, label: "", open: (p, l) => editor.openSessionFile(id, p, l), files: store.files[id] ?? [], run: (o) => store.search({ session: id }, o) }] : [];
   }
-  return store.wsRepos.map((r) => ({ key: r.id, label: store.wsRepos.length > 1 ? r.name : "", open: (p) => editor.openRepoFile(r.id, p), files: store.repoFiles[r.id]?.files ?? [], run: (o) => store.search({ repo: r.id }, o) }));
+  return store.wsRepos.map((r) => ({ key: r.id, label: store.wsRepos.length > 1 ? r.name : "", open: (p, l) => editor.openRepoFile(r.id, p, l), files: store.repoFiles[r.id]?.files ?? [], run: (o) => store.search({ repo: r.id }, o) }));
 });
 
 const active = computed(() => query.value.trim().length > 0);
@@ -162,7 +162,7 @@ defineExpose({ clear: () => (query.value = ""), active });
             <span class="ml-auto shrink-0 rounded-full bg-accent px-1.5 text-[10px] tabular-nums">{{ g.hits.length }}</span>
           </button>
           <template v-if="!folded.has(gk(g))">
-            <button v-for="h in g.hits" :key="h.line" type="button" class="flex h-[22px] w-full items-center gap-2 pl-8 pr-2 text-left font-mono text-[12px] hover:bg-accent/40" :title="`${g.path}:${h.line}`" @click="g.place.open(g.path)">
+            <button v-for="h in g.hits" :key="h.line" type="button" class="flex h-[22px] w-full items-center gap-2 pl-8 pr-2 text-left font-mono text-[12px] hover:bg-accent/40" :title="`${g.path}:${h.line}`" @click="g.place.open(g.path, h.line)">
               <span class="w-8 shrink-0 text-right text-[11px] tabular-nums text-muted-foreground">{{ h.line }}</span>
               <span class="truncate">{{ h.text.trim() }}</span>
             </button>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AgentSelect from "./AgentSelect.vue";
 import { FolderGit2, FolderOpen, Plus, Trash2, X } from "@lucide/vue";
 import { computed, ref, watch } from "vue";
 import { describeRule, INPUT_PLACEHOLDER as PLACEHOLDER, recipeAsksInput, TOOL_KINDS, TOOL_LABEL_FR, type RuleAction, type RuleScope, type ToolKind } from "@maalem/protocol";
@@ -147,7 +148,7 @@ function picked(p: string) {
             <Input v-model="recipe.description" placeholder="Description (optionnelle)" class="h-8 min-w-48 flex-1" />
           </div>
           <div class="flex flex-wrap gap-2">
-            <select v-model="recipe.agent" class="h-8 rounded-md border bg-background px-2 text-xs"><option value="">Agent par défaut</option><option v-for="a in store.agents" :key="a.id" :value="a.id">{{ a.label }}</option></select>
+            <AgentSelect v-model="recipe.agent" :agents="store.agents" empty="Agent par défaut" class="w-44" />
             <Input v-model="recipe.model" placeholder="Modèle (option)" class="h-8 w-40 text-xs" />
             <Input v-model="recipe.mode" list="recipe-modes" placeholder="Mode (option)" class="h-8 w-40 text-xs" />
             <datalist id="recipe-modes"><option value="plan" /><option value="acceptEdits" /><option value="default" /></datalist>
