@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { ClientMessage, type UserInfo } from "@maalem/protocol";
+import { ClientMessage, PROTOCOL_VERSION, type UserInfo } from "@maalem/protocol";
 import { WebSocketServer } from "ws";
 import { LoginLimiter, sessionCookie, tokenOf } from "./auth.js";
 import { createApp } from "./app.js";
@@ -39,7 +39,7 @@ async function serveApi(req: http.IncomingMessage, res: http.ServerResponse) {
   // public: which UI build is on disk (the main script of index.html), so open pages can reload when it changes
   if (url === "/api/version") {
     const html = await readFile(path.join(UI_DIST, "index.html"), "utf8").catch(() => "");
-    return json(res, 200, { ui: /<script[^>]*type="module"[^>]*src="([^"]+)"/.exec(html)?.[1] ?? "" }, { "cache-control": "no-store" });
+    return json(res, 200, { ui: /<script[^>]*type="module"[^>]*src="([^"]+)"/.exec(html)?.[1] ?? "", protocol: PROTOCOL_VERSION }, { "cache-control": "no-store" });
   }
   if (url === "/api/login" && req.method === "POST") {
     if (!sameOrigin(req)) return json(res, 403, { error: "bad origin" });

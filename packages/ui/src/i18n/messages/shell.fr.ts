@@ -239,6 +239,8 @@ export const shellFr = {
     resume: "Reprendre",
     back: "Retour",
     showSidebar: "Afficher la barre latérale",
+    incompatible: "Cette page et le démon ne parlent pas la même version du protocole (démon {server}, page {client}) : rechargez la page ou mettez Maalem à jour.",
+    reload: "Recharger",
   },
   store: {
     tooManyAttempts: "Trop d'essais, réessayez dans quelques minutes.",

@@ -1,4 +1,4 @@
-import { checksGate, foldChecks, foldPromptQueue, resolveSetting, type SettingDef, type SettingScope, type SettingValue, type SettingValues } from "@maalem/protocol";
+import { checksGate, foldChecks, foldPromptQueue, isServerMessage, PROTOCOL_VERSION, resolveSetting, type SettingDef, type SettingScope, type SettingValue, type SettingValues } from "@maalem/protocol";
 import type { ExternalSession, LinkEnd, LinkKind, SessionLink, AgentCheckStep, SearchHit, AgentSummary, ApprovalRule, CheckDef, Recipe, ExtensionSummary, ApiResult, ApiSpec, ClientMessage, ContractVersion, DeliveryItem, UserInfo, HandoffInfo, RepoInfo, ReviewComment, ServerMessage, SessionEvent, QuotaPoolInfo, SessionSummary, TaskInfo, WorkspaceInfo } from "@maalem/protocol";
 import { mobileDetail } from "@/lib/mobile";
 import { defineStore } from "pinia";
@@ -177,8 +177,21 @@ export const useMaalem = defineStore("maalem", () => {
     if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg));
   }
 
+  /** Set when the daemon speaks another protocol version than this page: the page cannot work until it is reloaded. */
+  const incompatible = ref<{ server: number; client: number } | undefined>();
   function onMessage(msg: ServerMessage) {
     switch (msg.t) {
+      case "incompatible": {
+        incompatible.value = { server: msg.server, client: msg.client };
+        // a newer page build is probably on the server: fetch it, once a minute at most (a loop would hammer a daemon that is simply older)
+        const last = Number(sessionStorage.getItem("maalem.incompatibleReload") ?? 0);
+        const typing = [...document.querySelectorAll("textarea, input")].some((e) => (e as HTMLInputElement).value?.trim() && (e as HTMLInputElement).type !== "hidden");
+        if (!typing && Date.now() - last > 60_000) {
+          sessionStorage.setItem("maalem.incompatibleReload", String(Date.now()));
+          location.reload();
+        }
+        break;
+      }
       case "sessions":
         sessions.value = msg.list;
         break;
@@ -344,7 +357,7 @@ export const useMaalem = defineStore("maalem", () => {
   let scoped: string | undefined;
   function syncScope() {
     scoped = workspace.value?.id;
-    send({ t: "hello", workspaceId: workspace.value?.id ?? "", cursors });
+    send({ t: "hello", protocol: PROTOCOL_VERSION, workspaceId: workspace.value?.id ?? "", cursors });
   }
   watch(() => workspace.value?.id, (id) => {
     if (connected.value && id !== scoped) syncScope();
@@ -353,7 +366,8 @@ export const useMaalem = defineStore("maalem", () => {
   async function reloadIfNewBuild() {
     const mine = document.querySelector('script[type="module"][src]')?.getAttribute("src");
     if (!mine) return; // dev server
-    const theirs = await fetch("/api/version", { cache: "no-store" }).then((r) => (r.ok ? r.json() : undefined), () => undefined) as { ui?: string } | undefined;
+    const theirs = await fetch("/api/version", { cache: "no-store" }).then((r) => (r.ok ? r.json() : undefined), () => undefined) as { ui?: string; protocol?: number } | undefined;
+    if (theirs?.protocol !== undefined && theirs.protocol !== PROTOCOL_VERSION && theirs.ui === mine) incompatible.value = { server: theirs.protocol, client: PROTOCOL_VERSION }; // same build, other protocol: reloading cannot help
     if (!theirs?.ui || theirs.ui === mine) return;
     const typing = [...document.querySelectorAll("textarea, input")].some((e) => (e as HTMLInputElement).value?.trim() && (e as HTMLInputElement).type !== "hidden");
     if (typing && document.visibilityState === "visible") return; // checked again within a minute
@@ -384,7 +398,14 @@ export const useMaalem = defineStore("maalem", () => {
     };
     ws.onmessage = (m) => {
       lastHeard = Date.now();
-      onMessage(JSON.parse(m.data) as ServerMessage);
+      let msg: unknown;
+      try {
+        msg = JSON.parse(m.data);
+      } catch {
+        return;
+      }
+      if (!isServerMessage(msg)) return void console.warn("maalem: ignored a message of an unknown type", (msg as { t?: unknown } | null)?.t);
+      onMessage(msg);
     };
   }
 
@@ -650,5 +671,5 @@ export const useMaalem = defineStore("maalem", () => {
     if (selectedId.value) send({ t: "cancel", session: selectedId.value });
   }
 
-  return { workspacesLoaded, links, renaming, renameSession, wsLinks, linksOf, externalSessions, loadHistory, addLink, deleteLink, linkContext, checkAgent, cloneRepo, search, showUsage, wsRecipes, addRecipe, deleteRecipe, startReview, proposedComments, send, keepRacer, raceOf, showRace, wsChecks, checkResults, requireChecks, gateFor, runChecks, addCheck, deleteCheck, wsRules, addRule, deleteRule, queue, cancelQueued, moveQueued, attention, markSeen, settingSchema, settingsApp, settingsUser, settingsWs, setting, setSetting, showSettings, extensions, agents, openWorkspaceWindow, meta, quota, fetchQuota, setConfig, workspaces, workspace, wsRepos, wsSessions, wsTasks, showWorkspace, openWorkspace, createWorkspace, renameWorkspace, deleteWorkspace, addWorkspaceRepo, removeWorkspaceRepo, dirListing, listDirs, repoFiles, refreshRepo, loadRepoFile, repoFile, loadSessionFile, sessionFile, previews, containerLogs, apiSpecs, apiResponses, scanPreview, dockerLogs, dockerAction, loadApi, apiRequest, changedFiles, auth, loginError, me, users, issued, login, logout, userName, isAdmin, showTeam, teamAction, dismissIssued, delivery, inspectDelivery, setTaskOrder, deliver, handoffs, contracts, pendingHandoffs, decideHandoff, saveContract, sessionLabel, repos, tasks, view, showTask, addRepo, removeRepo, createTask, updateTask, deleteTask, setSessionTask, taskOf, connected, sessions, selectedId, selected, events, diffs, defaultRepo, files, openPath, sessionComments, openComments, addComment, removeComment, setCommentStatus, sendReview, currentFile, loadFiles, openFile, transcript, pendingTotal, init, select, refreshDiff, createSession, prompt, decide, cancel, resume };
+  return { incompatible, workspacesLoaded, links, renaming, renameSession, wsLinks, linksOf, externalSessions, loadHistory, addLink, deleteLink, linkContext, checkAgent, cloneRepo, search, showUsage, wsRecipes, addRecipe, deleteRecipe, startReview, proposedComments, send, keepRacer, raceOf, showRace, wsChecks, checkResults, requireChecks, gateFor, runChecks, addCheck, deleteCheck, wsRules, addRule, deleteRule, queue, cancelQueued, moveQueued, attention, markSeen, settingSchema, settingsApp, settingsUser, settingsWs, setting, setSetting, showSettings, extensions, agents, openWorkspaceWindow, meta, quota, fetchQuota, setConfig, workspaces, workspace, wsRepos, wsSessions, wsTasks, showWorkspace, openWorkspace, createWorkspace, renameWorkspace, deleteWorkspace, addWorkspaceRepo, removeWorkspaceRepo, dirListing, listDirs, repoFiles, refreshRepo, loadRepoFile, repoFile, loadSessionFile, sessionFile, previews, containerLogs, apiSpecs, apiResponses, scanPreview, dockerLogs, dockerAction, loadApi, apiRequest, changedFiles, auth, loginError, me, users, issued, login, logout, userName, isAdmin, showTeam, teamAction, dismissIssued, delivery, inspectDelivery, setTaskOrder, deliver, handoffs, contracts, pendingHandoffs, decideHandoff, saveContract, sessionLabel, repos, tasks, view, showTask, addRepo, removeRepo, createTask, updateTask, deleteTask, setSessionTask, taskOf, connected, sessions, selectedId, selected, events, diffs, defaultRepo, files, openPath, sessionComments, openComments, addComment, removeComment, setCommentStatus, sendReview, currentFile, loadFiles, openFile, transcript, pendingTotal, init, select, refreshDiff, createSession, prompt, decide, cancel, resume };
 });

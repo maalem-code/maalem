@@ -74,6 +74,18 @@ try {
   await wait();
   check(pa.tasks.map((t) => t.title).join() === "task B", "switching workspace re-scopes the page");
 
+  // a page built for another protocol version is told so and gets no workspace data
+  const old = new Page();
+  await old.opened();
+  const seen: string[] = [];
+  old.ws.on("message", (raw) => seen.push(JSON.parse(String(raw)).t));
+  old.send({ t: "hello", protocol: 999, cursors: {} });
+  await wait();
+  admin.send({ t: "task_create", title: "task after", description: "", repoIds: [], workspaceId: wa.id });
+  await wait();
+  check(seen.includes("incompatible"), "a page with another protocol version is told it is incompatible");
+  check(old.tasks.length === 0, "…and receives no workspace data (its task list stays empty)");
+
   // extensions only see the repositories of the page's workspace
   const repoDir = path.join(root, "repo-a");
   execFileSync("git", ["init", "-q", repoDir]);

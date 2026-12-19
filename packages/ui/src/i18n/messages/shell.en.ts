@@ -241,6 +241,8 @@ export const shellEn: typeof shellFr = {
     resume: "Resume",
     back: "Back",
     showSidebar: "Show the sidebar",
+    incompatible: "This page and the daemon do not speak the same protocol version (daemon {server}, page {client}): reload the page or update Maalem.",
+    reload: "Reload",
   },
   store: {
     tooManyAttempts: "Too many attempts, try again in a few minutes.",

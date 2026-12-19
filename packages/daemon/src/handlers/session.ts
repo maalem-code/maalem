@@ -1,4 +1,4 @@
-import type { RepoInfo, UserInfo } from "@maalem/protocol";
+import { PROTOCOL_VERSION, type RepoInfo, type UserInfo } from "@maalem/protocol";
 import { can } from "../auth.js";
 import { DEFAULT_AGENT } from "../builtin.js";
 import { applyRecipe, recipeAsksInput, UNATTENDED_MODES } from "@maalem/protocol";
@@ -15,7 +15,12 @@ function ownQueued(s: Session, id: string, me: UserInfo): void {
 
 /** Starting, driving and closing sessions, and reading what they produced. */
 export const sessionHandlers: Handlers<"hello" | "create" | "race_keep" | "prompt" | "prompt_cancel" | "prompt_move" | "check_run" | "permission" | "cancel" | "resume" | "diff" | "files" | "search" | "file" | "session_config" | "ping" | "quota_status" | "session_task" | "session_rename" | "close"> = {
-  hello(m, { app, ws }) {
+  hello(m, { app, ws, reply }) {
+    // a page built for another protocol must not be served: it would misread what it gets (no version = a script, accepted)
+    if (m.protocol !== undefined && m.protocol !== PROTOCOL_VERSION) {
+      app.scopes.set(ws, ""); // such a page gets no workspace data at all
+      return reply({ t: "incompatible", server: PROTOCOL_VERSION, client: m.protocol });
+    }
     // On (re)connect and on every workspace switch: scope the page and replay what it has not seen yet.
     app.syncPage(ws, m.workspaceId, m.cursors);
   },

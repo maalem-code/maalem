@@ -55,6 +55,7 @@ import { useI18n } from "vue-i18n";
 const store = useMaalem();
 watchPreviewEntries();
 const { t } = useI18n();
+const reloadPage = () => location.reload();
 // the interface language follows the user setting (`auto` = the browser's)
 watch(() => store.setting<string>("ui.language"), (l) => setLocale(l), { immediate: true });
 const editor = useEditor();
@@ -121,6 +122,10 @@ onBeforeUnmount(() => removeEventListener("keydown", onKey));
 <template>
   <div class="h-dvh bg-background text-foreground">
     <Toaster position="top-right" />
+    <div v-if="store.incompatible" role="alert" class="fixed inset-x-0 top-0 z-50 flex items-center justify-center gap-3 bg-amber-500 px-3 py-2 text-sm text-black">
+      <span>{{ t("app.incompatible", { server: store.incompatible.server, client: store.incompatible.client }) }}</span>
+      <Button size="sm" variant="secondary" @click="reloadPage">{{ t("app.reload") }}</Button>
+    </div>
     <ContextMenu />
     <div v-if="store.auth === 'checking'" class="grid h-full place-items-center text-sm text-muted-foreground">…</div>
     <LoginView v-else-if="store.auth === 'anonymous'" />

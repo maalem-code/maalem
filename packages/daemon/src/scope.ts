@@ -62,6 +62,7 @@ export function scopeMessage(msg: ServerMessage, scope: string | undefined, look
     case "repo_files":
     case "repo_file":
     case "pong":
+    case "incompatible":
     case "error":
       return msg;
     default:

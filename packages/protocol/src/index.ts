@@ -48,9 +48,16 @@ export interface SearchHit {
   text: string;
 }
 
+/**
+ * Version of the messages between a page and the daemon. Bump it when a message changes in a way an older page (or daemon) cannot cope
+ * with; adding an optional field or a new message does not need it. A page sends it in `hello`; on a mismatch the daemon answers
+ * `incompatible` and the page reloads (or tells the person to). A `hello` without a version (scripts) is accepted.
+ */
+export const PROTOCOL_VERSION = 1;
+
 export const ClientMessage = z.discriminatedUnion("t", [
   /** On (re)connect and when the page switches workspace: scope the page to `workspaceId` (absent = everything) and replay every event after the given per-session cursor. */
-  z.object({ t: z.literal("hello"), workspaceId: z.string().max(100).optional(), cursors: z.record(z.string(), z.number()).default({}) }),
+  z.object({ t: z.literal("hello"), protocol: z.number().int().optional(), workspaceId: z.string().max(100).optional(), cursors: z.record(z.string(), z.number()).default({}) }),
   /**
    * New session. `repoIds` = registered repositories to mount (one worktree each); `repo` = a path, registered on the fly
    * (convenience / single repo). `taskId` attaches the session to a task.
@@ -537,6 +544,19 @@ export interface PermissionEventData {
   options: PermissionOption[];
 }
 
+/** Every server message type, checked against `ServerMessage` by the compiler: a new message fails the build until it is listed here. */
+export const SERVER_MESSAGE_TYPES = {
+  sessions: 1, event: 1, events: 1, repos: 1, workspaces: 1, quota: 1, tasks: 1, handoffs: 1, rules: 1, recipes: 1, links: 1, history: 1, checks: 1,
+  preview: 1, ext: 1, extensions: 1, settings: 1, container_logs: 1, api_spec: 1, api_response: 1, me: 1, users: 1, user_token: 1, delivery: 1,
+  contract: 1, diff: 1, agent_check_result: 1, clone_result: 1, search_result: 1, files: 1, dir_list: 1, repo_files: 1, repo_file: 1, file: 1,
+  comments: 1, pong: 1, incompatible: 1, error: 1,
+} as const satisfies Record<ServerMessage["t"], 1>;
+
+/** What a page may safely hand to its message handler: an object whose `t` is a message type this version knows. */
+export function isServerMessage(x: unknown): x is ServerMessage {
+  return typeof x === "object" && x !== null && typeof (x as { t?: unknown }).t === "string" && Object.hasOwn(SERVER_MESSAGE_TYPES, (x as { t: string }).t);
+}
+
 export type ServerMessage =
   | { t: "sessions"; list: SessionSummary[] }
   | { t: "event"; session: string; ev: SessionEvent; replay?: boolean }
@@ -579,4 +599,6 @@ export type ServerMessage =
   | { t: "file"; session: string; path: string; content: string; truncated: boolean; binary: boolean }
   | { t: "comments"; session: string; list: ReviewComment[] }
   | { t: "pong" }
+  /** Answer to a `hello` whose protocol version is not the daemon's: nothing else is sent to that page. */
+  | { t: "incompatible"; server: number; client: number }
   | { t: "error"; message: string };
