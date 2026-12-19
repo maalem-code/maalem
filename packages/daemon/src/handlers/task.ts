@@ -2,13 +2,14 @@ import { checksGate, describeGate, foldChecks } from "@maalem/protocol";
 import { randomUUID } from "node:crypto";
 import { can } from "../auth.js";
 import type { Session } from "../session.js";
+import type { EventData } from "@maalem/protocol";
 import type { Handlers } from "./types.js";
 
 /**
  * Runs a delivery step and records it in the session's log: the step when it worked, a `failed` entry (with the reason) when it did not,
  * so the audit shows attempts as well as results.
  */
-async function recorded(sess: Session | undefined, action: string, mount: string, by: string, extra: Record<string, unknown>, run: () => Promise<unknown>): Promise<void> {
+async function recorded(sess: Session | undefined, action: string, mount: string, by: string, extra: Partial<EventData<"delivery">>, run: () => Promise<unknown>): Promise<void> {
   try {
     await run();
   } catch (err) {

@@ -1,5 +1,6 @@
 import type { CheckResult } from "./checks.js";
 import { foldChecks } from "./checks.js";
+import { isEventKind, type TypedEvent } from "./events.js";
 import { TOOL_KINDS } from "./rules.js";
 
 /** Who did it: a person, the agent, a workspace rule, or Maalem itself. */
@@ -31,6 +32,13 @@ interface Ev {
 type Who = (userId: string) => string;
 type D = Record<string, unknown>;
 
+/** The entry in its typed form, or undefined for a kind this version does not know (or a payload that is not an object). A missing payload reads as empty. */
+function asTyped(e: Ev): TypedEvent | undefined {
+  if (!isEventKind(e.kind)) return undefined;
+  const data = e.data ?? {};
+  return typeof data === "object" ? ({ seq: e.seq, ts: e.ts, kind: e.kind, data } as TypedEvent) : undefined;
+}
+
 const str = (v: unknown, max = 400) => (typeof v === "string" ? (v.length > max ? `${v.slice(0, max)}…` : v) : undefined);
 const user = (id: unknown): AuditActor => (typeof id === "string" && id.startsWith("agent:") ? { kind: "agent" } : typeof id === "string" && id ? { kind: "user", id } : { kind: "system" });
 const toolTitle = (tc: unknown) => str((tc as { title?: string; kind?: string } | undefined)?.title ?? (tc as { kind?: string } | undefined)?.kind, 120);
@@ -49,92 +57,93 @@ export function foldAudit(events: Ev[], who: Who = (id) => id): AuditEntry[] {
     out.push({ seq: e.seq, ts: e.ts, actor, category, code, params: { ...(actor.kind === "user" ? { name: who(actor.id) } : {}), ...params }, ...(detail ? { detail } : {}) });
 
   for (const e of events) {
-    const d = (e.data ?? {}) as D;
-    switch (e.kind) {
+    const t = asTyped(e);
+    if (!t) continue; // a kind this version does not know, or a payload that is not an object
+    switch (t.kind) {
       case "user_prompt":
-        add(e, user(d.by), "prompt", "prompt.sent", {}, str(d.text));
+        add(e, user(t.data.by), "prompt", "prompt.sent", {}, str(t.data.text));
         break;
       case "prompt_queued":
-        add(e, user(d.by), "prompt", "prompt.queued", {}, str(d.text));
+        add(e, user(t.data.by), "prompt", "prompt.queued", {}, str(t.data.text));
         break;
       case "prompt_dequeued":
-        if (d.reason === "cancelled") add(e, user(d.by), "prompt", "prompt.dequeued");
+        if (t.data.reason === "cancelled") add(e, user(t.data.by), "prompt", "prompt.dequeued");
         break;
       case "permission": {
-        const title = toolTitle(d.toolCall);
-        asked.set(String(d.id), { title: title ?? "", options: (d.options as { optionId: string; kind: string }[] | undefined) ?? [] });
+        const title = toolTitle(t.data.toolCall);
+        asked.set(String(t.data.id), { title: title ?? "", options: t.data.options ?? [] });
         add(e, { kind: "agent" }, "approval", "approval.asked", { title: title ?? "" });
         break;
       }
       case "permission_resolved": {
-        const q = asked.get(String(d.id));
-        const chosen = q?.options.find((o) => o.optionId === d.optionId);
-        const code = !d.optionId ? "approval.cancelled" : chosen?.kind.startsWith("reject") ? "approval.refused" : "approval.allowed";
-        add(e, user(d.by), "approval", code, { title: q?.title ?? "" }, str(d.reason));
+        const q = asked.get(String(t.data.id));
+        const chosen = q?.options.find((o) => o.optionId === t.data.optionId);
+        const code = !t.data.optionId ? "approval.cancelled" : chosen?.kind.startsWith("reject") ? "approval.refused" : "approval.allowed";
+        add(e, user(t.data.by), "approval", code, { title: q?.title ?? "" }, str(t.data.reason));
         break;
       }
       case "auto_approved":
       case "auto_denied": {
-        const r = d.rule as { id: string; tool: string; scope: string; action: string } | undefined;
+        const r = t.data.rule;
         if (!r) break;
-        add(e, { kind: "rule", id: r.id }, "approval", e.kind === "auto_approved" ? "approval.ruleAllowed" : "approval.ruleRefused", { tool: r.tool, scope: r.scope, action: r.action, title: toolTitle(d.toolCall) ?? "" });
+        add(e, { kind: "rule", id: r.id }, "approval", t.kind === "auto_approved" ? "approval.ruleAllowed" : "approval.ruleRefused", { tool: r.tool, scope: r.scope, action: r.action, title: toolTitle(t.data.toolCall) ?? "" });
         break;
       }
       case "check_started":
-        checks.set(String(d.runId), { name: String(d.name ?? ""), mount: String(d.mount ?? "") });
-        add(e, user(d.by), "check", "check.started", { check: String(d.name ?? "") }, str(d.command, 200));
+        checks.set(String(t.data.runId), { name: String(t.data.name ?? ""), mount: String(t.data.mount ?? "") });
+        add(e, user(t.data.by), "check", "check.started", { check: String(t.data.name ?? "") }, str(t.data.command, 200));
         break;
       case "check_finished": {
-        const c = checks.get(String(d.runId));
-        add(e, { kind: "system" }, "check", "check.finished", { check: c?.name ?? "?", status: String(d.status) }, d.status === "passed" ? undefined : str(d.output, 600));
+        const c = checks.get(String(t.data.runId));
+        add(e, { kind: "system" }, "check", "check.finished", { check: c?.name ?? "?", status: String(t.data.status) }, t.data.status === "passed" ? undefined : str(t.data.output, 600));
         break;
       }
       case "check_override":
-        add(e, user(d.by), "check", "check.override", {}, [str(d.reason), str(d.detail)].filter(Boolean).join(" — "));
+        add(e, user(t.data.by), "check", "check.override", {}, [str(t.data.reason), str(t.data.detail)].filter(Boolean).join(" — "));
         break;
       case "review_comment":
-        add(e, user(d.by), "review", d.proposed ? "review.proposed" : "review.commented", { where: `${String(d.path)}${d.line ? `:${String(d.line)}` : ""}` }, str(d.text));
+        add(e, user(t.data.by), "review", t.data.proposed ? "review.proposed" : "review.commented", { where: `${String(t.data.path)}${t.data.line ? `:${String(t.data.line)}` : ""}` }, str(t.data.text));
         break;
       case "review_requested":
-        add(e, user(d.by), "review", d.agent ? "review.requestedAgent" : "review.requested", d.agent ? { agent: String(d.agent) } : {});
+        add(e, user(t.data.by), "review", t.data.agent ? "review.requestedAgent" : "review.requested", t.data.agent ? { agent: String(t.data.agent) } : {});
         break;
       case "review_comment_deleted":
-        add(e, user(d.by), "review", d.path ? "review.deletedAt" : "review.deleted", d.path ? { path: String(d.path) } : {});
+        add(e, user(t.data.by), "review", t.data.path ? "review.deletedAt" : "review.deleted", t.data.path ? { path: String(t.data.path) } : {});
         break;
       case "review_comment_status":
-        add(e, user(d.by), "review", d.proposed && d.from === "proposed" ? (d.status === "open" ? "review.accepted" : "review.dismissed") : d.status === "resolved" ? "review.resolved" : "review.reopened", { where: `${String(d.path)}${d.line ? `:${String(d.line)}` : ""}` });
+        add(e, user(t.data.by), "review", t.data.proposed && t.data.from === "proposed" ? (t.data.status === "open" ? "review.accepted" : "review.dismissed") : t.data.status === "resolved" ? "review.resolved" : "review.reopened", { where: `${String(t.data.path)}${t.data.line ? `:${String(t.data.line)}` : ""}` });
         break;
       case "task_deleted":
-        add(e, user(d.by), "coordination", "task.deleted", {}, str(d.title));
+        add(e, user(t.data.by), "coordination", "task.deleted", {}, str(t.data.title));
         break;
       case "delivery": {
-        const action = String(d.action);
-        if (d.failed) {
-          add(e, user(d.by), "delivery", "delivery.failed", { action, ...(d.mount ? { mount: String(d.mount) } : {}) }, str(d.message));
+        const action = String(t.data.action);
+        if (t.data.failed) {
+          add(e, user(t.data.by), "delivery", "delivery.failed", { action, ...(t.data.mount ? { mount: String(t.data.mount) } : {}) }, str(t.data.message));
           break;
         }
-        add(e, user(d.by), "delivery", DELIVERY.includes(action) ? `delivery.${action}` : "delivery.other", { action, ...(d.mount ? { mount: String(d.mount) } : {}) }, str(d.message ?? d.title));
+        add(e, user(t.data.by), "delivery", DELIVERY.includes(action) ? `delivery.${action}` : "delivery.other", { action, ...(t.data.mount ? { mount: String(t.data.mount) } : {}) }, str(t.data.message ?? t.data.title));
         break;
       }
       case "budget_warning":
       case "budget_reached": {
-        const scope = d.scope === "week" ? "week" : "session";
-        const pct = Number(d.limit) > 0 ? Math.round((Number(d.used) / Number(d.limit)) * 100) : 0;
-        if (e.kind === "budget_warning") add(e, { kind: "system" }, "agent", "budget.warning", { scope, pct });
-        else add(e, { kind: "system" }, "agent", d.mode === "stop" ? "budget.reachedStop" : "budget.reachedWarn", { scope });
+        const scope = t.data.scope === "week" ? "week" : "session";
+        const pct = Number(t.data.limit) > 0 ? Math.round((Number(t.data.used) / Number(t.data.limit)) * 100) : 0;
+        if (t.kind === "budget_warning") add(e, { kind: "system" }, "agent", "budget.warning", { scope, pct });
+        else add(e, { kind: "system" }, "agent", t.data.mode === "stop" ? "budget.reachedStop" : "budget.reachedWarn", { scope });
         break;
       }
       case "race_kept": {
-        const gone = ((d.discarded as { agent?: string; title?: string }[] | undefined) ?? []).map((x) => x.agent ?? "?").join(", ");
-        add(e, user(d.by), "delivery", gone ? "race.keptDiscarded" : "race.kept", gone ? { discarded: gone } : {});
+        const gone = (t.data.discarded ?? []).map((x) => x.agent ?? "?").join(", ");
+        add(e, user(t.data.by), "delivery", gone ? "race.keptDiscarded" : "race.kept", gone ? { discarded: gone } : {});
         break;
       }
       case "handoff_decided":
-        add(e, user(d.by), "coordination", d.decision === "approve" ? "handoff.approved" : "handoff.refused", { kind: d.kind === "contract" ? "contract" : "message" }, [str(d.summary), str(d.reason)].filter(Boolean).join(" — "));
+        add(e, user(t.data.by), "coordination", t.data.decision === "approve" ? "handoff.approved" : "handoff.refused", { kind: t.data.kind === "contract" ? "contract" : "message" }, [str(t.data.summary), str(t.data.reason)].filter(Boolean).join(" — "));
         break;
       case "update": {
-        const u = d as { sessionUpdate?: string; kind?: string };
-        if (u.sessionUpdate === "tool_call") tools[u.kind ?? "other"] = (tools[u.kind ?? "other"] ?? 0) + 1;
+        const u = t.data;
+        if (u.sessionUpdate === "tool_call") { const k = u.kind ?? "other"; tools[k] = (tools[k] ?? 0) + 1; }
         break;
       }
       case "turn_end": {
@@ -149,10 +158,10 @@ export function foldAudit(events: Ev[], who: Who = (id) => id): AuditEntry[] {
         break;
       }
       case "error":
-        add(e, { kind: "system" }, "agent", "error", {}, str(d.message, 300));
+        add(e, { kind: "system" }, "agent", "error", {}, str(t.data.message, 300));
         break;
       case "interrupted":
-        add(e, { kind: "system" }, "agent", "interrupted", {}, str(d.reason));
+        add(e, { kind: "system" }, "agent", "interrupted", {}, str(t.data.reason));
         break;
     }
   }
@@ -200,20 +209,44 @@ export function sessionFacts(events: Ev[]): SessionSummaryFacts {
   const f: SessionSummaryFacts = { prompts: [], approvals: { allowed: 0, refused: 0, byRule: 0, refusedByRule: 0 }, reviewComments: 0, turns: 0, toolCalls: 0, checks: foldChecks(events), overrides: [], deliveries: [] };
   const options = new Map<string, { optionId: string; kind: string }[]>();
   for (const e of events) {
-    const d = (e.data ?? {}) as D;
-    if (e.kind === "user_prompt") f.prompts.push({ text: String(d.text ?? ""), ...(typeof d.by === "string" ? { by: d.by } : {}) });
-    else if (e.kind === "permission") options.set(String(d.id), (d.options as { optionId: string; kind: string }[]) ?? []);
-    else if (e.kind === "permission_resolved" && d.optionId) {
-      const chosen = options.get(String(d.id))?.find((o) => o.optionId === d.optionId);
-      if (chosen?.kind.startsWith("reject")) f.approvals.refused++;
-      else f.approvals.allowed++;
-    } else if (e.kind === "auto_approved" && d.rule) f.approvals.byRule++;
-    else if (e.kind === "auto_denied" && d.rule) f.approvals.refusedByRule++;
-    else if (e.kind === "review_comment" && !d.proposed) f.reviewComments++;
-    else if (e.kind === "turn_end") f.turns++;
-    else if (e.kind === "update" && (d as { sessionUpdate?: string }).sessionUpdate === "tool_call") f.toolCalls++;
-    else if (e.kind === "check_override") f.overrides.push({ reason: String(d.reason ?? ""), ...(typeof d.by === "string" ? { by: d.by } : {}) });
-    else if (e.kind === "delivery") f.deliveries.push({ action: String(d.action), ...(typeof d.by === "string" ? { by: d.by } : {}) });
+    const t = asTyped(e);
+    if (!t) continue;
+    switch (t.kind) {
+      case "user_prompt":
+        f.prompts.push({ text: String(t.data.text ?? ""), ...(typeof t.data.by === "string" ? { by: t.data.by } : {}) });
+        break;
+      case "permission":
+        options.set(String(t.data.id), t.data.options ?? []);
+        break;
+      case "permission_resolved": {
+        if (!t.data.optionId) break;
+        const chosen = options.get(String(t.data.id))?.find((o) => o.optionId === t.data.optionId);
+        if (chosen?.kind.startsWith("reject")) f.approvals.refused++;
+        else f.approvals.allowed++;
+        break;
+      }
+      case "auto_approved":
+        if (t.data.rule) f.approvals.byRule++;
+        break;
+      case "auto_denied":
+        if (t.data.rule) f.approvals.refusedByRule++;
+        break;
+      case "review_comment":
+        if (!t.data.proposed) f.reviewComments++;
+        break;
+      case "turn_end":
+        f.turns++;
+        break;
+      case "update":
+        if (t.data.sessionUpdate === "tool_call") f.toolCalls++;
+        break;
+      case "check_override":
+        f.overrides.push({ reason: String(t.data.reason ?? ""), ...(typeof t.data.by === "string" ? { by: t.data.by } : {}) });
+        break;
+      case "delivery":
+        f.deliveries.push({ action: String(t.data.action), ...(typeof t.data.by === "string" ? { by: t.data.by } : {}) });
+        break;
+    }
   }
   return f;
 }

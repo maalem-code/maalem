@@ -1,3 +1,5 @@
+import { eventAs } from "./events.js";
+
 /** A command a workspace runs in a session's worktree to produce evidence (tests, typecheck, lint…). Defined by an admin. */
 export interface CheckDef {
   id: string;
@@ -45,13 +47,16 @@ export function foldChecks(events: Ev[]): CheckResult[] {
   const byRun = new Map<string, CheckResult & { seq: number }>();
   let lastTurnEnd = 0;
   for (const e of events) {
-    const d = e.data as Record<string, unknown>;
+    const started = eventAs(e, "check_started");
+    const finished = eventAs(e, "check_finished");
     if (e.kind === "turn_end") lastTurnEnd = e.seq;
-    else if (e.kind === "check_started" && typeof d.runId === "string" && typeof d.checkId === "string") {
+    else if (started && typeof started.data.runId === "string" && typeof started.data.checkId === "string") {
+      const d = started.data;
       const r = { runId: d.runId, checkId: d.checkId, name: String(d.name ?? ""), command: String(d.command ?? ""), mount: String(d.mount ?? ""), status: "running" as CheckStatus, startedAt: e.ts, stale: false, seq: e.seq, ...(typeof d.by === "string" ? { by: d.by } : {}) };
       byKey.set(`${r.checkId}\0${r.mount}`, r);
       byRun.set(r.runId, r);
-    } else if (e.kind === "check_finished" && typeof d.runId === "string") {
+    } else if (finished && typeof finished.data.runId === "string") {
+      const d = finished.data;
       const r = byRun.get(d.runId);
       if (!r) continue;
       r.status = (["passed", "failed", "timeout", "error"] as const).find((s) => s === d.status) ?? "error";

@@ -6,7 +6,7 @@ import path from "node:path";
 import { Readable, Writable } from "node:stream";
 import * as acp from "@agentclientprotocol/sdk/unstable";
 import type { AgentProvider } from "@maalem/ext-api";
-import { applyQueueEvent, decide, describeGate, type CheckDef, type GateOutcome, toolCallPaths, type ApprovalRule, foldPromptQueue, MAX_QUEUED_PROMPTS, type MountInfo, type QueuedPrompt, type QuotaPoolInfo, type RepoInfo, type SessionEvent, type SessionState, type SessionSummary } from "@maalem/protocol";
+import { applyQueueEvent, decide, describeGate, type EventData, type EventKind, type NoteKind, type CheckDef, type GateOutcome, toolCallPaths, type ApprovalRule, foldPromptQueue, MAX_QUEUED_PROMPTS, type MountInfo, type QueuedPrompt, type QuotaPoolInfo, type RepoInfo, type SessionEvent, type SessionState, type SessionSummary } from "@maalem/protocol";
 import { listCheckout, readConfined, type CheckoutFiles } from "./browse.js";
 import { MAX_HITS, searchCheckout, type SearchOpts } from "./search.js";
 import { runCommand } from "./checks.js";
@@ -243,7 +243,7 @@ export class Session {
 
   private persistFailed = false;
 
-  private emit(kind: string, data: unknown): SessionEvent {
+  private emit<K extends EventKind>(kind: K, data: EventData<K>): SessionEvent {
     // the last seq + 1, never the count: a log with holes (old failures, manual repairs) must not make new events collide with stored ones
     const e: SessionEvent = { seq: (this.events[this.events.length - 1]?.seq ?? 0) + 1, ts: Date.now(), kind, data };
     this.events.push(e);
@@ -738,7 +738,7 @@ export class Session {
   }
 
   /** Records a human action in the session's log (review comment, delivery step, handoff decision…) so the audit timeline can tell who did what. */
-  note(kind: string, data: Record<string, unknown>): void {
+  note<K extends NoteKind>(kind: K, data: EventData<K>): void {
     this.emit(kind, data);
   }
 
