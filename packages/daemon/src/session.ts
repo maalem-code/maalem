@@ -235,6 +235,8 @@ export class Session {
     return () => this.stateListeners.delete(fn);
   }
 
+  private persistFailed = false;
+
   private emit(kind: string, data: unknown): SessionEvent {
     // the last seq + 1, never the count: a log with holes (old failures, manual repairs) must not make new events collide with stored ones
     const e: SessionEvent = { seq: (this.events[this.events.length - 1]?.seq ?? 0) + 1, ts: Date.now(), kind, data };
@@ -245,6 +247,11 @@ export class Session {
         this.store.insertEvent(this.id, e);
       } catch (err) {
         console.error(`[${this.id}] could not persist event ${e.seq} (${kind}):`, errMsg(err));
+        // tell the people watching once: the log on disk now has a hole and this session would not survive a restart intact
+        if (!this.persistFailed) {
+          this.persistFailed = true;
+          this.emit("error", { message: `the event log could not be written (${errMsg(err)}): what follows may be lost if the daemon restarts` });
+        }
       }
     }
     for (const l of this.listeners) l(e);

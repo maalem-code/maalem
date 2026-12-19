@@ -1,0 +1,101 @@
+# Architecture review (DDD lens)
+
+Date: 2026-12-18. Read-only review of the daemon, the UI store, the protocol and the extension boundary. Findings marked **verified** were re-read in the code by the maintainer's assistant; the others come from the reviewers' reading and should be checked before acting on them. Files not read by the reviewers: `confine.ts`, `git.ts`, `preview.ts`, `browse.ts`, `search.ts`, `agentcheck.ts`, `clone.ts`, `digest.ts`, `review.ts`, most components, most e2e scripts.
+
+## The picture
+
+The strengths are real: pure, tested folds over the event log (`foldAudit`, `foldUsage`, `foldChecks`, `foldPromptQueue`, `decide`), a typed handler table (every client message has exactly one handler), a clean `Team` service, extensions behind a small API. The weaknesses are the usual ones of a fast-growing codebase: a few god objects (`Session`, `Store`, `App`, the UI store), domain rules living in handlers and in the composition root, and a published language (events, protocol) that is less typed than the code around it.
+
+Implicit bounded contexts: Agent runtime/Sessions, Workspaces & repos, Tasks, Review, Coordination, Delivery, Checks, Approvals/Rules, Usage/Budgets, Identity/Team, Settings, Links/History, Extensions. They exist as folders of functions, not as modules with boundaries.
+
+## Findings, in the order to act on them
+
+### 1. Authorization gaps on delivery, tasks, contracts and handoffs (high, S) — verified in part
+`handlers/task.ts` has one role check (merge without green checks). `task_update`, `task_delete`, `task_order`, `contract_save`, `handoff_decide`, `delivery_commit/push/pr/merge` and `session_task` check no role or ownership: any member can merge into the source repository when the checks pass or are not required, while the forge extension makes merge admin-only. Workspace scope is a filter for display, not access control (`scope.ts`, `main.ts`: a page declares its own scope, and any session id resolves for writes). `task_update` validates repos against all repos, not the workspace's.
+*Do:* one `policy/can.ts` (extend `auth.ts`'s `can`: `deliver`, `editTask`, `decideHandoff`, …) and one guard in `main.ts` before dispatch that checks the target session/task belongs to a workspace the user may act in. Decide and document who may approve a permission and merge locally. Add tests.
+
+### 2. Gaps in the audit and the event log (high, S/M) — verified in part
+- `comment_status` (a human accepting an agent-proposed comment) emits no event (`handlers/review.ts:25`): the "human arbiter" step the project promises to audit.
+- Delivery and handoff audit notes are written by handlers after the side effect, so another path or a crash loses them.
+- `Session.emit` catches persistence errors and carries on (`session.ts:240-252`): the event is broadcast but not stored, for a log that is the source of truth.
+*Do:* move audit notes into the services that perform the action; emit `review_comment_accepted/resolved` with `by`; make a failed insert fail the operation (or surface it loudly).
+
+### 3. Extensions are not scoped by workspace and bypass delivery rules (high, M)
+`ExtRequest` carries the user but no workspace; `ctx.sessionDirs(id)` and `ctx.repos()` return any workspace's data; the `ext` handler does no scoping (`handlers/team.ts`). Forge merge/close is a delivery path with no audit event and no checks gate, contradicting the rule in `CLAUDE.md`. Role checks are re-implemented per extension, with French error strings.
+*Do:* give `ExtRequest` the page's workspace; make `ctx.*` take the request and filter; add `req.can(capability)` and `ctx.audit(req, kind, data)` to the extension API and require it for writes.
+
+### 4. Scope filter fails open (high, S) — verified
+`scope.ts` ends with `default: return msg`: a new session-bound server message leaks to other workspaces until someone adds it. Handlers are an exhaustive typed table; scope should be too.
+*Do:* declare, next to each server message, how it is scoped (`session | task | workspace | global`) and make the switch exhaustive.
+
+### 5. No protocol version, server messages not validated (high, M)
+`hello` carries no version; the only compatibility mechanism is the UI-build self-reload, which waits while the person is typing, leaving a stale page talking to a newer daemon. Server messages are `JSON.parse(...) as ServerMessage`.
+*Do:* `PROTOCOL_VERSION` in `hello`, `incompatible` reply and a banner/forced reload; zod validation of server messages in dev and tests.
+
+### 6. Concurrency: two ways to start a turn at once (high, M)
+`Session.prompt` checks the state, then `await this.resume()`, and only then sets `working`. Callers: the human submit, `Coordinator.deliver`, `review_send`, `link_context`. Two can both pass the check. Delivery has the same time-of-check/time-of-use shape: nothing stops a turn starting between the checks gate and the merge.
+*Do:* set a "starting turn" flag synchronously before the first `await`, or serialise turn starts per session; add a per-session delivery lock.
+
+### 7. `Session` is a god object on static service-locator hooks (medium, L)
+About fifteen responsibilities (persistence, worktrees, process spawn and confinement, ACP, permission policy, state machine, queue, titles, config, checks, file browsing/search, diff, quota, recovery) and eight mutable static hooks (`mcpServersFor`, `agentFor`, `budgetBlock`, `rulesFor`, …). No `session.test.ts`.
+*Do:* an `AgentConnection` port (spawn, confine, ACP) so the state machine and permission policy can be tested with a fake agent; move browsing/search/diff to a worktree-files module and checks to a runner; inject policies through the constructor.
+
+### 8. Policies and use cases live in `app.ts` and the handlers (medium, M)
+Budgets, checks-on-turn-end, the reviewer-comment policy and `workspaceFor`'s silent workspace creation sit in the composition root; `create` (85 lines: repo resolution, recipe, race with compensation), `delivery_merge`, `review_start`, link rules and per-workspace limits sit in handlers.
+*Do:* services (`BudgetService`, `ChecksPolicy`, `ReviewService`, `WorkspaceService`) and use cases (`StartSessions`, `KeepRace`, `MergeDelivery`, `StartReview`); handlers only parse, authorise, call one use case, reply.
+
+### 9. Persistence: one 800-line `Store`, missing transactions and keys (medium, M) — partly verified
+Migrations, sessions, events, comments, tasks, handoffs, deliveries, repos, workspaces, settings, rules, checks, recipes, links and users in one class. `deleteWorkspace` (6 deletes), `deleteSession` and session + mounts creation run without a transaction (a failed mount insert leaks worktrees). No foreign keys from sessions/tasks/rules/checks/recipes/links to workspaces.
+*Do:* a `Db` with `tx()`, `migrations.ts` extracted verbatim, repositories per aggregate behind the existing `Store` facade, transactions first.
+
+### 10. State duplicated between the log and mutable tables (medium, M)
+`sessions.state/title/mode` are written to the row and emitted as events non-atomically; restore reads the row. Deliveries and handoffs are tables with separately written audit events.
+*Do:* treat the row as a projection written in the same transaction as the event, or rebuild from the log.
+
+### 11. The event log is untyped (medium, L)
+`SessionEvent = { kind: string; data: unknown }`: about 43 kinds compared by string and 14 `data as …` casts. Domain events and UI notifications are the same objects; `app.track` does broadcast, domain reactions and read-model refresh in one callback; other aggregates have no events at all, so each handler must remember its `push*`.
+*Do:* `protocol/src/events.ts` as a discriminated union; a typed in-process event bus with a `UiProjector` that owns `push*` and scoping.
+
+### 12. The UI store is a god store that drives navigation (medium, L)
+`stores/maalem.ts` (654 lines) holds about twelve contexts, writes `view`/`mobileDetail` from domain handlers, starts timers at construction, and has four request/response patterns (clone keyed by URL, an unbounded `apiResponses`). Components write `store.view` directly in 16 places.
+*Do:* split into transport, auth, workspace, sessions, review, tasks, governance, settings, attention, files, preview and navigation stores; one `rpc()` helper correlated by generated id; no domain handler writes navigation.
+
+### 13. Rules duplicated between UI, daemon and protocol (medium, S)
+Unattended modes (`UNATTENDED_MODES` exists but the daemon and UI re-hardcode them), the setting-resolution order (`SettingsView`), the override length, the admin predicate, the default agent `"claude-code"` in eight places.
+*Do:* one capability table and `canUseMode` in the protocol; `resolveSetting(..., {upTo})`.
+
+### 14. The core names Claude (medium, M)
+`session.ts` defaults the agent to `claude-code`; `coordination.ts` and `digest.ts` read `_meta.claudeCode`; `ClaudeSessions.vue` is a core page for one agent's history.
+*Do:* default only from `sessions.defaultAgent`; provider API for the parent-tool-call convention; a generic history page over every agent that has `history`.
+
+### 15. Smaller items (low)
+Hot paths: `scope.ts`'s `taskWorkspace` runs `listTasks()` per message per client, `syncPage` is O(tasks²), `settingSchema()` is rebuilt per event, `getHandoff` is a find over a capped list. French text inside daemon code (`session.ts`, `handlers/session.ts`, `task.ts`, `review.ts`, `app.ts`, `forge/daemon.ts`): domain errors should carry codes. `lastSeq` is an event count. Protocol hygiene: one 582-line `index.ts`, agent-id regex repeated five times, optional fields kept after migrations, misplaced doc comments, inconsistent ids and list names. Dead store code (`currentFile`, `openFile`, `openPath`, `defaultRepo`), duplicate `ExtensionInfo`, `s!` in `main.ts`. Untyped e2e scripts (131 `any`), no unit test for `buildTranscript` or the store's replay logic.
+
+## Target layout
+
+```
+packages/daemon/src/
+  main.ts                 network only
+  app.ts                  composition root: wiring only
+  transport/              ws, http, mcp, scope, slim, projector, handlers/*
+  policy/can.ts           every authorisation predicate
+  shared/                 events (bus), clock, ids, errors
+  sessions/               aggregate (state machine, queue, permission policy), agent-runtime port + ACP adapter, worktree-files, use-cases
+  workspaces/  tasks/  coordination/  review/  delivery/  checks/  budgets/  identity/  settings/  extensions/
+  persistence/            db (tx), migrations, repositories per aggregate
+
+packages/protocol/src/    version, common (ids), capabilities, events, contexts/*, client, server, folds/*
+packages/ui/src/          transport/, stores per context, domain/ (the current pure lib folds)
+```
+
+## Migration order (each step passes typecheck and tests on its own)
+
+1. Authorization guard and audit gaps (findings 1, 2, 4): small, high value, tests first.
+2. Per-session turn serialisation and the delivery lock (6), behind a minimal `AgentConnection` seam.
+3. Persistence groundwork: `Db.tx()`, migrations extracted, transactions around multi-statement writes (9).
+4. Extension scoping, audit API and capabilities (3).
+5. Protocol version and server-message validation (5).
+6. Constructor-injected ports instead of `Session` static hooks (7), then policies out of `app.ts` (8).
+7. Typed event union and event bus with a UI projector (11); use cases out of the handlers (8).
+8. Split `Session` and the UI store (7, 12) once the seams above exist.
+9. Row-as-projection (10), caches (15), error codes instead of French text (15), `claude-code` out of the core (14).

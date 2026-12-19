@@ -101,8 +101,18 @@ export function foldAudit(events: Ev[], who: Who = (id) => id): AuditEntry[] {
       case "review_comment_deleted":
         add(e, user(d.by), "review", d.path ? "review.deletedAt" : "review.deleted", d.path ? { path: String(d.path) } : {});
         break;
+      case "review_comment_status":
+        add(e, user(d.by), "review", d.proposed && d.from === "proposed" ? (d.status === "open" ? "review.accepted" : "review.dismissed") : d.status === "resolved" ? "review.resolved" : "review.reopened", { where: `${String(d.path)}${d.line ? `:${String(d.line)}` : ""}` });
+        break;
+      case "task_deleted":
+        add(e, user(d.by), "coordination", "task.deleted", {}, str(d.title));
+        break;
       case "delivery": {
         const action = String(d.action);
+        if (d.failed) {
+          add(e, user(d.by), "delivery", "delivery.failed", { action, ...(d.mount ? { mount: String(d.mount) } : {}) }, str(d.message));
+          break;
+        }
         add(e, user(d.by), "delivery", DELIVERY.includes(action) ? `delivery.${action}` : "delivery.other", { action, ...(d.mount ? { mount: String(d.mount) } : {}) }, str(d.message ?? d.title));
         break;
       }

@@ -37,6 +37,10 @@ export const auditEn: typeof auditFr = {
       requestedAgent: "{name} asked an agent for a review ({agent})",
       deleted: "{name} deleted a review comment",
       deletedAt: "{name} deleted a review comment on {path}",
+      accepted: "{name} accepted a proposed comment on {where}",
+      dismissed: "{name} dismissed a proposed comment on {where}",
+      resolved: "{name} resolved a comment on {where}",
+      reopened: "{name} reopened a comment on {where}",
     },
     delivery: {
       commit: "{name} committed the changes{mount}",
@@ -44,6 +48,7 @@ export const auditEn: typeof auditFr = {
       pr: "{name} opened a pull request{mount}",
       merge: "{name} merged into the source repository{mount}",
       other: "{name} did “{action}”{mount}",
+      failed: "{name} tried “{action}”{mount}, which failed",
     },
     budget: {
       warning: "Budget {scope} at {pct}%",
@@ -53,6 +58,9 @@ export const auditEn: typeof auditFr = {
     race: {
       kept: "{name} kept this session from the race",
       keptDiscarded: "{name} kept this session from the race and discarded: {discarded}",
+    },
+    task: {
+      deleted: "{name} deleted the task of this session",
     },
     handoff: {
       approved: "{name} approved a {kind} proposal",

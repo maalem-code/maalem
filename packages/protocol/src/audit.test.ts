@@ -104,3 +104,17 @@ describe("buildPrBody", () => {
     expect(body).toContain('overrideBy{\\"by\\":\\"Lionel\\"}');
   });
 });
+
+describe("foldAudit: decisions and failures", () => {
+  test("records accepted, dismissed, resolved comments, failed deliveries and deleted tasks", () => {
+    seq = 0;
+    const out = foldAudit([
+      ev("review_comment_status", { path: "a.ts", line: 2, from: "proposed", status: "open", by: "u1", proposed: true }),
+      ev("review_comment_status", { path: "a.ts", line: 3, from: "proposed", status: "resolved", by: "u1", proposed: true }),
+      ev("review_comment_status", { path: "a.ts", line: 4, from: "open", status: "resolved", by: "u2" }),
+      ev("delivery", { action: "push", mount: "app", by: "u1", failed: true, message: "rejected" }),
+      ev("task_deleted", { by: "u2", title: "Health" }),
+    ], who).map((e) => e.code);
+    expect(out).toEqual(["review.accepted", "review.dismissed", "review.resolved", "delivery.failed", "task.deleted"]);
+  });
+});

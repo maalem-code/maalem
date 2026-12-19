@@ -149,3 +149,23 @@ describe("migration v6", () => {
     store.close();
   });
 });
+
+describe("delivery and task permissions", () => {
+  const admin = { id: "a", name: "A", role: "admin" } as never;
+  const member = { id: "m", name: "M", role: "member" } as never;
+  test("only an admin merges, deletes or reorders tasks", () => {
+    expect(can.merge(admin)).toBe(true);
+    expect(can.merge(member)).toBe(false);
+    expect(can.manageTasks(member)).toBe(false);
+  });
+  test("a member delivers only the work of a session they started", () => {
+    expect(can.deliver(member, "m")).toBe(true);
+    expect(can.deliver(member, "someone")).toBe(false);
+    expect(can.deliver(admin, "someone")).toBe(true);
+  });
+  test("a proposal between sessions is decided by an admin or one of the two starters", () => {
+    expect(can.decideHandoff(member, ["x", "m"])).toBe(true);
+    expect(can.decideHandoff(member, ["x", "y"])).toBe(false);
+    expect(can.decideHandoff(admin, ["x", "y"])).toBe(true);
+  });
+});

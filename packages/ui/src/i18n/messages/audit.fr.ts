@@ -36,6 +36,10 @@ export const auditFr = {
       requestedAgent: "{name} a demandé une relecture à un agent ({agent})",
       deleted: "{name} a supprimé un commentaire de revue",
       deletedAt: "{name} a supprimé un commentaire de revue sur {path}",
+      accepted: "{name} a accepté un commentaire proposé sur {where}",
+      dismissed: "{name} a écarté un commentaire proposé sur {where}",
+      resolved: "{name} a résolu un commentaire sur {where}",
+      reopened: "{name} a rouvert un commentaire sur {where}",
     },
     delivery: {
       commit: "{name} a validé les changements (commit){mount}",
@@ -43,6 +47,7 @@ export const auditFr = {
       pr: "{name} a ouvert une pull request{mount}",
       merge: "{name} a fusionné dans le dépôt source{mount}",
       other: "{name} a fait « {action} »{mount}",
+      failed: "{name} a tenté « {action} »{mount}, sans succès",
     },
     budget: {
       warning: "Budget {scope} à {pct} %",
@@ -52,6 +57,9 @@ export const auditFr = {
     race: {
       kept: "{name} a gardé cette session de la course",
       keptDiscarded: "{name} a gardé cette session de la course et écarté : {discarded}",
+    },
+    task: {
+      deleted: "{name} a supprimé la tâche de cette session",
     },
     handoff: {
       approved: "{name} a approuvé une proposition de {kind}",

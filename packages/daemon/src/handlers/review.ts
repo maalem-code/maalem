@@ -22,9 +22,12 @@ export const reviewHandlers: Handlers<"comment_add" | "comment_delete" | "commen
     app.pushComments(s.id);
     s.note("review_comment_deleted", { path: c?.path, line: c?.line, by: me.id });
   },
-  comment_status(m, { app, s }) {
+  comment_status(m, { app, me, s }) {
+    const c = app.store.listComments(s.id).find((x) => x.id === m.id);
+    if (!c) throw new Error("unknown comment");
     app.store.setCommentStatus(s.id, [m.id], m.status);
     app.pushComments(s.id);
+    s.note("review_comment_status", { path: c.path, line: c.line, from: c.status, status: m.status, by: me.id, ...(c.author?.startsWith("agent:") ? { proposed: true } : {}) });
   },
   async review_start(m, { app, me, s }) {
     if (s.reviewOf) throw new Error("a reviewer session cannot be reviewed");

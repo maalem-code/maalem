@@ -57,6 +57,13 @@ export const can = {
   /** Removing a session destroys its worktrees: its starter or an admin. */
   removeSession: (u: UserInfo, createdBy?: string) => u.role === "admin" || !createdBy || createdBy === u.id,
   deleteComment: (u: UserInfo, author?: string) => u.role === "admin" || !author || author === u.id,
+  /** Commit, push and open a PR for a session's work: the person who started it or an admin. */
+  deliver: (u: UserInfo, createdBy?: string) => u.role === "admin" || !createdBy || createdBy === u.id,
+  /** Merging into the source repository, deleting or reordering tasks: admins (as for the forge extensions). */
+  merge: (u: UserInfo) => u.role === "admin",
+  manageTasks: (u: UserInfo) => u.role === "admin",
+  /** Deciding a proposal between two sessions: an admin, or whoever started one of the two sessions. */
+  decideHandoff: (u: UserInfo, starters: (string | undefined)[]) => u.role === "admin" || starters.some((id) => !id || id === u.id),
 };
 
 /** User management with the invariants that keep the team from locking itself out. */
