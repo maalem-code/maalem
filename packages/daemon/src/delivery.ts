@@ -208,37 +208,45 @@ export class DeliveryService {
 
   async push(session: string, mount: string, remote = "origin"): Promise<void> {
     const { s, m } = this.target(session, mount);
-    const it = await this.item(s, mount);
-    if (it.dirty) throw new Error("commit the session's changes first, or they would not be pushed");
-    if (it.ahead === 0) throw new Error("nothing to push: the branch has no commit");
-    if (it.state === "merged") throw new Error("already merged");
-    await exclusive(m.repoRoot, () => pushBranch(m, remote));
-    this.host.store.setDelivery(s.id, m.name, { state: it.state === "pr" ? "pr" : "pushed", remote });
+    // checks and action under the same lock: two requests for the same repository cannot both pass the checks
+    await exclusive(m.repoRoot, async () => {
+      const it = await this.item(s, mount);
+      if (it.dirty) throw new Error("commit the session's changes first, or they would not be pushed");
+      if (it.ahead === 0) throw new Error("nothing to push: the branch has no commit");
+      if (it.state === "merged") throw new Error("already merged");
+      await pushBranch(m, remote);
+      this.host.store.setDelivery(s.id, m.name, { state: it.state === "pr" ? "pr" : "pushed", remote });
+    });
     this.done(s);
   }
 
   async pullRequest(session: string, mount: string, title: string, body: string, ignoreOrder = false): Promise<string> {
     const { s, m } = this.target(session, mount);
-    const it = await this.item(s, mount);
-    if (it.state === "pr" && it.prUrl) throw new Error(`a pull request is already open: ${it.prUrl}`);
-    if (it.state === "merged") throw new Error("already merged");
-    if (it.state !== "pushed") throw new Error("push the branch first");
-    if (it.dirty) throw new Error("commit the session's changes and push again first");
-    if (!it.target) throw new Error("the source repository is on a detached HEAD: no base branch for the pull request");
-    if (it.blockedBy.length && !ignoreOrder) throw new Error(`an earlier session of the task is not delivered yet (${it.blockedBy.map((b) => b.mount).join(", ")}): follow the order, or ignore it explicitly`);
-    const url = await exclusive(m.repoRoot, () => createPullRequest(m, { title, body, base: it.target }));
-    this.host.store.setDelivery(s.id, m.name, { state: "pr", prUrl: url });
+    const url = await exclusive(m.repoRoot, async () => {
+      const it = await this.item(s, mount);
+      if (it.state === "pr" && it.prUrl) throw new Error(`a pull request is already open: ${it.prUrl}`);
+      if (it.state === "merged") throw new Error("already merged");
+      if (it.state !== "pushed") throw new Error("push the branch first");
+      if (it.dirty) throw new Error("commit the session's changes and push again first");
+      if (!it.target) throw new Error("the source repository is on a detached HEAD: no base branch for the pull request");
+      if (it.blockedBy.length && !ignoreOrder) throw new Error(`an earlier session of the task is not delivered yet (${it.blockedBy.map((b) => b.mount).join(", ")}): follow the order, or ignore it explicitly`);
+      const u = await createPullRequest(m, { title, body, base: it.target });
+      this.host.store.setDelivery(s.id, m.name, { state: "pr", prUrl: u });
+      return u;
+    });
     this.done(s);
     return url;
   }
 
   async merge(session: string, mount: string, message: string, ignoreOrder = false, author?: Author): Promise<void> {
     const { s, m } = this.target(session, mount);
-    const it = await this.item(s, mount);
-    if (it.state === "merged") throw new Error("already merged");
-    if (it.blockedBy.length && !ignoreOrder) throw new Error(`an earlier session of the task is not delivered yet (${it.blockedBy.map((b) => b.mount).join(", ")}): follow the order, or ignore it explicitly`);
-    const res = await exclusive(m.repoRoot, () => mergeLocal(m, message, author));
-    this.host.store.setDelivery(s.id, m.name, { state: "merged", mergedInto: res.target });
+    await exclusive(m.repoRoot, async () => {
+      const it = await this.item(s, mount);
+      if (it.state === "merged") throw new Error("already merged");
+      if (it.blockedBy.length && !ignoreOrder) throw new Error(`an earlier session of the task is not delivered yet (${it.blockedBy.map((b) => b.mount).join(", ")}): follow the order, or ignore it explicitly`);
+      const res = await mergeLocal(m, message, author);
+      this.host.store.setDelivery(s.id, m.name, { state: "merged", mergedInto: res.target });
+    });
     this.done(s);
   }
 }

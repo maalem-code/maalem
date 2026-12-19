@@ -150,7 +150,16 @@ try {
 
   // ---- queueing: prompts typed while a turn runs are sent in order, can be cancelled and moved, and survive a restart
   const users = (e: Page) => (e.events[sid] ?? []).filter((x) => x.kind === "user_prompt").map((x) => x.data.text as string);
-  const queued = (e: Page) => (e.events[sid] ?? []).filter((x) => x.kind === "prompt_queued");
+  const queued = (e: Page) => (e.events[sid] ?? []).filter((x) => x.kind === "prompt_queued" && x.data.text !== "burst B");
+  // two prompts sent back to back to an idle session: one starts a turn, the other waits (never two turns at once)
+  const t0 = p.turnEnds(sid);
+  const u0 = users(p).length;
+  p.send({ t: "prompt", session: sid, text: "burst A" });
+  p.send({ t: "prompt", session: sid, text: "burst B" });
+  await p.until("both burst prompts answered", () => p.turnEnds(sid) === t0 + 2, 20_000);
+  const burst = users(p).slice(u0);
+  check(burst.join("|") === "burst A|burst B", "two prompts sent back to back run one after the other", burst.join("|"));
+  check(p.turnEnds(sid) === t0 + 2, "no extra or overlapping turn");
   const turnsBefore = p.turnEnds(sid);
   p.send({ t: "prompt", session: sid, text: "slow 1500 first" });
   await p.until("busy", () => p.sessions.find((x: any) => x.id === sid)?.state === "working");

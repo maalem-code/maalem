@@ -616,9 +616,30 @@ export class Session {
 
   /** `onAccepted` runs once the prompt is really on its way (agent ready, turn about to start). */
   async prompt(text: string, onAccepted?: () => void, by?: string): Promise<void> {
-    if (this.state === "working" || this.state === "waiting-approval") throw new Error("a turn is already running");
+    // The check and the claim happen in the same tick: resume() below yields, and two callers (the person, the coordinator's inbox,
+    // a review being sent) must not both pass the check while the first is still waking the agent.
+    if (this.turnClaimed || this.state === "working" || this.state === "waiting-approval") throw new Error("a turn is already running");
     const blocked = Session.budgetBlock?.(this);
     if (blocked) throw new Error(blocked);
+    this.turnClaimed = true;
+    try {
+      await this.startTurn(text, onAccepted, by);
+    } catch (err) {
+      this.turnClaimed = false; // the turn never started
+      throw err;
+    }
+    await this.finishTurn();
+  }
+
+  /**
+   * True from the moment a prompt is accepted until the session is `working` (the state then says it). It is released before the
+   * state changes, because the listeners of `working`/`idle` run at once and may start the next turn.
+   */
+  private turnClaimed = false;
+  private turnRequest?: Promise<unknown>;
+
+  /** Wakes the agent if needed and records the prompt; ends with the session `working` and the claim released. */
+  private async startTurn(text: string, onAccepted?: () => void, by?: string): Promise<void> {
     await this.resume(); // transparently restarts a suspended/failed session
     if (!this.conn || !this.acpSessionId) throw new Error("agent not ready");
     if (!this.title) {
@@ -627,14 +648,19 @@ export class Session {
     }
     this.emit("user_prompt", by ? { text, by } : { text });
     onAccepted?.();
+    this.turnClaimed = false;
     this.setState("working");
+    const conn = this.conn;
+    const sessionId = this.acpSessionId;
+    this.turnRequest = (async () => conn.agent.request(acp.methods.agent.session.prompt, { sessionId, prompt: [{ type: "text", text }] }))();
+    this.turnRequest.catch(() => {}); // handled in finishTurn
+  }
+
+  private async finishTurn(): Promise<void> {
     try {
-      const res = await this.conn.agent.request(acp.methods.agent.session.prompt, {
-        sessionId: this.acpSessionId,
-        prompt: [{ type: "text", text }],
-      });
       // tokens of the turn: `usage` on the response, and the adapter's per-model tally in `_meta.quota`
-      const r = res as { usage?: unknown; _meta?: { quota?: unknown } | null };
+      const res = (await this.turnRequest) as { stopReason?: string; usage?: unknown; _meta?: { quota?: unknown } | null };
+      const r = res;
       this.emit("turn_end", { stopReason: res.stopReason, usage: r.usage ?? null, quota: r._meta?.quota ?? null });
       this.setState("idle");
     } catch (err) {
@@ -649,7 +675,7 @@ export class Session {
    * as soon as the agent is idle: see `drainQueue`). Resolves once the prompt is sent or queued.
    */
   async submit(text: string, by?: string): Promise<void> {
-    const busy = this.state === "working" || this.state === "waiting-approval" || this.state === "starting";
+    const busy = this.turnClaimed || this.state === "working" || this.state === "waiting-approval" || this.state === "starting";
     if (!busy && this.queued.length === 0) return this.prompt(text, undefined, by);
     if (this.state === "closed") throw new Error("session is closed");
     if (this.queued.length >= MAX_QUEUED_PROMPTS) throw new Error(`too many queued prompts (${MAX_QUEUED_PROMPTS})`);
@@ -661,7 +687,7 @@ export class Session {
   /** Sends the first queued prompt if the agent is idle. Returns whether a turn was started. */
   drainQueue(): boolean {
     const next = this.queued[0];
-    if (!next || this.state !== "idle" || Session.budgetBlock?.(this)) return false; // over budget: the queue waits for a raised budget
+    if (!next || this.turnClaimed || this.state !== "idle" || Session.budgetBlock?.(this)) return false; // over budget: the queue waits for a raised budget
     this.emit("prompt_dequeued", { id: next.id, reason: "sent" });
     this.prompt(next.text, undefined, next.by).catch((err) => {
       // the turn never started (agent not ready): keep the text, first in line, and say why
