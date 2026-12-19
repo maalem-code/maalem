@@ -22,11 +22,17 @@ class Page {
   ws = new WebSocket(`ws://127.0.0.1:${PORT}/ws`, { headers: { authorization: `Bearer ${token}` } });
   tasks: { id: string; title: string; workspaceId?: string }[] = [];
   workspaces: { id: string; name: string }[] = [];
+  repos: { id: string; path: string }[] = [];
+  errors: string[] = [];
+  ext: { type: string }[] = [];
   constructor() {
     this.ws.on("message", (raw) => {
       const m = JSON.parse(String(raw));
       if (m.t === "tasks") this.tasks = m.list;
       if (m.t === "workspaces") this.workspaces = m.list;
+      if (m.t === "repos") this.repos = m.list;
+      if (m.t === "error") this.errors.push(m.message);
+      if (m.t === "ext") this.ext.push(m);
     });
   }
   opened = () => new Promise<void>((r) => this.ws.once("open", () => r()));
@@ -67,6 +73,23 @@ try {
   pa.send({ t: "hello", workspaceId: wb.id, cursors: {} });
   await wait();
   check(pa.tasks.map((t) => t.title).join() === "task B", "switching workspace re-scopes the page");
+
+  // extensions only see the repositories of the page's workspace
+  const repoDir = path.join(root, "repo-a");
+  execFileSync("git", ["init", "-q", repoDir]);
+  execFileSync("git", ["-C", repoDir, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "init"]);
+  admin.send({ t: "workspace_add_repo", id: wa.id, path: repoDir });
+  await wait(800);
+  const repoId = admin.repos.find((r) => r.path.endsWith("repo-a"))?.id;
+  check(!!repoId, "a repository was added to alpha");
+  pa.send({ t: "hello", workspaceId: wa.id, cursors: {} });
+  pb.send({ t: "hello", workspaceId: wb.id, cursors: {} });
+  await wait();
+  pa.send({ t: "ext", ext: "git", type: "log", data: { repo: repoId, limit: 5, skip: 0 } });
+  pb.send({ t: "ext", ext: "git", type: "log", data: { repo: repoId, limit: 5, skip: 0 } });
+  await wait(1200);
+  check(pa.ext.some((e) => e.type === "log") && pa.errors.length === 0, "an extension serves the repositories of the page's workspace", pa.errors.join());
+  check(pb.ext.length === 0 && pb.errors.some((e) => /unknown repository/.test(e)), "…and refuses another workspace's repository", pb.errors.join());
 } finally {
   daemon.kill("SIGINT");
 }

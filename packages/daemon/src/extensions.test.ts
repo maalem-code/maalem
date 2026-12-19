@@ -9,6 +9,8 @@ const cfg = (over: Partial<Awaited<ReturnType<typeof readConfig>>> = {}) => ({ d
 const ext = (id: string, over: Partial<DaemonExtension> = {}): DaemonExtension => ({ id, name: id, version: "1", activate: () => ({}), ...over });
 const host = async (dir?: string) => new ExtensionHost({ dataDir: dir ?? (await mkdtemp(path.join(os.tmpdir(), "maalem-ext-"))), sessionDirs: (id) => (id === "s1" ? ["/work/s1"] : []), repos: () => [] });
 
+const stubReq = { user: {} as never, repos: () => [], sessionDirs: () => [], delivery: () => ({ check() {}, record() {} }) };
+
 describe("extension host", () => {
   it("activates extensions, collects agents and routes messages", async () => {
     const h = await host();
@@ -23,11 +25,11 @@ describe("extension host", () => {
     expect(h.summaries().map((s) => s.id)).toEqual(["a", "b"]);
     expect(h.provider("agent-a")?.label).toBe("A");
     const replies: unknown[] = [];
-    await h.handle("a", "ping", { x: 1 }, { user: {} as never, reply: (t, d) => replies.push([t, d]) });
+    await h.handle("a", "ping", { x: 1 }, { ...stubReq, reply: (t, d) => replies.push([t, d]) });
     expect(seen).toEqual([[{ x: 1 }, ["/work/s1"]]]);
     expect(replies).toEqual([["pong", { x: 1 }]]);
-    await expect(h.handle("a", "nope", {}, { user: {} as never, reply() {} })).rejects.toThrow("does not handle");
-    await expect(h.handle("zzz", "ping", {}, { user: {} as never, reply() {} })).rejects.toThrow("does not handle");
+    await expect(h.handle("a", "nope", {}, { ...stubReq, reply() {} })).rejects.toThrow("does not handle");
+    await expect(h.handle("zzz", "ping", {}, { ...stubReq, reply() {} })).rejects.toThrow("does not handle");
   });
 
   it("leaves out disabled extensions", async () => {
@@ -85,7 +87,7 @@ describe("extension host", () => {
     await on.load([], cfg({ external: ["hello"] }));
     expect(on.summaries()).toEqual([{ id: "hello", name: "Hello", version: "1.0.0", builtin: false, ui: "/api/ext/hello/assets/ui.js" }]);
     const out: unknown[] = [];
-    await on.handle("hello", "hi", 7, { user: {} as never, reply: (t, d) => out.push([t, d]) });
+    await on.handle("hello", "hi", 7, { ...stubReq, reply: (t, d) => out.push([t, d]) });
     expect(out).toEqual([["hi", 7]]);
     expect(await on.asset("hello", "ui.js")).toBe(path.join(e, "ui.js"));
     expect(await on.asset("hello", "../../secret.txt")).toBeUndefined();

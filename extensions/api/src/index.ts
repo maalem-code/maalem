@@ -80,8 +80,20 @@ export interface DaemonContext {
 /** One request coming from the UI. */
 export interface ExtRequest {
   user: UserInfo;
+  /** The workspace the page showed when it sent this (undefined: a script that opened none, which sees everything). */
+  workspaceId?: string;
   /** Answer to the client that asked. */
   reply(type: string, data?: unknown): void;
+  /** The repositories of the page's workspace. Prefer this to `ctx.repos()` in a handler: another workspace's repositories are not the page's business. */
+  repos(): { id: string; name: string; path: string }[];
+  /** Directories of a session of the page's workspace; empty for any other session. Prefer this to `ctx.sessionDirs()` in a handler. */
+  sessionDirs(sessionId: string): string[];
+  /**
+   * Delivery bookkeeping for an action that lands a branch (merge, close…) on a forge. If a Maalem session of the page's workspace owns
+   * `branch` in repository `repoId`, `check()` throws when that workspace requires green checks before a merge and they are not,
+   * and `record()` writes the action to that session's audit log. With no such session both do nothing (a pull request made elsewhere).
+   */
+  delivery(repoId: string, branch: string): { check(): void; record(action: string, detail?: string): void };
 }
 
 export interface DaemonContributions {

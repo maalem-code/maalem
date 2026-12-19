@@ -1,4 +1,4 @@
-import { validateSetting } from "@maalem/protocol";
+import { checksGate, describeGate, foldChecks, validateSetting } from "@maalem/protocol";
 import { can } from "../auth.js";
 import type { Handlers } from "./types.js";
 
@@ -36,6 +36,33 @@ export const teamHandlers: Handlers<"user_create" | "user_update" | "user_rotate
     app.pushSettings(m.scope === "user" ? { user: me.id } : undefined);
   },
   async ext(m, { app, me, ws }) {
-    await app.extHost.handle(m.ext, m.type, m.data, { user: me, reply: (type, data) => app.send(ws, { t: "ext", ext: m.ext, type, data }) });
+    const scope = app.scopes.get(ws);
+    const inScope = (workspaceId: string | undefined) => scope === undefined || (workspaceId !== undefined && workspaceId === scope);
+    const workspace = scope ? app.store.listWorkspaces().find((w) => w.id === scope) : undefined;
+    await app.extHost.handle(m.ext, m.type, m.data, {
+      user: me,
+      ...(scope !== undefined ? { workspaceId: scope } : {}),
+      reply: (type, data) => app.send(ws, { t: "ext", ext: m.ext, type, data }),
+      repos: () => app.store.listRepos().filter((r) => scope === undefined || workspace?.repoIds.includes(r.id)).map((r) => ({ id: r.id, name: r.name, path: r.path })),
+      sessionDirs: (id) => {
+        const s = app.sessions.get(id);
+        return s && inScope(s.workspaceId) ? app.sessionDirs(s) : [];
+      },
+      delivery: (repoId, branch) => {
+        const owner = [...app.sessions.values()].find((s) => inScope(s.workspaceId) && s.workspaceId !== undefined && s.mounts.some((x) => x.repoId === repoId && x.branch === branch));
+        const mount = owner?.mounts.find((x) => x.repoId === repoId && x.branch === branch);
+        return {
+          check() {
+            if (!owner || !mount || !owner.workspaceId || !app.workspaceSetting<boolean>(owner.workspaceId, "checks.requireForMerge")) return;
+            const defs = app.store.listChecks().filter((c) => c.workspaceId === owner.workspaceId);
+            const gate = checksGate(defs, foldChecks(owner.events), mount.name);
+            if (!gate.ok) throw new Error(`checks are not green : ${describeGate(gate)}`);
+          },
+          record(action, detail) {
+            owner?.note("delivery", { action, ...(mount ? { mount: mount.name } : {}), by: me.id, forge: m.ext, ...(detail ? { message: detail.slice(0, 300) } : {}) });
+          },
+        };
+      },
+    });
   },
 };

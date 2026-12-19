@@ -1,4 +1,4 @@
-import { defineExtension, type DaemonContext } from "@maalem/ext-api";
+import { defineExtension, type ExtRequest } from "@maalem/ext-api";
 import { z } from "zod";
 import { git, isHash, LOG_FORMAT, parseBlame, parseLog, parseNumstat } from "./git.js";
 
@@ -15,8 +15,8 @@ const MAX_BLAME_LINES = 5000;
 const MAX_FILES = 5000;
 
 /** The repository behind an id: only registered repositories can be read. */
-function repoDir(ctx: DaemonContext, id: string): string {
-  const r = ctx.repos().find((x) => x.id === id);
+function repoDir(req: ExtRequest, id: string): string {
+  const r = req.repos().find((x) => x.id === id);
   if (!r) throw new Error("unknown repository");
   return r.path;
 }
@@ -33,7 +33,7 @@ export default defineExtension({
         // The history of all refs, newest first, `limit` commits from `skip`.
         async log(data, req) {
           const { repo, limit, skip } = LogReq.parse(data);
-          const cwd = repoDir(ctx, repo);
+          const cwd = repoDir(req, repo);
           const remotes = (await git(cwd, ["remote"])).split("\n").filter(Boolean);
           const out = await git(cwd, ["log", "--all", "--exclude=refs/stash", "--date-order", `--skip=${skip}`, `-n`, String(limit + 1), `--format=${LOG_FORMAT}`]).catch((e: Error) => {
             if (/does not have any commits|bad default revision/.test(e.message)) return "";
@@ -48,7 +48,7 @@ export default defineExtension({
         // Full message and changed files of one commit.
         async commit(data, req) {
           const { repo, hash } = CommitReq.parse(data);
-          const cwd = repoDir(ctx, repo);
+          const cwd = repoDir(req, repo);
           const [body, stat] = await Promise.all([
             git(cwd, ["show", "-s", "--format=%B", hash]),
             git(cwd, ["show", "--first-parent", "-m", "-M", "--numstat", "--format=", hash]),
@@ -59,7 +59,7 @@ export default defineExtension({
         // Unified diff of a commit (against its first parent), optionally for one file.
         async diff(data, req) {
           const { repo, hash, path } = DiffReq.parse(data);
-          const cwd = repoDir(ctx, repo);
+          const cwd = repoDir(req, repo);
           const text = await git(cwd, ["show", "--first-parent", "-m", "-M", "--no-ext-diff", "--no-textconv", "--format=", "--patch", hash, ...(path ? ["--", path] : [])], { maxBytes: MAX_DIFF + 1 });
           req.reply("diff", { repo, hash, path: path ?? null, text: text.slice(0, MAX_DIFF), truncated: text.length > MAX_DIFF });
         },
@@ -67,7 +67,7 @@ export default defineExtension({
         // Who last touched each line of a file, as of a commit.
         async blame(data, req) {
           const { repo, hash, path } = BlameReq.parse(data);
-          const cwd = repoDir(ctx, repo);
+          const cwd = repoDir(req, repo);
           const out = await git(cwd, ["blame", "--line-porcelain", "--no-textconv", hash, "--", path], { maxBytes: 64 * 1024 * 1024 });
           const lines = parseBlame(out);
           req.reply("blame", { repo, hash, path, lines: lines.slice(0, MAX_BLAME_LINES), truncated: lines.length > MAX_BLAME_LINES });
@@ -76,7 +76,7 @@ export default defineExtension({
         // Files of a commit's tree, to pick one for blame.
         async files(data, req) {
           const { repo, hash } = CommitReq.parse(data);
-          const out = await git(repoDir(ctx, repo), ["ls-tree", "-r", "--name-only", hash]);
+          const out = await git(repoDir(req, repo), ["ls-tree", "-r", "--name-only", hash]);
           const all = out.split("\n").filter(Boolean);
           req.reply("files", { repo, hash, files: all.slice(0, MAX_FILES), truncated: all.length > MAX_FILES });
         },

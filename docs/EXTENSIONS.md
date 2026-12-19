@@ -29,6 +29,7 @@ An extension has up to two halves:
 | daemon | agent | `agents: [AgentProvider]`: id, label, `launch({cwd})` (command + args + env), optional `availability()`, `clientCapabilities`, `quota` |
 | daemon | settings | `settings: [SettingDef]`: typed settings (boolean, number, string, enum) shown in the settings page; keys start with `<id>.`; read in the UI with `api.setting(key)` |
 | daemon | messages | `handlers: { type: (data, req) => … }`, answered with `req.reply(type, data)` |
+| daemon | scope | in a handler, `req.repos()` and `req.sessionDirs(id)` return only the page's workspace (`req.workspaceId`); `req.delivery(repoId, branch)` applies the checks gate and writes the audit entry when an action lands a branch |
 | daemon | HTTP | `routes: { name: (req, res, user) => … }` served at `GET /api/ext/<id>/<name>` (authenticated) |
 | UI | Preview tab | `api.previewTab({ id, label, component, order })`: for what belongs to the selected session |
 | UI | Activity bar icon | `api.activityItem({ id, label, icon, order, panel, view, badge })`: an icon in the narrow bar on the left, for what belongs to the workspace. `panel` (compact list) shows in the side panel, `view` (full page) in the main area; with only a `view` the side panel is left alone. `icon` is a name from the host's set (`git-branch`, `git-pull-request`, `git-merge`, `smartphone`, `package`, `puzzle`…), `badge` a reactive number. `api.openView()` opens the view from the panel. The reader can reorder (drag), hide (right-click) and jump with ⌘/Ctrl+1…9 |

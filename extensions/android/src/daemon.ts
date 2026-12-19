@@ -49,7 +49,7 @@ export default defineExtension({
         },
         apks: async (d, req) => {
           const { session } = z.object({ session: z.string().max(80) }).parse(d);
-          req.reply("apks", { session, apks: await findApks(ctx.sessionDirs(session)) });
+          req.reply("apks", { session, apks: await findApks(req.sessionDirs(session)) });
         },
         install: async (d, req) => {
           const { session, serial, path: p } = z.object({ session: z.string().max(80), serial: z.string().max(64), path: z.string().max(2000) }).parse(d);
@@ -57,7 +57,7 @@ export default defineExtension({
           const apk = await realpath(p).catch(() => {
             throw new Error("APK not found");
           });
-          const roots = await Promise.all(ctx.sessionDirs(session).map((x) => realpath(x).catch(() => x)));
+          const roots = await Promise.all(req.sessionDirs(session).map((x) => realpath(x).catch(() => x)));
           if (!roots.some((x) => apk.startsWith(x + path.sep))) throw new Error("this APK is not inside the session's worktrees");
           const out = await installApk(serial, apk);
           const ok = /success/i.test(out);

@@ -1,4 +1,4 @@
-import { defineExtension, type DaemonContext, type DaemonExtension, type ExtRequest } from "@maalem/ext-api";
+import { defineExtension, type DaemonExtension, type ExtRequest } from "@maalem/ext-api";
 import { z } from "zod";
 import type { ForgeAdapter } from "./model.js";
 
@@ -16,8 +16,8 @@ const MAX_DIFF = 1_500_000;
 /** Everything we post goes out under the account of the machine; say who actually wrote it. */
 export const signed = (body: string, req: ExtRequest) => `${body}\n\n<sub>Posted from Maalem by ${req.user.name}</sub>`;
 
-function repoDir(ctx: DaemonContext, id: string): string {
-  const r = ctx.repos().find((x) => x.id === id);
+function repoDir(req: ExtRequest, id: string): string {
+  const r = req.repos().find((x) => x.id === id);
   if (!r) throw new Error("unknown repository");
   return r.path;
 }
@@ -32,7 +32,7 @@ function repoDir(ctx: DaemonContext, id: string): string {
 export function createForgeExtension(opts: { id: string; name: string; version: string; description: string; adapter: ForgeAdapter }): DaemonExtension {
   const { adapter } = opts;
   const admin = (req: ExtRequest, what: string) => {
-    if (req.user.role !== "admin") throw new Error(`seul un admin peut ${what}`);
+    if (req.user.role !== "admin") throw new Error(`only an admin can ${what}`);
   };
   return defineExtension({
     id: opts.id,
@@ -47,47 +47,55 @@ export function createForgeExtension(opts: { id: string; name: string; version: 
             const { repo, state } = ListReq.parse(data);
             const av = await adapter.available();
             if (!av.ok) return req.reply("unavailable", { repo, reason: av.reason });
-            const prs = await adapter.list(repoDir(ctx, repo), state);
+            const prs = await adapter.list(repoDir(req, repo), state);
             req.reply("list", { repo, state, prs, capabilities: adapter.capabilities, canAdmin: req.user.role === "admin" });
           },
           async detail(data, req) {
             const { repo, number } = Num.parse(data);
-            req.reply("detail", { repo, pr: await adapter.detail(repoDir(ctx, repo), number) });
+            req.reply("detail", { repo, pr: await adapter.detail(repoDir(req, repo), number) });
           },
           async diff(data, req) {
             const { repo, number } = Num.parse(data);
-            const text = await adapter.diff(repoDir(ctx, repo), number);
+            const text = await adapter.diff(repoDir(req, repo), number);
             req.reply("diff", { repo, number, text: text.slice(0, MAX_DIFF), truncated: text.length > MAX_DIFF });
           },
           async comment(data, req) {
             const { repo, number, body } = CommentReq.parse(data);
-            await adapter.comment(repoDir(ctx, repo), number, signed(body, req));
+            await adapter.comment(repoDir(req, repo), number, signed(body, req));
             req.reply("done", { repo, number, action: "comment" });
           },
           async inline(data, req) {
             const { repo, number, body, path, line, side } = InlineReq.parse(data);
-            await adapter.inline(repoDir(ctx, repo), number, { path, line, side, body: signed(body, req) });
+            await adapter.inline(repoDir(req, repo), number, { path, line, side, body: signed(body, req) });
             req.reply("done", { repo, number, action: "inline" });
           },
           async review(data, req) {
             const { repo, number, verdict, body } = ReviewReq.parse(data);
             if (verdict === "request_changes" && !adapter.capabilities.requestChanges) throw new Error("this forge has no \"request changes\": leave a comment");
             if (verdict !== "approve" && !body) throw new Error("a comment is required");
-            await adapter.review(repoDir(ctx, repo), number, { verdict, body: body ? signed(body, req) : "" });
+            await adapter.review(repoDir(req, repo), number, { verdict, body: body ? signed(body, req) : "" });
             req.reply("done", { repo, number, action: verdict });
           },
           async merge(data, req) {
-            admin(req, "fusionner");
+            admin(req, "merge a pull request");
             const { repo, number, method } = MergeReq.parse(data);
             if (!adapter.capabilities.mergeMethods.includes(method)) throw new Error(`merge method "${method}" is not available`);
-            await adapter.merge(repoDir(ctx, repo), number, method);
+            const dir = repoDir(req, repo);
+            // a pull request made from a Maalem session goes through the same checks gate and audit as the Delivery view
+            const delivery = req.delivery(repo, (await adapter.detail(dir, number)).head);
+            delivery.check();
+            await adapter.merge(dir, number, method);
+            delivery.record("merge", `#${number} (${method})`);
             ctx.log(`${req.user.name} merged #${number} (${method}) in ${repo}`);
             req.reply("done", { repo, number, action: "merge" });
           },
           async close(data, req) {
-            admin(req, "fermer");
+            admin(req, "close a pull request");
             const { repo, number } = Num.parse(data);
-            await adapter.close(repoDir(ctx, repo), number);
+            const dir = repoDir(req, repo);
+            const delivery = req.delivery(repo, (await adapter.detail(dir, number)).head);
+            await adapter.close(dir, number);
+            delivery.record("close", `#${number}`);
             ctx.log(`${req.user.name} closed #${number} in ${repo}`);
             req.reply("done", { repo, number, action: "close" });
           },
