@@ -339,6 +339,62 @@ export const MIGRATIONS: Migration[] = [
   ALTER TABLE handoffs_v16 RENAME TO handoffs;
   CREATE INDEX handoffs_by_task ON handoffs (task_id, created_at);
   `,
+  // v17: integrity of workspace_id. The four small tables get a real foreign key (rows of a workspace that no longer exists are dropped
+  // first); sessions and tasks, too big to rebuild, get triggers: no row for an unknown workspace, no workspace deleted under them.
+  `
+  DELETE FROM approval_rules WHERE workspace_id NOT IN (SELECT id FROM workspaces);
+  CREATE TABLE approval_rules_v17 (
+    id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    tool TEXT NOT NULL, scope TEXT NOT NULL, action TEXT NOT NULL, note TEXT, created_by TEXT, created_at INTEGER NOT NULL
+  );
+  INSERT INTO approval_rules_v17 SELECT id, workspace_id, tool, scope, action, note, created_by, created_at FROM approval_rules;
+  DROP TABLE approval_rules;
+  ALTER TABLE approval_rules_v17 RENAME TO approval_rules;
+
+  DELETE FROM workspace_checks WHERE workspace_id NOT IN (SELECT id FROM workspaces);
+  CREATE TABLE workspace_checks_v17 (
+    id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    name TEXT NOT NULL, command TEXT NOT NULL, created_by TEXT, created_at INTEGER NOT NULL
+  );
+  INSERT INTO workspace_checks_v17 SELECT id, workspace_id, name, command, created_by, created_at FROM workspace_checks;
+  DROP TABLE workspace_checks;
+  ALTER TABLE workspace_checks_v17 RENAME TO workspace_checks;
+
+  DELETE FROM recipes WHERE workspace_id NOT IN (SELECT id FROM workspaces);
+  CREATE TABLE recipes_v17 (
+    id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    name TEXT NOT NULL, description TEXT, agent TEXT, model TEXT, mode TEXT, prompt TEXT, task_title TEXT, created_by TEXT, created_at INTEGER NOT NULL
+  );
+  INSERT INTO recipes_v17 SELECT id, workspace_id, name, description, agent, model, mode, prompt, task_title, created_by, created_at FROM recipes;
+  DROP TABLE recipes;
+  ALTER TABLE recipes_v17 RENAME TO recipes;
+
+  DELETE FROM session_links WHERE workspace_id NOT IN (SELECT id FROM workspaces);
+  CREATE TABLE session_links_v17 (
+    id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    from_kind TEXT NOT NULL, from_agent TEXT, from_ref TEXT NOT NULL,
+    to_kind TEXT NOT NULL, to_agent TEXT, to_ref TEXT NOT NULL,
+    kind TEXT NOT NULL, note TEXT, created_by TEXT, created_at INTEGER NOT NULL
+  );
+  INSERT INTO session_links_v17 SELECT id, workspace_id, from_kind, from_agent, from_ref, to_kind, to_agent, to_ref, kind, note, created_by, created_at FROM session_links;
+  DROP TABLE session_links;
+  ALTER TABLE session_links_v17 RENAME TO session_links;
+  CREATE INDEX session_links_by_workspace ON session_links (workspace_id);
+
+  CREATE TRIGGER sessions_workspace_insert BEFORE INSERT ON sessions
+    WHEN NEW.workspace_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM workspaces WHERE id = NEW.workspace_id)
+    BEGIN SELECT RAISE(ABORT, 'unknown workspace'); END;
+  CREATE TRIGGER tasks_workspace_insert BEFORE INSERT ON tasks
+    WHEN NEW.workspace_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM workspaces WHERE id = NEW.workspace_id)
+    BEGIN SELECT RAISE(ABORT, 'unknown workspace'); END;
+  CREATE TRIGGER workspaces_in_use BEFORE DELETE ON workspaces
+    WHEN EXISTS (SELECT 1 FROM sessions WHERE workspace_id = OLD.id) OR EXISTS (SELECT 1 FROM tasks WHERE workspace_id = OLD.id)
+    BEGIN SELECT RAISE(ABORT, 'workspace still has sessions or tasks'); END;
+  `,
 ];
 
 export const hashToken = (t: string) => createHash("sha256").update(t).digest("hex");
@@ -384,6 +440,19 @@ export class Store {
         this.db.exec(`PRAGMA user_version = ${v + 1}`);
       })();
     }
+  }
+
+  /** Runs `fn` as one transaction: everything it writes lands, or nothing does. */
+  transaction<T>(fn: () => T): T {
+    return this.db.transaction(fn)();
+  }
+
+  /** A new session and its mounts, or neither. */
+  createSession(r: SessionRow, mounts: MountRow[]): void {
+    this.transaction(() => {
+      this.insertSession(r);
+      for (const m of mounts) this.insertMount(r.id, m);
+    });
   }
 
   insertSession(r: SessionRow): void {
@@ -536,13 +605,12 @@ export class Store {
   deleteRule(id: string): void {
     this.db.query("DELETE FROM approval_rules WHERE id = ?").run(id);
   }
+  /** Rules, checks, recipes, links and repository links go with it (foreign keys); refused while sessions or tasks remain (trigger). All or nothing. */
   deleteWorkspace(id: string): void {
-    this.db.query("DELETE FROM approval_rules WHERE workspace_id = ?").run(id);
-    this.db.query("DELETE FROM workspace_checks WHERE workspace_id = ?").run(id);
-    this.db.query("DELETE FROM recipes WHERE workspace_id = ?").run(id);
-    this.db.query("DELETE FROM session_links WHERE workspace_id = ?").run(id);
-    this.db.query("DELETE FROM settings WHERE scope = 'workspace' AND owner = ?").run(id);
-    this.db.query("DELETE FROM workspaces WHERE id = $id").run({ $id: id });
+    this.transaction(() => {
+      this.db.query("DELETE FROM settings WHERE scope = 'workspace' AND owner = ?").run(id);
+      this.db.query("DELETE FROM workspaces WHERE id = $id").run({ $id: id });
+    });
   }
   addWorkspaceRepo(id: string, repoId: string): void {
     this.db.query("INSERT OR IGNORE INTO workspace_repos (workspace_id, repo_id) VALUES ($w, $r)").run({ $w: id, $r: repoId });
@@ -688,8 +756,10 @@ export class Store {
   }
 
   deleteSession(id: string): void {
-    this.db.query("DELETE FROM sessions WHERE id = $id").run({ $id: id }); // events cascade
-    this.db.query("DELETE FROM session_links WHERE (from_kind = 'maalem' AND from_ref = ?1) OR (to_kind = 'maalem' AND to_ref = ?1)").run(id);
+    this.transaction(() => {
+      this.db.query("DELETE FROM sessions WHERE id = $id").run({ $id: id }); // events cascade
+      this.db.query("DELETE FROM session_links WHERE (from_kind = 'maalem' AND from_ref = ?1) OR (to_kind = 'maalem' AND to_ref = ?1)").run(id);
+    });
   }
 
   listSessions(): SessionRow[] {

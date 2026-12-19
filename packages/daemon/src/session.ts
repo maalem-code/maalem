@@ -171,8 +171,14 @@ export class Session {
       race_id: raceId ?? null,
       review_of: reviewOf ?? null,
     };
-    store.insertSession(row);
-    for (const m of made) store.insertMount(id, { name: m.name, repo_id: m.repoId, worktree_dir: m.dir, branch: m.branch, base: m.base });
+    try {
+      store.createSession(row, made.map((m) => ({ name: m.name, repo_id: m.repoId, worktree_dir: m.dir, branch: m.branch, base: m.base })));
+    } catch (err) {
+      // nothing was recorded: do not leave the worktrees behind
+      for (const m of made) await removeWorktree(m).catch(() => {});
+      await rmdir(sessionDir).catch(() => {});
+      throw err;
+    }
     const s = new Session(store, { row, events: [] });
     if (adopt) s.emit("adopted", { agent: agentId, externalId: adopt });
     s.emit("worktree", { cwd: s.cwd, mounts: s.mounts.map((m) => ({ name: m.name, dir: m.dir, branch: m.branch, base: m.base })) });

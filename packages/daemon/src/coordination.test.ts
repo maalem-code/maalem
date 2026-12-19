@@ -191,8 +191,10 @@ describe("Coordinator: messages between sessions without a task", () => {
 });
 
 describe("Coordinator: linked sessions", () => {
-  const link = (store: Store, from: string, to: string, kind: "related" | "continues" | "depends-on" = "continues") =>
+  const link = (store: Store, from: string, to: string, kind: "related" | "continues" | "depends-on" = "continues") => {
+    if (!store.listWorkspaces().some((w) => w.id === "w")) store.insertWorkspace({ id: "w", name: "w", createdAt: 1 });
     store.addLink({ id: "l1", workspaceId: "w", from: { kind: "maalem", id: from }, to: { kind: "maalem", id: to }, kind, createdAt: 1 });
+  };
   test("peers says how a linked session relates, from either end", async () => {
     const { coord, store } = setup();
     link(store, "solo", "c");

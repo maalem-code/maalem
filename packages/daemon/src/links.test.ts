@@ -7,7 +7,11 @@ import type { SessionLink } from "@maalem/protocol";
 import { scopeMessage } from "./scope.js";
 import { MIGRATIONS, Store, type SessionRow } from "./store.js";
 
-const store = () => new Store(mkdtempSync(path.join(os.tmpdir(), "maalem-links-")));
+const store = () => {
+  const s = new Store(mkdtempSync(path.join(os.tmpdir(), "maalem-links-")));
+  for (const id of ["w1", "w2"]) s.insertWorkspace({ id, name: id, createdAt: 1 }); // links belong to a workspace that exists
+  return s;
+};
 const row = (id: string): SessionRow => ({ id, repo_root: `/r/${id}`, worktree_dir: `/w/${id}`, branch: `maalem/${id}`, base: "abc", title: "", state: "idle", acp_session_id: null, mode: null, created_at: 1, updated_at: 1, cwd: null, task_id: null });
 const link = (id: string, o: Partial<SessionLink> = {}): SessionLink => ({ id, workspaceId: "w1", from: { kind: "maalem", id: "s1" }, to: { kind: "external", agent: "claude-code", id: "abc-123" }, kind: "continues", createdAt: 1, ...o });
 
