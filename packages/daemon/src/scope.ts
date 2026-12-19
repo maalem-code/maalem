@@ -20,6 +20,12 @@ export function scopeMessage(msg: ServerMessage, scope: string | undefined, look
     case "events":
     case "diff":
     case "comments":
+    case "preview":
+    case "container_logs":
+    case "api_spec":
+    case "api_response":
+    case "files":
+    case "file":
       return visible(look.sessionWorkspace(msg.session)) ? msg : null;
     case "delivery":
     case "contract":
@@ -38,7 +44,33 @@ export function scopeMessage(msg: ServerMessage, scope: string | undefined, look
       return { ...msg, list: msg.list.filter((r) => visible(r.workspaceId)) };
     case "handoffs":
       return { ...msg, list: msg.list.filter((h) => visible(h.workspaceId ?? (h.taskId ? look.taskWorkspace(h.taskId) : undefined))) };
-    default:
+    // Global by design: not tied to a workspace. A new server message must be listed here or above, or the build fails.
+    case "repos":
+    case "workspaces":
+    case "quota":
+    case "history":
+    case "ext":
+    case "extensions":
+    case "settings":
+    case "me":
+    case "users":
+    case "user_token":
+    case "agent_check_result":
+    case "clone_result":
+    case "search_result":
+    case "dir_list":
+    case "repo_files":
+    case "repo_file":
+    case "pong":
+    case "error":
       return msg;
+    default:
+      return assertNever(msg);
   }
+}
+
+/** Compile-time proof that every server message was classified; at run time an unknown one is dropped, never leaked. */
+function assertNever(msg: never): null {
+  console.error(`scope: unclassified server message "${(msg as { t?: string }).t}" dropped`);
+  return null;
 }

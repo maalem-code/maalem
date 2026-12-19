@@ -35,4 +35,21 @@ describe("scopeMessage", () => {
     expect(scopeMessage(ev("s1"), "", look)).toBeNull();
     expect(scopeMessage({ t: "repos", list: [] }, "", look)).not.toBeNull();
   });
+  test("every message about a session is filtered, including previews, files and API tools", () => {
+    const msgs: ServerMessage[] = [
+      { t: "preview", session: "s2", mine: [], others: [], docker: { ok: false, reason: "" } },
+      { t: "container_logs", session: "s2", container: "c", text: "" },
+      { t: "api_spec", session: "s2", source: "x", spec: {} as never },
+      { t: "api_response", session: "s2", id: "1" },
+      { t: "files", session: "s2", files: [] },
+      { t: "file", session: "s2", path: "a", content: "", truncated: false, binary: false },
+    ];
+    for (const m of msgs) {
+      expect(scopeMessage(m, "wA", look)).toBeNull();
+      expect(scopeMessage({ ...m, session: "s1" } as ServerMessage, "wA", look)).not.toBeNull();
+    }
+  });
+  test("an unclassified message is dropped, not leaked", () => {
+    expect(scopeMessage({ t: "brand_new" } as never, "wA", look)).toBeNull();
+  });
 });
