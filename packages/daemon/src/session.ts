@@ -51,7 +51,8 @@ export interface SessionServices {
   /** The approval rules of a workspace. */
   rulesFor?(workspaceId: string | undefined): ApprovalRule[];
   /** Whether a permission request is one of our own coordination tools (their real gate is the human handoff approval). */
-  isOwnTool?(params: acp.RequestPermissionRequest): boolean;
+  /** `toolName`: the agent's name for the tool, as its provider reads it. */
+  isOwnTool?(params: acp.RequestPermissionRequest, toolName?: string): boolean;
 }
 
 /**
@@ -352,7 +353,8 @@ export class Session {
       .client({ name: "maalem" })
       .onNotification(acp.methods.client.session.update, ({ params }) => {
         if (this.replaying) return; // history we already stored
-        this.emit("update", params.update);
+        const { name, parentId } = provider.toolMeta?.((params.update as { _meta?: unknown })._meta) ?? {};
+        this.emit("update", { ...params.update, ...(name ? { toolName: name } : {}), ...(parentId ? { parentToolCallId: parentId } : {}) });
         this.adoptAgentTitle(params.update);
       });
     // agents that push their account quota bring their own (unstable, custom) notification
@@ -459,7 +461,7 @@ export class Session {
 
   private askPermission(params: acp.RequestPermissionRequest): Promise<acp.RequestPermissionResponse> {
     const decision = decidePermission(params, {
-      isOwnTool: this.services.isOwnTool?.(params) ?? false,
+      isOwnTool: this.services.isOwnTool?.(params, this.services.agentFor(this.agentId)?.toolMeta?.(params.toolCall._meta).name) ?? false,
       rules: this.services.rulesFor?.(this.workspaceId) ?? [],
       roots: [this.cwd, ...this.mounts.map((m) => m.dir)],
     });

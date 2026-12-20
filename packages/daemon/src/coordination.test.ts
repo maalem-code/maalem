@@ -283,8 +283,8 @@ describe("Coordinator: access", () => {
   test("own-tool detection looks at the tool name only", () => {
     const { coord } = setup();
     expect(coord.isOwnTool({ toolCall: { title: `${coord.serverName}: send_message` } })).toBe(true);
-    expect(coord.isOwnTool({ toolCall: { title: "x", _meta: { claudeCode: { toolName: `mcp__${coord.serverName}__peers` } } } })).toBe(true);
-    expect(coord.isOwnTool({ toolCall: { title: `${coord.serverName}: peers`, _meta: { claudeCode: { toolName: "mcp__other__peers" } } } })).toBe(false);
+    expect(coord.isOwnTool({ toolCall: { title: "x" } }, `mcp__${coord.serverName}__peers`)).toBe(true);
+    expect(coord.isOwnTool({ toolCall: { title: `${coord.serverName}: peers` } }, "mcp__other__peers")).toBe(false);
     expect(coord.isOwnTool({ toolCall: { title: `Bash ${coord.serverName}: x` } })).toBe(false); // name inside other text
     expect(coord.isOwnTool({ toolCall: { title: "Bash" } })).toBe(false);
     expect(coord.isOwnTool({ toolCall: { title: null } })).toBe(false);

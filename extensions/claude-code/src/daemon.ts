@@ -22,6 +22,11 @@ export const claudeCode: AgentProvider = {
   clientCapabilities: { session: { promptSuggestions: {} } },
   // the sessions Claude Code kept in ~/.claude, to list, adopt and link
   history: claudeHistory(),
+  // Claude Code's adapter names the tool and the parent call under `_meta.claudeCode`
+  toolMeta: (meta) => {
+    const c = (meta as { claudeCode?: { toolName?: unknown; parentToolUseId?: unknown } } | null | undefined)?.claudeCode;
+    return { ...(typeof c?.toolName === "string" ? { name: c.toolName } : {}), parentId: typeof c?.parentToolUseId === "string" ? c.parentToolUseId : null };
+  },
   // quota/status and quota/status_update are unstable ACP methods of this adapter
   quota: { statusMethod: "quota/status", updateMethod: "quota/status_update", supported: (caps) => !!caps && typeof caps === "object" && "quota" in caps },
 };

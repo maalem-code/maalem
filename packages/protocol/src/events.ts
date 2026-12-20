@@ -44,7 +44,7 @@ export interface EventPayloads {
   agent_exit: { code: number | null; signal: string | null };
   fs_write: { path: string };
   /** An ACP `session/update` notification, as received. */
-  update: { sessionUpdate: string; kind?: string | null; status?: string | null; configOptions?: unknown };
+  update: { sessionUpdate: string; kind?: string | null; status?: string | null; configOptions?: unknown; toolName?: string; parentToolCallId?: string | null };
   error: { message: string };
   renamed: { from: string; to: string; by: string };
   /** The session got a title without a person naming it: from the first prompt, from the agent, or for a review. */

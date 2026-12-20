@@ -120,8 +120,7 @@ export class Coordinator implements McpHandler {
    * Is this permission request a call of one of OUR tools? Decided on the tool's identity (the adapter's tool name, or the
    * title it derives from it), never on its arguments: an injected prompt could put our server name in another tool's input.
    */
-  isOwnTool(params: { toolCall: { title?: string | null; _meta?: unknown } }): boolean {
-    const toolName = (params.toolCall._meta as { claudeCode?: { toolName?: unknown } } | undefined)?.claudeCode?.toolName;
+  isOwnTool(params: { toolCall: { title?: string | null } }, toolName?: string): boolean {
     if (typeof toolName === "string") return toolName.startsWith(`mcp__${this.serverName}__`);
     return (params.toolCall.title ?? "").startsWith(`${this.serverName}: `);
   }

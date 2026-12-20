@@ -1,4 +1,4 @@
-import type { SessionEvent } from "@maalem/protocol";
+import { toolMetaOf, type SessionEvent } from "@maalem/protocol";
 
 const clip = (t: string, n: number) => (t.length > n ? `${t.slice(0, n - 1)}…` : t);
 
@@ -10,11 +10,11 @@ export function digestSession(title: string, events: SessionEvent[], last = 6): 
   const turns: { who: "Person" | "Agent"; text: string }[] = [];
   let agent: { who: "Agent"; text: string } | null = null;
   for (const ev of events) {
-    const d = ev.data as { text?: string; sessionUpdate?: string; content?: { text?: string } | unknown[]; _meta?: { claudeCode?: { parentToolUseId?: string } } } | undefined;
+    const d = ev.data as { text?: string; sessionUpdate?: string; content?: { text?: string } | unknown[]; toolName?: string; parentToolCallId?: string | null; _meta?: unknown } | undefined;
     if (ev.kind === "user_prompt") {
       agent = null;
       if (typeof d?.text === "string" && d.text.trim()) turns.push({ who: "Person", text: d.text });
-    } else if (ev.kind === "update" && d?.sessionUpdate === "agent_message_chunk" && !d._meta?.claudeCode?.parentToolUseId) {
+    } else if (ev.kind === "update" && d?.sessionUpdate === "agent_message_chunk" && !toolMetaOf(d).parentId) {
       const t = Array.isArray(d.content) ? "" : (d.content?.text ?? "");
       if (!agent) {
         agent = { who: "Agent", text: "" };

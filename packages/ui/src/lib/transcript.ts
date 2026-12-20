@@ -1,6 +1,6 @@
 import { formatTag, t } from "@/i18n";
 import { describeRule } from "@/lib/protocolText";
-import { type PermissionEventData, type PermissionOption, type SessionEvent } from "@maalem/protocol";
+import { toolMetaOf, type PermissionEventData, type PermissionOption, type SessionEvent } from "@maalem/protocol";
 
 export type TranscriptItem =
   | { kind: "user"; key: string; text: string; by?: string }
@@ -65,7 +65,10 @@ interface Update {
   name?: string;
   rawInput?: unknown;
   locations?: { path?: string }[];
-  _meta?: { claudeCode?: { toolName?: string; parentToolUseId?: string | null } };
+  toolName?: string;
+  parentToolCallId?: string | null;
+  /** Legacy: events stored before the neutral fields above (`toolMetaOf` reads both). */
+  _meta?: unknown;
 }
 
 /** A turn cut short by a daemon stop is not a failure of the agent: say what happened and offer to go on. */
@@ -85,7 +88,7 @@ function mergeTool(t: ToolItem, u: Update): void {
   if (u.title) t.title = u.title;
   if (u.status) t.status = u.status;
   if (u.kind) t.toolKind = u.kind;
-  const name = u.name ?? u._meta?.claudeCode?.toolName;
+  const name = u.name ?? toolMetaOf(u).name;
   if (name) t.name = name;
   if (u.rawInput && typeof u.rawInput === "object" && Object.keys(u.rawInput).length) t.input = u.rawInput as Record<string, unknown>;
   if (u.locations?.[0]?.path) t.path = u.locations[0].path;
@@ -127,7 +130,7 @@ export function buildTranscript(events: SessionEvent[]): TranscriptItem[] {
           out.push({ kind: "notice", key, title: t("transcriptLib.remoteControl"), url: chunk.match(/https?:\/\/\S+/)?.[0] });
           break;
         }
-        if (u._meta?.claudeCode?.parentToolUseId && /^agent_(message|thought)_chunk$/.test(u.sessionUpdate ?? "")) break;
+        if (toolMetaOf(u).parentId && /^agent_(message|thought)_chunk$/.test(u.sessionUpdate ?? "")) break;
         if (u.sessionUpdate === "agent_message_chunk" || u.sessionUpdate === "agent_thought_chunk") {
           const kind = u.sessionUpdate === "agent_thought_chunk" ? "thought" : "agent";
           const reuse = streaming && streaming.kind === kind ? streaming : null;
@@ -143,7 +146,8 @@ export function buildTranscript(events: SessionEvent[]): TranscriptItem[] {
           const t: ToolItem = { kind: "tool", key, id: u.toolCallId, title: "", toolKind: "other", status: "pending", diffs: [], children: [], startedAt: ev.ts };
           mergeTool(t, u);
           tools.set(u.toolCallId, t);
-          const parent = u._meta?.claudeCode?.parentToolUseId ? tools.get(u._meta.claudeCode.parentToolUseId) : undefined;
+          const parentId = toolMetaOf(u).parentId;
+          const parent = parentId ? tools.get(parentId) : undefined;
           if (parent) parent.children.push(t);
           else out.push(t);
         } else if (u.sessionUpdate === "tool_call_update" && u.toolCallId) {

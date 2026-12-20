@@ -278,7 +278,7 @@ export async function createApp(opts: { port: number; defaultRepo: string }): Pr
     mcpServersFor: (id) => [coordinator.mcpServer(id)],
     onQuota: (pools) => broadcast({ t: "quota", pools }),
     rulesFor: (w) => (w ? store.governance.listRules().filter((r) => r.workspaceId === w) : []),
-    isOwnTool: (params) => coordinator.isOwnTool(params),
+    isOwnTool: (params, toolName) => coordinator.isOwnTool(params, toolName),
     confinementMode: (s) => (workspaceSetting<string>(s.workspaceId, "agents.confinement") === "files" ? "files" : "off"),
     budgetBlock: (s) => budgets.block(s),
   };

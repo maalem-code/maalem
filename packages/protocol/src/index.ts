@@ -11,6 +11,7 @@ export * from "./audit.js";
 export * from "./checks.js";
 export * from "./events.js";
 export * from "./ids.js";
+export * from "./toolmeta.js";
 export * from "./sessionfacts.js";
 export * from "./history.js";
 export * from "./recipes.js";

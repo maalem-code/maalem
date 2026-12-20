@@ -6,6 +6,21 @@ import { buildTranscript } from "./transcript";
 const ev = (seq: number, ts: number, data: unknown) => ({ seq, ts, kind: "update", data }) as SessionEvent;
 const call = (id: string, name: string, input: unknown, parent?: string) => ({ sessionUpdate: "tool_call", toolCallId: id, title: name, kind: "other", rawInput: input, _meta: { claudeCode: { toolName: name, ...(parent ? { parentToolUseId: parent } : {}) } } });
 
+describe("agent map, neutral fields (what the daemon records now)", () => {
+  const neutral = (id: string, name: string, parent?: string) => ({ sessionUpdate: "tool_call", toolCallId: id, title: name, kind: "other", toolName: name, ...(parent ? { parentToolCallId: parent } : {}) });
+  it("nests and hides chatter the same way as the legacy convention", () => {
+    const items = buildTranscript([
+      ev(1, 1000, neutral("a1", "Agent")),
+      ev(2, 2000, neutral("r1", "Read", "a1")),
+      ev(3, 3000, { sessionUpdate: "agent_message_chunk", content: { text: "inner" }, parentToolCallId: "a1" }),
+    ]);
+    const tools = items.filter((i) => i.kind === "tool");
+    expect(tools).toHaveLength(1);
+    expect(tools[0]).toMatchObject({ name: "Agent", children: [{ name: "Read" }] });
+    expect(items.some((i) => i.kind === "agent")).toBe(false);
+  });
+});
+
 describe("agent map", () => {
   const events = [
     ev(1, 1000, call("a1", "Agent", { description: "Read docs", subagent_type: "Explore" })),

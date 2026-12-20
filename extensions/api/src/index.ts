@@ -62,6 +62,11 @@ export interface AgentProvider {
     /** Plain text gist of a session (title, first request, last exchanges), a few thousand characters at most. */
     digest(id: string): Promise<string>;
   };
+  /**
+   * Reads the agent's own convention for naming a tool call and its parent out of the `_meta` of an ACP tool call or update
+   * (the core knows no agent's convention; without this, tool names are not known and subagent calls are not nested).
+   */
+  toolMeta?(meta: unknown): { name?: string; parentId?: string | null };
   /** Account quota: a request to ask for it and a notification the agent pushes (both carry `{ pools }`). */
   quota?: { statusMethod: string; updateMethod: string; supported(agentCapabilities: unknown): boolean };
 }
