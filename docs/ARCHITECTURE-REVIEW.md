@@ -61,6 +61,7 @@ Migrations, sessions, events, comments, tasks, handoffs, deliveries, repos, work
 
 ### 12. The UI store is a god store that drives navigation (medium, L)
 `stores/maalem.ts` (654 lines) holds about twelve contexts, writes `view`/`mobileDetail` from domain handlers, starts timers at construction, and has four request/response patterns (clone keyed by URL, an unbounded `apiResponses`). Components write `store.view` directly in 16 places.
+*Status:* started. The socket (send, reconnect, dead-socket detection) and the build/protocol check left the store (`lib/connection.ts`, `lib/buildcheck.ts`, 13 tests). The store is still ~650 lines holding every domain's state and actions; splitting it by domain (sessions, tasks, review, governance, settings, files, preview) and a correlated `rpc()` are not done.
 *Do:* split into transport, auth, workspace, sessions, review, tasks, governance, settings, attention, files, preview and navigation stores; one `rpc()` helper correlated by generated id; no domain handler writes navigation.
 
 ### 13. Rules duplicated between UI, daemon and protocol (medium, S)

@@ -1,6 +1,8 @@
 import { checksGate, foldChecks, foldPromptQueue, isServerMessage, PROTOCOL_VERSION, resolveSetting, type SettingDef, type SettingScope, type SettingValue, type SettingValues } from "@maalem/protocol";
 import type { ExternalSession, LinkEnd, LinkKind, SessionLink, AgentCheckStep, SearchHit, AgentSummary, ApprovalRule, CheckDef, Recipe, ExtensionSummary, ApiResult, ApiSpec, ClientMessage, ContractVersion, DeliveryItem, UserInfo, HandoffInfo, RepoInfo, ReviewComment, ServerMessage, SessionEvent, QuotaPoolInfo, SessionSummary, TaskInfo, WorkspaceInfo } from "@maalem/protocol";
 import { mobileDetail } from "@/lib/mobile";
+import { isTyping, judgeBuild, shouldReloadForProtocol } from "@/lib/buildcheck";
+import { Connection } from "@/lib/connection";
 import { defineStore } from "pinia";
 import { computed, ref, watch } from "vue";
 import { toast } from "vue-sonner";
@@ -95,7 +97,7 @@ export const useMaalem = defineStore("maalem", () => {
   const comments = ref<Record<string, ReviewComment[]>>({});
 
   const cursors: Record<string, number> = {}; // last seq seen per session, for replay after reconnect
-  let ws: WebSocket | undefined;
+  let conn: Connection | undefined;
 
   const selected = computed(() => sessions.value.find((s) => s.id === selectedId.value) ?? null);
   const meta = computed(() => sessionMeta(events.value[selectedId.value ?? ""] ?? []));
@@ -174,7 +176,7 @@ export const useMaalem = defineStore("maalem", () => {
   const pendingTotal = computed(() => wsSessions.value.reduce((n, s) => n + s.pendingApprovals, 0));
 
   function send(msg: ClientMessage) {
-    if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg));
+    conn?.send(msg);
   }
 
   /** Set when the daemon speaks another protocol version than this page: the page cannot work until it is reloaded. */
@@ -185,8 +187,7 @@ export const useMaalem = defineStore("maalem", () => {
         incompatible.value = { server: msg.server, client: msg.client };
         // a newer page build is probably on the server: fetch it, once a minute at most (a loop would hammer a daemon that is simply older)
         const last = Number(sessionStorage.getItem("maalem.incompatibleReload") ?? 0);
-        const typing = [...document.querySelectorAll("textarea, input")].some((e) => (e as HTMLInputElement).value?.trim() && (e as HTMLInputElement).type !== "hidden");
-        if (!typing && Date.now() - last > 60_000) {
+        if (shouldReloadForProtocol({ lastReloadAt: last, now: Date.now(), typing: isTyping() })) {
           sessionStorage.setItem("maalem.incompatibleReload", String(Date.now()));
           location.reload();
         }
@@ -364,70 +365,42 @@ export const useMaalem = defineStore("maalem", () => {
   });
   /** A newer UI build on the server (a release, a rebuild): reload this page so it never runs against a daemon it does not match. Waits while the person has typed something. */
   async function reloadIfNewBuild() {
-    const mine = document.querySelector('script[type="module"][src]')?.getAttribute("src");
-    if (!mine) return; // dev server
-    const theirs = await fetch("/api/version", { cache: "no-store" }).then((r) => (r.ok ? r.json() : undefined), () => undefined) as { ui?: string; protocol?: number } | undefined;
-    if (theirs?.protocol !== undefined && theirs.protocol !== PROTOCOL_VERSION && theirs.ui === mine) incompatible.value = { server: theirs.protocol, client: PROTOCOL_VERSION }; // same build, other protocol: reloading cannot help
-    if (!theirs?.ui || theirs.ui === mine) return;
-    const typing = [...document.querySelectorAll("textarea, input")].some((e) => (e as HTMLInputElement).value?.trim() && (e as HTMLInputElement).type !== "hidden");
-    if (typing && document.visibilityState === "visible") return; // checked again within a minute
-    location.reload();
+    const theirs = (await fetch("/api/version", { cache: "no-store" }).then((r) => (r.ok ? r.json() : undefined), () => undefined)) as { ui?: string; protocol?: number } | undefined;
+    const verdict = judgeBuild({ mine: document.querySelector('script[type="module"][src]')?.getAttribute("src"), theirs, clientProtocol: PROTOCOL_VERSION, typing: isTyping(), visible: document.visibilityState === "visible" });
+    if (typeof verdict === "object") incompatible.value = verdict.incompatible;
+    else if (verdict === "reload") location.reload();
+    // "wait": the person is typing; asked again within a minute
   }
   function connect() {
-    const proto = location.protocol === "https:" ? "wss" : "ws";
-    ws = new WebSocket(`${proto}://${location.host}/ws`);
-    let opened = false;
-    ws.onopen = () => {
-      void reloadIfNewBuild();
-      opened = true;
-      connected.value = true;
-      syncScope();
-    };
-    ws.onclose = async (e) => {
-      connected.value = false;
-      // 4401 = our token was revoked or rotated; a socket that never opened may be a refused login.
-      if (e.code === 4401 || !opened) {
-        const alive = await fetch("/api/me").then((r) => r.ok, () => true);
-        if (!alive) {
-          auth.value = "anonymous";
-          me.value = undefined;
-          return;
+    conn ??= new Connection({
+      url: () => `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`,
+      onConnected: (v) => (connected.value = v),
+      onOpen: () => {
+        void reloadIfNewBuild();
+        syncScope();
+      },
+      onMessage: (msg) => {
+        if (!isServerMessage(msg)) return void console.warn("maalem: ignored a message of an unknown type", (msg as { t?: unknown } | null)?.t);
+        onMessage(msg);
+      },
+      onClosed: async ({ code, opened }) => {
+        // 4401 = our token was revoked or rotated; a socket that never opened may be a refused login.
+        if (code === 4401 || !opened) {
+          const alive = await fetch("/api/me").then((r) => r.ok, () => true);
+          if (!alive) {
+            auth.value = "anonymous";
+            me.value = undefined;
+            return false;
+          }
         }
-      }
-      setTimeout(connect, 1500);
-    };
-    ws.onmessage = (m) => {
-      lastHeard = Date.now();
-      let msg: unknown;
-      try {
-        msg = JSON.parse(m.data);
-      } catch {
-        return;
-      }
-      if (!isServerMessage(msg)) return void console.warn("maalem: ignored a message of an unknown type", (msg as { t?: unknown } | null)?.t);
-      onMessage(msg);
-    };
+        return true;
+      },
+    });
+    conn.connect();
   }
 
-  // A tab put to sleep (or a laptop that slept) keeps a socket that looks open but is dead: the daemon went on working
-  // and nothing arrives. On waking, and every 20 s while visible, ask the daemon; no answer in 4 s means reconnect.
-  let lastHeard = Date.now();
-  function checkAlive() {
-    if (auth.value !== "ready") return;
-    if (!ws || ws.readyState > WebSocket.OPEN) return void (ws = undefined, connect()); // closed while we were not looking
-    if (ws.readyState !== WebSocket.OPEN) return;
-    const asked = Date.now();
-    send({ t: "ping" });
-    setTimeout(() => {
-      if (lastHeard >= asked || ws?.readyState !== WebSocket.OPEN) return;
-      // dead: do not wait for a close handshake that may never come; the cursors replay what was missed
-      const dead = ws;
-      dead.onclose = null;
-      dead.close();
-      connected.value = false;
-      connect();
-    }, 4000);
-  }
+  // A tab put to sleep (or a laptop that slept) keeps a socket that looks open but is dead (see Connection.checkAlive).
+  const checkAlive = () => auth.value === "ready" && conn?.checkAlive();
   if (typeof document !== "undefined") {
     document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && checkAlive());
     document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && void reloadIfNewBuild());
@@ -449,12 +422,13 @@ export const useMaalem = defineStore("maalem", () => {
   }
   async function logout() {
     await fetch("/api/logout", { method: "POST" }).catch(() => {});
-    ws?.close();
+    conn?.close();
+    conn = undefined;
     me.value = undefined;
     auth.value = "anonymous";
   }
   async function start() {
-    if (ws && ws.readyState <= WebSocket.OPEN) return; // already connected: the cookie was refreshed, the socket stays
+    if (conn && (conn.state === "open" || conn.state === "connecting")) return; // already connected: the cookie was refreshed, the socket stays
     auth.value = "ready";
     try {
       defaultRepo.value = ((await (await fetch("/api/config")).json()) as { defaultRepo: string }).defaultRepo;
