@@ -2,6 +2,7 @@
 // Client -> server messages are validated at runtime (zod); server -> client messages are typed.
 import { z } from "zod";
 import { agentId } from "./ids.js";
+import type { RelayLinkStatus } from "./relay.js";
 import type { CheckDef } from "./checks.js";
 import { LINK_KINDS, type ExternalSession, type SessionLink } from "./history.js";
 import type { Recipe } from "./recipes.js";
@@ -266,6 +267,9 @@ export const ClientMessage = z.discriminatedUnion("t", [
     body: z.string().max(1_000_000).optional(),
   }),
   /** Team management (admins only). The new token is shown once, to the admin who asked. */
+  /** Admin: attach this daemon to an account of a hosted service (shows a code to approve on its website). */
+  z.object({ t: z.literal("relay_connect"), url: z.string().trim().url().max(300) }),
+  z.object({ t: z.literal("relay_disconnect") }),
   z.object({ t: z.literal("user_create"), name: z.string().trim().min(1).max(60), email: z.string().trim().email().max(200).optional(), role: z.enum(["admin", "member"]).default("member") }),
   z.object({ t: z.literal("user_update"), id: z.string(), name: z.string().trim().min(1).max(60).optional(), email: z.string().trim().email().max(200).nullable().optional(), role: z.enum(["admin", "member"]).optional() }),
   z.object({ t: z.literal("user_rotate"), id: z.string() }),
@@ -553,7 +557,7 @@ export interface PermissionEventData {
 /** Every server message type, checked against `ServerMessage` by the compiler: a new message fails the build until it is listed here. */
 export const SERVER_MESSAGE_TYPES = {
   sessions: 1, event: 1, events: 1, repos: 1, workspaces: 1, quota: 1, tasks: 1, handoffs: 1, rules: 1, recipes: 1, links: 1, history: 1, checks: 1,
-  preview: 1, ext: 1, extensions: 1, settings: 1, container_logs: 1, api_spec: 1, api_response: 1, me: 1, users: 1, user_token: 1, delivery: 1,
+  preview: 1, ext: 1, extensions: 1, settings: 1, container_logs: 1, api_spec: 1, api_response: 1, me: 1, users: 1, user_token: 1, relay_status: 1, delivery: 1,
   contract: 1, diff: 1, agent_check_result: 1, clone_result: 1, search_result: 1, files: 1, dir_list: 1, repo_files: 1, repo_file: 1, file: 1,
   comments: 1, pong: 1, incompatible: 1, error: 1,
 } as const satisfies Record<ServerMessage["t"], 1>;
@@ -591,6 +595,8 @@ export type ServerMessage =
   | { t: "me"; user: UserInfo }
   | { t: "users"; list: UserInfo[] }
   | { t: "user_token"; userId: string; name: string; token: string }
+  /** Admins only: this daemon's link to the hosted service. */
+  | { t: "relay_status"; status: RelayLinkStatus }
   | { t: "delivery"; taskId: string; items: DeliveryItem[] }
   | { t: "contract"; taskId: string; versions: ContractVersion[] }
   | { t: "diff"; session: string; parts: { mount: string; diff: string; status: string }[] }

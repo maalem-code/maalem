@@ -127,6 +127,18 @@ describe("Hub relay fallback", () => {
   });
 });
 
+describe("Hub peer_close", () => {
+  test("the daemon ending a page's connection tells that page, and frames stop", async () => {
+    const { hub, aconn, dconn, app } = await world();
+    await hub.appMessage(app, { t: "connect", daemon: "d1" });
+    await hub.daemonMessage("d1", { t: "peer_close", peer: app, reason: "revoked" });
+    expect(aconn.last("peer_closed")).toEqual({ t: "peer_closed", daemon: "d1", reason: "revoked" });
+    await hub.appMessage(app, { t: "frame", daemon: "d1", data: "x" });
+    expect(dconn.kinds()).not.toContain("frame");
+    expect(aconn.last("error")).toMatchObject({ message: "connect first" });
+  });
+});
+
 describe("Hub removal", () => {
   test("removing a daemon cuts its connection and tells the pages", async () => {
     const { hub, dconn, aconn, app } = await world();

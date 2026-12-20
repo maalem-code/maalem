@@ -72,6 +72,11 @@ export class Hub {
         if (app?.peers.has(daemonId) && this.ice.relayFallback) app.conn.send({ t: "frame", daemon: daemonId, data: msg.data });
         break;
       }
+      case "peer_close": {
+        const app = this.apps.get(msg.peer);
+        if (app?.peers.delete(daemonId)) app.conn.send({ t: "peer_closed", daemon: daemonId, reason: msg.reason });
+        break;
+      }
       case "pong":
         break;
     }

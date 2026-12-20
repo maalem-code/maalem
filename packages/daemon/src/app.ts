@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import os from "node:os";
 import type { RepoInfo, ServerMessage, SettingDef, UserInfo, WorkspaceInfo } from "@maalem/protocol";
-import { CORE_SETTINGS, resolveSetting } from "@maalem/protocol";
+import { CORE_SETTINGS, PROTOCOL_VERSION, resolveSetting } from "@maalem/protocol";
 import type { WebSocket } from "ws";
 import { Team } from "./auth.js";
 import { BUILTIN, DEFAULT_AGENT } from "./builtin.js";
@@ -14,6 +14,7 @@ import { type ScopeLookup, scopeMessage } from "./scope.js";
 import { BudgetService } from "./budgets.js";
 import { WorkspaceService } from "./workspaces.js";
 import { ReviewService } from "./review-service.js";
+import { RelayClient, type PeerSocket } from "./relay-client.js";
 import { ChecksPolicy } from "./checks-policy.js";
 import { reactionsTo } from "./reactions.js";
 import { Session, type SessionServices } from "./session.js";
@@ -34,6 +35,10 @@ export interface App {
   sessionServices: SessionServices;
   /** The workspace's rules about checks (run on turn end, gate before landing a branch). */
   checksPolicy: ChecksPolicy;
+  /** The link to a hosted service (sign-in with GitHub, reaching this daemon from a phone). Off until an admin pairs it. */
+  relay: RelayClient;
+  /** The network layer says how a page arriving through the service is served (set by `main.ts`). */
+  setPeerAttach(fn: (sock: PeerSocket, user: UserInfo) => void): void;
   /** Review comments, sending them to the agent, and asking an agent to review. */
   review: ReviewService<Session, Session>;
   team: Team;
@@ -334,7 +339,24 @@ export async function createApp(opts: { port: number; defaultRepo: string }): Pr
     });
   }
 
+  const peerAttach: { fn?: (sock: PeerSocket, user: UserInfo) => void } = {};
+  const relay = new RelayClient({
+    dataDir: store.dataDir,
+    name: os.hostname() || "daemon",
+    version: `protocol-${PROTOCOL_VERSION}`,
+    briefs: () => [...sessions.values()].filter((s) => !s.reviewOf && s.state !== "closed").map((s) => ({ id: s.id, title: s.title || "(untitled)", state: s.state, agent: s.agentId, ...(s.workspaceId ? { workspace: s.workspaceId } : {}) })),
+    accountFor: (id) => {
+      const u = store.users.getUser(id);
+      return u && !u.revoked ? u : undefined;
+    },
+    attach: (sock, user) => peerAttach.fn?.(sock, user),
+    // the link's state is for admins only: it names the service and shows a pairing code
+    onStatus: (status) => {
+      for (const c of clients) if (who.get(c)?.role === "admin") send(c, { t: "relay_status", status });
+    },
+  });
   const app: App = {
+    relay, setPeerAttach: (fn) => void (peerAttach.fn = fn),
     port: opts.port, defaultRepo: opts.defaultRepo, store, sessionServices, checksPolicy, review, team, sessions, clients, who, coordinator, delivery, extHost, bootstrapToken,
     send, scopes, syncPage, broadcast, usersNow, pushUsers: () => broadcast({ t: "users", list: usersNow() }), settingSchema, settingsFor, pushSettings, dropUser,
     pushComments, pushHandoffs, pushContract, pushDelivery, pushRepos, pushWorkspaces, pushTasks, pushRules, pushChecks, pushRecipes, pushLinks, workspaceSetting, listSessions, sessionDirs,

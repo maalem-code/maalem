@@ -3,7 +3,7 @@ import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { ClientMessage, PROTOCOL_VERSION, type UserInfo } from "@maalem/protocol";
-import { WebSocketServer } from "ws";
+import { WebSocketServer, type WebSocket } from "ws";
 import { LoginLimiter, sessionCookie, tokenOf } from "./auth.js";
 import { createApp } from "./app.js";
 import { handlers, type Call } from "./handlers/index.js";
@@ -122,8 +122,11 @@ const wss = new WebSocketServer({
   },
 });
 
-wss.on("connection", (ws, req) => {
-  const me0 = upgraded.get(req)!;
+/**
+ * Serves one page over a socket, acting as `me0`: a WebSocket of this daemon's own address, or a page that arrived through the hosted
+ * service (then `ws` is a `PeerSocket`, which has the same surface as far as this code goes).
+ */
+function attachSocket(ws: WebSocket, me0: UserInfo) {
   clients.add(ws);
   who.set(ws, me0);
   store.users.touchUser(me0.id);
@@ -141,6 +144,7 @@ wss.on("connection", (ws, req) => {
   send(ws, { t: "workspaces", list: store.workspaces.listWorkspaces() });
   // sessions, tasks, handoffs and contracts follow once the page says which workspace it opened (`hello`)
   send(ws, app.settingsFor(me0));
+  if (me0.role === "admin") send(ws, { t: "relay_status", status: app.relay.status });
   void extHost.agents().then((agents) => send(ws, { t: "extensions", list: extHost.summaries(), agents }));
 
   ws.on("message", async (raw) => {
@@ -167,8 +171,14 @@ wss.on("connection", (ws, req) => {
       fail(err);
     }
   });
-});
+}
 
+
+wss.on("connection", (ws, req) => attachSocket(ws, upgraded.get(req)!));
+// pages that arrive through the hosted service are served the same way, as the account that paired this daemon
+app.setPeerAttach((sock, user) => attachSocket(sock as unknown as WebSocket, user));
+
+app.relay.start();
 server.listen(PORT, HOST, () => {
   if (!LOOPBACK) console.warn(`WARNING: listening on ${HOST}, not loopback. Tokens travel in clear text unless this sits behind an HTTPS reverse proxy (set X-Forwarded-Proto).`);
   if (app.bootstrapToken) {
@@ -186,6 +196,7 @@ async function shutdown() {
   const force = setTimeout(() => process.exit(1), 15_000);
   force.unref();
   await Promise.allSettled([...app.sessions.values()].map((s) => s.suspend()));
+  await app.relay.disconnect(false);
   await extHost.dispose();
   store.close();
   process.exit(0);

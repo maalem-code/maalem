@@ -1,0 +1,233 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { existsSync, mkdtempSync, readFileSync, statSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import type { SessionBrief, UserInfo } from "@maalem/protocol";
+import { PeerSocket, RelayClient, type RelayStatus, type RelayWs } from "./relay-client.js";
+
+class FakeWs implements RelayWs {
+  sent: Record<string, unknown>[] = [];
+  closedWith?: number;
+  onopen: RelayWs["onopen"] = null;
+  onmessage: RelayWs["onmessage"] = null;
+  onclose: RelayWs["onclose"] = null;
+  onerror: RelayWs["onerror"] = null;
+  constructor(public url: string, public headers: Record<string, string>) {}
+  send(d: string) { this.sent.push(JSON.parse(d)); }
+  close(code?: number) { this.closedWith = code; }
+  deliver(m: unknown) { this.onmessage?.({ data: JSON.stringify(m) }); }
+  drop(code = 1006) { this.onclose?.({ code }); }
+  kinds() { return this.sent.map((m) => m.t); }
+}
+
+const ana = { id: "u1", name: "Ana", role: "admin" } as UserInfo;
+let dir: string;
+beforeEach(() => void (dir = mkdtempSync(path.join(os.tmpdir(), "maalem-relay-client-"))));
+afterEach(() => void 0);
+
+function make(o: { briefs?: () => SessionBrief[]; account?: UserInfo | undefined; poll?: () => unknown } = {}) {
+  const sockets: FakeWs[] = [];
+  const statuses: RelayStatus[] = [];
+  const attached: { sock: PeerSocket; user: UserInfo }[] = [];
+  let briefs: SessionBrief[] = [{ id: "s1", title: "T", state: "idle", agent: "a" }];
+  const calls: string[] = [];
+  const client = new RelayClient({
+    dataDir: dir, name: "laptop", version: "9",
+    briefs: o.briefs ?? (() => briefs),
+    accountFor: (id) => ("account" in o ? o.account : id === "u1" ? ana : undefined),
+    attach: (sock, user) => void attached.push({ sock, user }),
+    onStatus: (s) => void statuses.push(s),
+    fetch: (async (url: string) => {
+      calls.push(String(url));
+      if (String(url).endsWith("/api/pair")) return Response.json({ code: "ABCD-EFGH", deviceSecret: "secretsecretsecret", verifyUrl: "http://relay.test/pair?code=ABCD-EFGH", expiresInSeconds: 600 });
+      return Response.json(o.poll ? o.poll() : { status: "pending" });
+    }) as unknown as typeof fetch,
+    makeSocket: (url, headers) => { const w = new FakeWs(url, headers); sockets.push(w); return w; },
+    pollMs: 5, retryMinMs: 5, retryMaxMs: 20, briefsMs: 10_000,
+  });
+  return { client, sockets, statuses, attached, calls, setBriefs: (b: SessionBrief[]) => void (briefs = b) };
+}
+const until = async (pred: () => boolean, ms = 2000) => { const end = Date.now() + ms; while (!pred()) { if (Date.now() > end) throw new Error("timeout"); await new Promise((r) => setTimeout(r, 5)); } };
+
+describe("RelayClient pairing", () => {
+  test("pair → the person approves → the token is kept (0600) and the daemon connects with it", async () => {
+    let approved = false;
+    const { client, sockets, statuses } = make({ poll: () => (approved ? { status: "approved", daemonId: "d1", daemonToken: "mld_tok" } : { status: "pending" }) });
+    const p = await client.pair("http://relay.test/", "u1");
+    expect(p).toEqual({ code: "ABCD-EFGH", verifyUrl: "http://relay.test/pair?code=ABCD-EFGH" });
+    expect(statuses.at(-1)).toMatchObject({ state: "pairing", code: "ABCD-EFGH" });
+    approved = true;
+    await until(() => sockets.length === 1);
+    expect(sockets[0]!.url).toBe("ws://relay.test/daemon/ws");
+    expect(sockets[0]!.headers.authorization).toBe("Bearer mld_tok");
+    const f = path.join(dir, "relay.json");
+    expect(JSON.parse(readFileSync(f, "utf8"))).toEqual({ url: "http://relay.test", token: "mld_tok", daemonId: "d1", asUserId: "u1" });
+    expect(statSync(f).mode & 0o777).toBe(0o600);
+    await client.disconnect(false);
+  });
+  test("an expired code is reported and nothing is saved", async () => {
+    const { client, statuses } = make({ poll: () => ({ status: "expired" }) });
+    await client.pair("http://relay.test", "u1");
+    await until(() => statuses.at(-1)?.state === "error");
+    expect(existsSync(path.join(dir, "relay.json"))).toBe(false);
+  });
+  test("a service address that is not http(s) is refused", async () => {
+    await expect(make().client.pair("ftp://x", "u1")).rejects.toThrow("must start with");
+  });
+  test("starting again cancels the first attempt", async () => {
+    const { client, calls } = make();
+    await client.pair("http://relay.test", "u1");
+    await client.pair("http://relay.test", "u1");
+    await client.disconnect();
+    const n = calls.length;
+    await new Promise((r) => setTimeout(r, 40));
+    expect(calls.length).toBe(n); // nobody is polling any more
+  });
+});
+
+describe("RelayClient connection", () => {
+  async function online(o: Parameters<typeof make>[0] = {}) {
+    const w = make({ ...o, poll: () => ({ status: "approved", daemonId: "d1", daemonToken: "mld_tok" }) });
+    await w.client.pair("http://relay.test", "u1");
+    await until(() => w.sockets.length === 1);
+    w.sockets[0]!.deliver({ t: "ready", daemonId: "d1", ice: { stun: [], relayFallback: true } });
+    return { ...w, ws: w.sockets[0]! };
+  }
+
+  test("ready → hello with the name, version and session summaries; status online", async () => {
+    const { client, ws, statuses } = await online();
+    expect(ws.sent[0]).toEqual({ t: "hello", name: "laptop", version: "9", sessions: [{ id: "s1", title: "T", state: "idle", agent: "a" }] });
+    expect(statuses.at(-1)).toEqual({ state: "online", url: "http://relay.test" });
+    await client.disconnect(false);
+  });
+  test("summaries are re-sent only when they change", async () => {
+    const { client, ws, setBriefs } = await online();
+    client.refreshBriefs();
+    expect(ws.kinds()).toEqual(["hello"]);
+    setBriefs([{ id: "s1", title: "T2", state: "working", agent: "a" }]);
+    client.refreshBriefs();
+    client.refreshBriefs();
+    expect(ws.sent.filter((m) => m.t === "sessions")).toHaveLength(1);
+    await client.disconnect(false);
+  });
+  test("a ping is answered", async () => {
+    const { client, ws } = await online();
+    ws.deliver({ t: "ping" });
+    expect(ws.kinds()).toContain("pong");
+    await client.disconnect(false);
+  });
+  test("a lost connection is retried with the saved token, and everything is said again", async () => {
+    const { client, sockets } = await online();
+    sockets[0]!.drop(1006);
+    await until(() => sockets.length === 2);
+    expect(sockets[1]!.headers.authorization).toBe("Bearer mld_tok");
+    sockets[1]!.deliver({ t: "ready", daemonId: "d1", ice: { stun: [], relayFallback: true } });
+    expect(sockets[1]!.kinds()).toEqual(["hello"]);
+    await client.disconnect(false);
+  });
+  test("being removed from the account on the service forgets the token and does not retry", async () => {
+    const { client, sockets, statuses } = await online();
+    sockets[0]!.drop(4001);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(sockets).toHaveLength(1);
+    expect(statuses.at(-1)).toMatchObject({ state: "error", message: expect.stringContaining("removed") });
+    expect(readFileSync(path.join(dir, "relay.json"), "utf8")).toBe("{}");
+    await client.disconnect(false);
+  });
+  test("start() reconnects a daemon that was paired before", async () => {
+    const first = await online();
+    await first.client.disconnect(false);
+    const second = make();
+    second.client.start();
+    expect(second.sockets).toHaveLength(1);
+    expect(second.sockets[0]!.headers.authorization).toBe("Bearer mld_tok");
+    await second.client.disconnect(false);
+    const none = make();
+    await none.client.disconnect(true);
+    const third = make();
+    third.client.start();
+    expect(third.sockets).toHaveLength(0); // forgotten: stays off
+  });
+  test("disconnect closes the socket and the pages, and forgets by default", async () => {
+    const { client, ws, attached } = await online();
+    ws.deliver({ t: "peer", peer: "p1", user: { id: "x", login: "ana" } });
+    const closed = new Promise<void>((r) => attached[0]!.sock.on("close", () => r()));
+    await client.disconnect();
+    await closed;
+    expect(ws.closedWith).toBe(1000);
+    expect(client.status).toEqual({ state: "off" });
+    expect(readFileSync(path.join(dir, "relay.json"), "utf8")).toBe("{}");
+  });
+});
+
+describe("RelayClient pages", () => {
+  async function online() {
+    const w = make({ poll: () => ({ status: "approved", daemonId: "d1", daemonToken: "mld_tok" }) });
+    await w.client.pair("http://relay.test", "u1");
+    await until(() => w.sockets.length === 1);
+    const ws = w.sockets[0]!;
+    ws.deliver({ t: "ready", daemonId: "d1", ice: { stun: [], relayFallback: true } });
+    return { ...w, ws };
+  }
+
+  test("a page that arrives gets a socket acting as the account that paired the daemon", async () => {
+    const { client, ws, attached } = await online();
+    ws.deliver({ t: "peer", peer: "p1", user: { id: "gh", login: "ana" } });
+    expect(attached).toHaveLength(1);
+    expect(attached[0]!.user.id).toBe("u1");
+    await client.disconnect(false);
+  });
+  test("what the daemon sends goes out as frames to that page; what the page sends comes in as messages", async () => {
+    const { client, ws, attached } = await online();
+    ws.deliver({ t: "peer", peer: "p1", user: { id: "gh", login: "ana" } });
+    const sock = attached[0]!.sock;
+    sock.send('{"t":"me"}');
+    expect(ws.sent.at(-1)).toEqual({ t: "frame", peer: "p1", data: '{"t":"me"}' });
+    const got: string[] = [];
+    sock.on("message", (b: Buffer) => got.push(String(b)));
+    ws.deliver({ t: "frame", peer: "p1", data: '{"t":"ping"}' });
+    ws.deliver({ t: "frame", peer: "nobody", data: "x" });
+    expect(got).toEqual(['{"t":"ping"}']);
+    await client.disconnect(false);
+  });
+  test("two pages are two sockets; one leaving closes only its own", async () => {
+    const { client, ws, attached } = await online();
+    ws.deliver({ t: "peer", peer: "p1", user: { id: "gh", login: "ana" } });
+    ws.deliver({ t: "peer", peer: "p2", user: { id: "gh", login: "ana" } });
+    ws.deliver({ t: "peer_gone", peer: "p1" });
+    expect(attached[0]!.sock.readyState).toBe(3);
+    expect(attached[1]!.sock.readyState).toBe(1);
+    attached[1]!.sock.send("still works");
+    expect(ws.sent.at(-1)).toMatchObject({ peer: "p2" });
+    await client.disconnect(false);
+  });
+  test("the daemon closing a page's socket tells that page why", async () => {
+    const { client, ws, attached } = await online();
+    ws.deliver({ t: "peer", peer: "p1", user: { id: "gh", login: "ana" } });
+    attached[0]!.sock.close(4401, "revoked");
+    expect(ws.sent.at(-1)).toEqual({ t: "peer_close", peer: "p1", reason: "revoked" });
+    attached[0]!.sock.send("after close"); // nothing goes out any more
+    expect(ws.sent.filter((m) => m.t === "frame")).toEqual([]);
+    await client.disconnect(false);
+  });
+  test("if the account the daemon acts as is gone, the page is refused", async () => {
+    const { client, ws, attached } = await (async () => {
+      const w = make({ account: undefined, poll: () => ({ status: "approved", daemonId: "d1", daemonToken: "mld_tok" }) });
+      await w.client.pair("http://relay.test", "u1");
+      await until(() => w.sockets.length === 1);
+      w.sockets[0]!.deliver({ t: "ready", daemonId: "d1", ice: { stun: [], relayFallback: true } });
+      return { ...w, ws: w.sockets[0]! };
+    })();
+    ws.deliver({ t: "peer", peer: "p1", user: { id: "gh", login: "ana" } });
+    expect(attached).toHaveLength(0);
+    expect(ws.sent.at(-1)).toMatchObject({ t: "peer_close", peer: "p1" });
+    await client.disconnect(false);
+  });
+  test("when the relay connection drops, every page's socket closes", async () => {
+    const { client, ws, attached } = await online();
+    ws.deliver({ t: "peer", peer: "p1", user: { id: "gh", login: "ana" } });
+    ws.drop(1006);
+    expect(attached[0]!.sock.readyState).toBe(3);
+    await client.disconnect(false);
+  });
+});

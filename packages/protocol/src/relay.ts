@@ -51,6 +51,8 @@ export const daemonToRelay = z.discriminatedUnion("t", [
   z.object({ t: z.literal("sessions"), list: z.array(sessionBrief).max(500) }),
   z.object({ t: z.literal("signal"), peer: peerId, data: signalData }),
   z.object({ t: z.literal("frame"), peer: peerId, data: frame }),
+  /** The daemon ended this page's connection (signed out, account revoked): the page is told why. */
+  z.object({ t: z.literal("peer_close"), peer: peerId, reason: z.string().max(200) }),
   z.object({ t: z.literal("pong") }),
 ]);
 export type DaemonToRelay = z.infer<typeof daemonToRelay>;
@@ -82,8 +84,16 @@ export type RelayToApp =
   | { t: "signal"; daemon: string; data: unknown }
   | { t: "frame"; daemon: string; data: string }
   | { t: "daemon_offline"; daemon: string }
+  | { t: "peer_closed"; daemon: string; reason: string }
   | { t: "error"; message: string }
   | { t: "ping" };
+
+/** What a daemon says about its link to the hosted service (admins see it in the settings). */
+export type RelayLinkStatus =
+  | { state: "off" }
+  | { state: "pairing"; code: string; verifyUrl: string; expiresAt: number }
+  | { state: "connecting" | "online"; url: string }
+  | { state: "error"; message: string; url?: string };
 
 /** `POST /api/pair`: a daemon asks to be attached to an account. */
 export const pairStart = z.object({ name: z.string().min(1).max(100) });

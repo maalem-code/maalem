@@ -55,6 +55,7 @@ export function scopeMessage(msg: ServerMessage, scope: string | undefined, look
     case "me":
     case "users":
     case "user_token":
+    case "relay_status":
     case "agent_check_result":
     case "clone_result":
     case "search_result":

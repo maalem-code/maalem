@@ -1,0 +1,291 @@
+import { EventEmitter } from "node:events";
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import type { PairPolled, PairStarted, RelayLinkStatus, RelayToDaemon, SessionBrief, UserInfo } from "@maalem/protocol";
+
+export type RelayStatus = RelayLinkStatus;
+
+interface Saved {
+  url: string;
+  token: string;
+  daemonId: string;
+  /** The local account that a person arriving through the service acts as: the one who paired the daemon. */
+  asUserId: string;
+}
+
+/** The part of a WebSocket the client uses (the global one fits). */
+export interface RelayWs {
+  send(data: string): void;
+  close(code?: number, reason?: string): void;
+  onopen: ((e: unknown) => void) | null;
+  onmessage: ((e: { data: unknown }) => void) | null;
+  onclose: ((e: { code: number; reason?: string }) => void) | null;
+  onerror: ((e: unknown) => void) | null;
+}
+
+/**
+ * What the daemon's connection handler sees of a page that arrived through the service: the surface of a `ws` socket that it uses.
+ * Bytes go to the page as relay frames and come back the same way.
+ */
+export class PeerSocket extends EventEmitter {
+  readonly OPEN = 1;
+  readyState = 1;
+  constructor(private readonly out: (data: string) => void, private readonly onClose: (code: number, reason: string) => void) {
+    super();
+  }
+  send(data: string | Buffer): void {
+    if (this.readyState === 1) this.out(String(data));
+  }
+  close(code = 1000, reason = ""): void {
+    if (this.readyState !== 1) return;
+    this.readyState = 3;
+    this.onClose(code, reason);
+    this.emit("close", code, Buffer.from(reason));
+  }
+  /** The page went away (it left, or the service dropped it). */
+  gone(): void {
+    if (this.readyState !== 1) return;
+    this.readyState = 3;
+    this.emit("close", 1001, Buffer.from("peer gone"));
+  }
+  ping(): void {}
+  terminate(): void {
+    this.gone();
+  }
+}
+
+export interface RelayClientDeps {
+  dataDir: string;
+  /** Shown to the person in their list of daemons. */
+  name: string;
+  version: string;
+  briefs(): SessionBrief[];
+  /** The local account with this id, if it exists and is not revoked. */
+  accountFor(userId: string): UserInfo | undefined;
+  /** Hand a page's socket to the daemon's connection handler, acting as `user`. */
+  attach(sock: PeerSocket, user: UserInfo): void;
+  onStatus(s: RelayStatus): void;
+  fetch?: typeof fetch;
+  makeSocket?(url: string, headers: Record<string, string>): RelayWs;
+  /** Time constants; tests make them small. */
+  pollMs?: number;
+  retryMinMs?: number;
+  retryMaxMs?: number;
+  briefsMs?: number;
+}
+
+const FILE = "relay.json";
+
+/**
+ * The daemon's side of the hosted service: attaches the daemon to an account (device pairing), keeps an outbound connection open
+ * (no port to open on this machine), publishes the sessions' summaries, and gives the daemon a socket for each page that connects.
+ * Everything stays off until someone with admin rights pairs it.
+ */
+export class RelayClient {
+  private saved: Saved | undefined;
+  private ws: RelayWs | undefined;
+  private peers = new Map<string, PeerSocket>();
+  private retry = 0;
+  private stopped = true;
+  private timers = new Set<ReturnType<typeof setTimeout>>();
+  private briefTimer: ReturnType<typeof setInterval> | undefined;
+  private lastBriefs = "";
+  private pairing: { cancelled: boolean } | undefined;
+  status: RelayStatus = { state: "off" };
+
+  constructor(private readonly d: RelayClientDeps) {
+    this.saved = this.load();
+  }
+
+  private file = () => path.join(this.d.dataDir, FILE);
+  private load(): Saved | undefined {
+    try {
+      const j = JSON.parse(readFileSync(this.file(), "utf8")) as Partial<Saved>;
+      return j.url && j.token && j.daemonId && j.asUserId ? (j as Saved) : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+  private persist(s: Saved | undefined) {
+    this.saved = s;
+    mkdirSync(this.d.dataDir, { recursive: true });
+    if (!s) return void (existsSync(this.file()) && writeFileSync(this.file(), "{}", { mode: 0o600 }));
+    writeFileSync(this.file(), JSON.stringify(s), { mode: 0o600 });
+    chmodSync(this.file(), 0o600);
+  }
+  private set(s: RelayStatus) {
+    this.status = s;
+    this.d.onStatus(s);
+  }
+  private later(fn: () => void, ms: number) {
+    const t = setTimeout(() => { this.timers.delete(t); fn(); }, ms);
+    this.timers.add(t);
+  }
+
+  /** At daemon start: reconnect if the daemon was paired. */
+  start(): void {
+    if (!this.saved) return;
+    this.stopped = false;
+    this.connect();
+  }
+
+  /** Attaches this daemon to an account. Returns what the person must open; the approval is awaited in the background. */
+  async pair(url: string, asUserId: string): Promise<{ code: string; verifyUrl: string }> {
+    if (!/^https?:\/\//.test(url)) throw new Error("the service address must start with https:// (or http:// for a local test)");
+    const base = url.replace(/\/+$/, "");
+    await this.disconnect(false);
+    const f = this.d.fetch ?? fetch;
+    const res = await f(`${base}/api/pair`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: this.d.name }) });
+    if (!res.ok) throw new Error(`the service refused the pairing (${res.status})`);
+    const started = (await res.json()) as PairStarted;
+    const token = { cancelled: false };
+    this.pairing = token;
+    this.set({ state: "pairing", code: started.code, verifyUrl: started.verifyUrl, expiresAt: Date.now() + started.expiresInSeconds * 1000 });
+    const poll = async () => {
+      if (token.cancelled) return;
+      try {
+        const r = await f(`${base}/api/pair/poll`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code: started.code, deviceSecret: started.deviceSecret }) });
+        const p = (await r.json()) as PairPolled;
+        if (token.cancelled) return;
+        if (p.status === "approved") {
+          this.pairing = undefined;
+          this.persist({ url: base, token: p.daemonToken, daemonId: p.daemonId, asUserId });
+          this.stopped = false;
+          this.retry = 0;
+          return this.connect();
+        }
+        if (p.status === "expired") {
+          this.pairing = undefined;
+          return this.set({ state: "error", message: "the pairing code expired or was refused: start again", url: base });
+        }
+      } catch {
+        /* the service is unreachable for a moment: keep asking until the code expires */
+      }
+      this.later(poll, this.d.pollMs ?? 3000);
+    };
+    this.later(poll, this.d.pollMs ?? 3000);
+    return { code: started.code, verifyUrl: started.verifyUrl };
+  }
+
+  /** Stops, closes every page's connection, and (by default) forgets the account. */
+  async disconnect(forget = true): Promise<void> {
+    this.stopped = true;
+    if (this.pairing) this.pairing.cancelled = true;
+    this.pairing = undefined;
+    for (const t of this.timers) clearTimeout(t);
+    this.timers.clear();
+    if (this.briefTimer) clearInterval(this.briefTimer);
+    this.briefTimer = undefined;
+    for (const p of this.peers.values()) p.gone();
+    this.peers.clear();
+    const ws = this.ws;
+    this.ws = undefined;
+    ws?.close(1000, "disconnected");
+    if (forget) this.persist(undefined);
+    this.set({ state: "off" });
+  }
+
+  /** Called when the sessions changed; a no-op when the summaries did not. */
+  refreshBriefs(): void {
+    if (this.status.state !== "online" || !this.ws) return;
+    const list = this.d.briefs();
+    const key = JSON.stringify(list);
+    if (key === this.lastBriefs) return;
+    this.lastBriefs = key;
+    this.send({ t: "sessions", list });
+  }
+
+  private send(m: unknown) {
+    try {
+      this.ws?.send(JSON.stringify(m));
+    } catch {
+      /* the socket is closing: the reconnect resends everything */
+    }
+  }
+
+  private connect(): void {
+    const s = this.saved;
+    if (!s || this.stopped) return;
+    this.set({ state: "connecting", url: s.url });
+    const url = `${s.url.replace(/^http/, "ws")}/daemon/ws`;
+    let ws: RelayWs;
+    try {
+      ws = this.d.makeSocket ? this.d.makeSocket(url, { authorization: `Bearer ${s.token}` }) : (new WebSocket(url, { headers: { authorization: `Bearer ${s.token}` } } as never) as unknown as RelayWs);
+    } catch (e) {
+      this.set({ state: "error", message: e instanceof Error ? e.message : String(e), url: s.url });
+      return this.reconnect();
+    }
+    this.ws = ws;
+    ws.onmessage = (e) => this.onMessage(ws, e.data);
+    ws.onerror = () => {};
+    ws.onclose = (e) => {
+      if (this.ws !== ws) return;
+      this.ws = undefined;
+      if (this.briefTimer) clearInterval(this.briefTimer);
+      this.briefTimer = undefined;
+      for (const p of this.peers.values()) p.gone();
+      this.peers.clear();
+      if (this.stopped) return;
+      if (e.code === 4001 || e.code === 4003) {
+        // removed from the account on the service: nothing to reconnect to
+        this.persist(undefined);
+        this.stopped = true;
+        return this.set({ state: "error", message: "this daemon was removed from the account", url: s.url });
+      }
+      this.set({ state: "connecting", url: s.url });
+      this.reconnect();
+    };
+  }
+
+  private reconnect() {
+    const wait = Math.min(this.d.retryMaxMs ?? 30_000, (this.d.retryMinMs ?? 1000) * 2 ** Math.min(this.retry++, 10));
+    this.later(() => this.connect(), wait);
+  }
+
+  private onMessage(ws: RelayWs, raw: unknown) {
+    let m: RelayToDaemon;
+    try {
+      m = JSON.parse(String(raw)) as RelayToDaemon;
+    } catch {
+      return;
+    }
+    switch (m.t) {
+      case "ready":
+        this.retry = 0;
+        this.lastBriefs = JSON.stringify(this.d.briefs());
+        this.send({ t: "hello", name: this.d.name, version: this.d.version, sessions: this.d.briefs() });
+        this.set({ state: "online", url: this.saved?.url ?? "" });
+        this.briefTimer = setInterval(() => this.refreshBriefs(), this.d.briefsMs ?? 5000);
+        break;
+      case "ping":
+        this.send({ t: "pong" });
+        break;
+      case "peer": {
+        const user = this.saved && this.d.accountFor(this.saved.asUserId);
+        if (!user) return void this.send({ t: "peer_close", peer: m.peer, reason: "the account this daemon acts as no longer exists" });
+        this.peers.get(m.peer)?.gone();
+        const sock = new PeerSocket(
+          (data) => this.send({ t: "frame", peer: m.peer, data }),
+          (_code, reason) => {
+            this.peers.delete(m.peer);
+            this.send({ t: "peer_close", peer: m.peer, reason: reason || "closed by the daemon" });
+          },
+        );
+        this.peers.set(m.peer, sock);
+        this.d.attach(sock, user);
+        break;
+      }
+      case "frame":
+        this.peers.get(m.peer)?.emit("message", Buffer.from(m.data));
+        break;
+      case "peer_gone":
+        this.peers.get(m.peer)?.gone();
+        this.peers.delete(m.peer);
+        break;
+      case "signal":
+        // WebRTC offers are answered by the transport layer when one is available; without it the page uses relayed frames
+        break;
+    }
+    void ws;
+  }
+}
