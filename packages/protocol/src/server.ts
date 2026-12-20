@@ -1,0 +1,69 @@
+// Server -> client messages (typed, and listed in SERVER_MESSAGE_TYPES so a new one cannot be forgotten).
+import type { RelayLinkStatus } from "./relay.js";
+import type { CheckDef } from "./checks.js";
+import type { ExternalSession, SessionLink } from "./history.js";
+import type { Recipe } from "./recipes.js";
+import type { ApprovalRule } from "./rules.js";
+import type { SettingDef, SettingValues } from "./settings.js";
+import type { AgentCheckStep, AgentSummary, ApiResult, ApiSpec, ContractVersion, DeliveryItem, ExtensionSummary, HandoffInfo, PreviewContainer, PreviewPort, QuotaPoolInfo, RepoInfo, ReviewComment, SearchHit, SessionEvent, SessionSummary, TaskInfo, UserInfo, WorkspaceInfo } from "./types.js";
+
+/** Every server message type, checked against `ServerMessage` by the compiler: a new message fails the build until it is listed here. */
+export const SERVER_MESSAGE_TYPES = {
+  sessions: 1, event: 1, events: 1, repos: 1, workspaces: 1, quota: 1, tasks: 1, handoffs: 1, rules: 1, recipes: 1, links: 1, history: 1, checks: 1,
+  preview: 1, ext: 1, extensions: 1, settings: 1, container_logs: 1, api_spec: 1, api_response: 1, me: 1, users: 1, user_token: 1, relay_status: 1, delivery: 1,
+  contract: 1, diff: 1, agent_check_result: 1, clone_result: 1, search_result: 1, files: 1, dir_list: 1, repo_files: 1, repo_file: 1, file: 1,
+  comments: 1, pong: 1, incompatible: 1, error: 1,
+} as const satisfies Record<ServerMessage["t"], 1>;
+
+/** What a page may safely hand to its message handler: an object whose `t` is a message type this version knows. */
+export function isServerMessage(x: unknown): x is ServerMessage {
+  return typeof x === "object" && x !== null && typeof (x as { t?: unknown }).t === "string" && Object.hasOwn(SERVER_MESSAGE_TYPES, (x as { t: string }).t);
+}
+
+export type ServerMessage =
+  | { t: "sessions"; list: SessionSummary[] }
+  | { t: "event"; session: string; ev: SessionEvent; replay?: boolean }
+  /** Replay in one message: a page that gets thousands of single events recomputes its state after each one. */
+  | { t: "events"; session: string; list: SessionEvent[]; replay: true }
+  | { t: "repos"; list: RepoInfo[] }
+  | { t: "workspaces"; list: WorkspaceInfo[] }
+  | { t: "quota"; pools: QuotaPoolInfo[] }
+  | { t: "tasks"; list: TaskInfo[] }
+  | { t: "handoffs"; list: HandoffInfo[] }
+  | { t: "rules"; list: ApprovalRule[] }
+  | { t: "recipes"; list: Recipe[] }
+  | { t: "links"; list: SessionLink[] }
+  | { t: "history"; agent: string; sessions: ExternalSession[]; error?: string }
+  | { t: "checks"; list: CheckDef[] }
+  | { t: "preview"; session: string; mine: PreviewPort[]; others: PreviewPort[]; docker: { ok: true; containers: PreviewContainer[] } | { ok: false; reason: string } }
+  /** A message from an extension's daemon half to its UI half. */
+  | { t: "ext"; ext: string; type: string; data?: unknown }
+  /** Extensions loaded by the daemon and the agents they provide. Sent on connection and when it changes. */
+  | { t: "extensions"; list: ExtensionSummary[]; agents: AgentSummary[] }
+  /** The registry, and what is set at each scope (the user layer is the receiver's own). */
+  | { t: "settings"; schema: SettingDef[]; application: SettingValues; user: SettingValues; workspaces: Record<string, SettingValues> }
+  | { t: "container_logs"; session: string; container: string; text: string }
+  | { t: "api_spec"; session: string; source: string; spec: ApiSpec }
+  | { t: "api_response"; session: string; id: string; result?: ApiResult; error?: string }
+  | { t: "me"; user: UserInfo }
+  | { t: "users"; list: UserInfo[] }
+  | { t: "user_token"; userId: string; name: string; token: string }
+  /** Admins only: this daemon's link to the hosted service. */
+  | { t: "relay_status"; status: RelayLinkStatus }
+  | { t: "delivery"; taskId: string; items: DeliveryItem[] }
+  | { t: "contract"; taskId: string; versions: ContractVersion[] }
+  | { t: "diff"; session: string; parts: { mount: string; diff: string; status: string }[] }
+  /** `changed`: files that differ from where the session started ("A" added or untracked, "M" modified), same path spelling as `files`. */
+  | { t: "agent_check_result"; id: string; agent: string; ok: boolean; steps: AgentCheckStep[]; reply?: string }
+  | { t: "clone_result"; url: string; repoId?: string; error?: string }
+  | { t: "search_result"; id: string; hits: SearchHit[]; truncated: boolean; error?: string }
+  | { t: "files"; session: string; files: string[]; changed?: Record<string, "A" | "M"> }
+  | { t: "dir_list"; path: string; parent: string | null; home: string; isRepo: boolean; entries: { name: string; isRepo: boolean }[] }
+  | { t: "repo_files"; repo: string; files: string[]; changed: Record<string, "A" | "M"> }
+  | { t: "repo_file"; repo: string; path: string; content: string; truncated: boolean; binary: boolean }
+  | { t: "file"; session: string; path: string; content: string; truncated: boolean; binary: boolean }
+  | { t: "comments"; session: string; list: ReviewComment[] }
+  | { t: "pong" }
+  /** Answer to a `hello` whose protocol version is not the daemon's: nothing else is sent to that page. */
+  | { t: "incompatible"; server: number; client: number }
+  | { t: "error"; message: string };
