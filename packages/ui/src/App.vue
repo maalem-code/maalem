@@ -17,6 +17,7 @@ function commitRename() {
   if (title && title !== st.sessions.find((s) => s.id === id)?.title) st.renameSession(id, title);
 }
 import LoginView from "@/components/LoginView.vue";
+import RelayDaemons from "@/components/RelayDaemons.vue";
 import TeamView from "@/components/TeamView.vue";
 import SettingsView from "@/components/SettingsView.vue";
 import WorkspaceView from "@/components/WorkspaceView.vue";
@@ -128,6 +129,7 @@ onBeforeUnmount(() => removeEventListener("keydown", onKey));
     </div>
     <ContextMenu />
     <div v-if="store.auth === 'checking'" class="grid h-full place-items-center text-sm text-muted-foreground">…</div>
+    <RelayDaemons v-else-if="store.auth === 'daemons'" />
     <LoginView v-else-if="store.auth === 'anonymous'" />
     <!-- phone: one thing at a time, a bottom bar for the lists -->
     <div v-else-if="isMobile" class="flex h-full min-h-0 min-w-0 flex-col">

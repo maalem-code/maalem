@@ -13,6 +13,8 @@ import { MemoryStore } from "../packages/relay/src/store.js";
 import { discoverReflexive, startStunServer } from "../packages/relay/src/stun.js";
 
 const DAEMON_PORT = 4396;
+const RELAY_PORT = 4394;
+const HOLD = process.argv.includes("--hold"); // leave everything running so a browser can be pointed at it
 const root = mkdtempSync(path.join(os.tmpdir(), "maalem-relay-e2e-"));
 const t0 = Date.now();
 const log = (...a: unknown[]) => console.log(`[${((Date.now() - t0) / 1000).toFixed(1)}s]`, ...a);
@@ -35,6 +37,7 @@ const until = async <T>(f: () => T | undefined | Promise<T | undefined>, what: s
 let ghUser = { id: 7, login: "ana", name: "Ana", avatar_url: "" };
 const gh = Bun.serve({ port: 0, async fetch(req) {
   const u = new URL(req.url);
+  if (u.pathname === "/authorize") return Response.redirect(`${u.searchParams.get("redirect_uri")}?code=good&state=${u.searchParams.get("state")}`, 302);
   if (u.pathname === "/token") return Response.json({ access_token: "gho_ok" });
   if (u.pathname === "/user") return Response.json(ghUser);
   return new Response("", { status: 404 });
@@ -45,7 +48,7 @@ const store = new MemoryStore();
 const stun = await startStunServer(0, "127.0.0.1");
 let relayBase = "";
 const relay = startRelayServer({
-  config: { port: 0, publicUrl: "http://127.0.0.1:0", github: { clientId: "c", clientSecret: "s" }, sessionSecret: "e2e-secret", mongoUri: undefined, mongoDb: undefined, ice: { stun: [`stun:127.0.0.1:${stun.port}`], relayFallback: true }, stunPort: 0 },
+  config: { port: RELAY_PORT, publicUrl: `http://127.0.0.1:${RELAY_PORT}`, uiDir: path.resolve("packages/ui/dist"), github: { clientId: "c", clientSecret: "s" }, sessionSecret: "e2e-secret", mongoUri: undefined, mongoDb: undefined, ice: { stun: [`stun:127.0.0.1:${stun.port}`], relayFallback: true }, stunPort: 0 },
   store,
   github: new GithubOAuth({ clientId: "c", clientSecret: "s", authorizeUrl: `http://127.0.0.1:${gh.port}/authorize`, tokenUrl: `http://127.0.0.1:${gh.port}/token`, apiUrl: `http://127.0.0.1:${gh.port}` }),
 });
@@ -140,6 +143,19 @@ try {
   bob.ws.close();
   page.ws.close();
   admin.ws.close();
+  if (HOLD) {
+    // pair again so a browser has a daemon to open
+    const a2 = open(`ws://127.0.0.1:${DAEMON_PORT}/ws`, { authorization: `Bearer ${ownerToken}` });
+    await a2.ready;
+    a2.send({ t: "relay_connect", url: relayBase });
+    const p2 = await until(() => a2.got.find((m) => m.t === "relay_status" && m.status.state === "pairing"), "second pairing");
+    ghUser = { id: 7, login: "ana", name: "Ana", avatar_url: "" };
+    const c2 = await signIn();
+    await fetch(`${relayBase}/pair`, { method: "POST", headers: { cookie: c2, "content-type": "application/x-www-form-urlencoded" }, body: `code=${p2.status.code}` });
+    await until(() => a2.got.find((m) => m.t === "relay_status" && m.status.state === "online"), "online again", 20_000);
+    console.log(`HOLDING: open ${relayBase}/ (GitHub is faked); Ctrl-C to stop`);
+    await new Promise(() => {});
+  }
 } catch (e) {
   failures++;
   log("ERROR", e instanceof Error ? e.message : e);

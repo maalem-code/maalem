@@ -14,9 +14,24 @@ peer to peer between the person's page and their daemon.
 | Sign-in | GitHub OAuth web flow, identity only (`read:user`, no repository access). A signed, HttpOnly cookie carries the session. |
 | Pairing | Device-flow style: the daemon asks for a code (`ABCD-EFGH`), a signed-in person approves it on the website, the daemon collects its token (shown once; only its SHA-256 is stored). |
 | Presence | Each daemon keeps a WebSocket (`/daemon/ws`, bearer token) and pushes its session summaries. Pages (`/app/ws`, cookie) get the list of their daemons live. |
-| Signalling | The service forwards WebRTC offers, answers and ICE candidates between a page and its daemon (accounts only reach their own daemons). |
+| Signalling | The service forwards signalling messages (offers, answers, ICE candidates) between a page and its daemon (accounts only reach their own daemons). Nothing uses them yet. |
 | STUN | Built-in UDP server (RFC 5389 Binding), so the two ends learn their public address and port. |
-| Relay fallback | When no direct connection can be made, frames can go through the service (`RELAY_FALLBACK=off` forbids it). Frames are opaque to the service but **not end-to-end encrypted**: whoever runs the service could read them. |
+| Relay | Frames of the daemon's own protocol go through the service (`RELAY_FALLBACK=off` forbids it, which today means no remote access). Not end-to-end encrypted: whoever runs the service could read them. |
+
+## Using it
+
+1. On the daemon (admin): Settings → Application → *Hosted service*, enter the service address, *Attach*. A code appears with a link.
+2. Open the link, sign in with GitHub, approve the code. The daemon connects (outbound only) and shows *online*.
+3. From the phone, open the service's address, sign in with GitHub, pick the daemon: the page is the same Maalem UI, served by the
+   service (`RELAY_UI`, the repository's `packages/ui/dist` by default), talking to the daemon through relayed frames.
+
+The daemon serves such a page as the account that paired it. Detach from the same settings section (or remove the daemon on the service).
+
+## Status of the pieces
+
+- Page ⇄ daemon traffic currently always goes through the service's relay (frames over WebSocket). The signalling messages and the STUN
+  server are in place for a direct WebRTC connection, but no WebRTC stack is wired in the daemon yet, so there is no direct path.
+- That means the service can read the traffic (it is TLS to the service on both sides, not end-to-end). Host it yourself, or do not use it for work you would not show its operator.
 
 ## Running it
 
@@ -29,7 +44,7 @@ export MONGODB_URI=mongodb://localhost:27017/maalem_relay
 bun run relay
 ```
 
-Optional: `PORT` (8080), `RELAY_STUN_PORT` (3478, `0` turns the built-in STUN server off), `RELAY_STUN_URLS` (comma-separated, replaces the
+Optional: `RELAY_UI` (folder of the UI build to serve), `PORT` (8080), `RELAY_STUN_PORT` (3478, `0` turns the built-in STUN server off), `RELAY_STUN_URLS` (comma-separated, replaces the
 built-in one in what peers are told, for example `stun:stun.example.com:3478`), `RELAY_FALLBACK=off`, `MONGODB_DB`.
 Without `MONGODB_URI` everything is kept in memory (tries it out, forgets it all at restart).
 

@@ -1,4 +1,7 @@
 import { randomBytes } from "node:crypto";
+import { existsSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import type { IceConfig } from "@maalem/protocol";
 
 export interface RelayConfig {
@@ -13,6 +16,14 @@ export interface RelayConfig {
   ice: IceConfig;
   /** UDP port of the built-in STUN server; 0 turns it off (when a STUN server is run elsewhere and listed in `ice.stun`). */
   stunPort: number;
+  /** The built UI to serve to signed-in people (`RELAY_UI`; the repository's own build when it exists). Without it, a plain landing page. */
+  uiDir?: string;
+}
+
+/** The UI build of this repository, when running from a checkout that has built it. */
+function defaultUi(): string | undefined {
+  const d = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../ui/dist");
+  return existsSync(path.join(d, "index.html")) ? d : undefined;
 }
 
 const need = (env: Record<string, string | undefined>, k: string): string => {
@@ -31,6 +42,7 @@ export function configFromEnv(env: Record<string, string | undefined> = process.
   const stun = (env.RELAY_STUN_URLS ?? (stunPort ? `stun:${host}:${stunPort}` : "")).split(",").map((s) => s.trim()).filter(Boolean);
   const secret = env.RELAY_SESSION_SECRET?.trim();
   if (!secret && publicUrl.startsWith("https://")) throw new Error("RELAY_SESSION_SECRET is required behind https (a random secret would sign out everybody at each restart)");
+  const uiDir = env.RELAY_UI?.trim() ? path.resolve(env.RELAY_UI.trim()) : defaultUi();
   return {
     port: Number(env.PORT ?? 8080),
     publicUrl,
@@ -40,5 +52,6 @@ export function configFromEnv(env: Record<string, string | undefined> = process.
     mongoDb: env.MONGODB_DB?.trim() || undefined,
     ice: { stun, relayFallback: env.RELAY_FALLBACK !== "off" },
     stunPort,
+    ...(uiDir ? { uiDir } : {}),
   };
 }

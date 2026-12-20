@@ -1,10 +1,12 @@
 import { appToRelay, daemonToRelay, pairPoll, pairStart, type RelayToApp, type RelayToDaemon } from "@maalem/protocol";
 import { randomBytes } from "node:crypto";
+import { PROTOCOL_VERSION } from "@maalem/protocol";
 import type { RelayConfig } from "./config.js";
 import { parseCookies, safeEqual, sha256, sign, verify } from "./crypto.js";
 import type { GithubOAuth } from "./github.js";
 import { Hub, type Conn } from "./hub.js";
 import { page } from "./pages.js";
+import { UiFiles } from "./ui.js";
 import { Pairing } from "./pairing.js";
 import type { RelayStore, UserDoc } from "./store.js";
 
@@ -48,6 +50,7 @@ export function startRelayServer(o: { config: RelayConfig; store: RelayStore; gi
   const secure = config.publicUrl.startsWith("https://");
   const tooMany = limiter(30, 60_000, now);
   const redirectUri = `${config.publicUrl}/auth/github/callback`;
+  const ui = config.uiDir ? new UiFiles(config.uiDir) : undefined;
 
   const cookie = (name: string, value: string, maxAgeS: number) => `${name}=${encodeURIComponent(value)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeS}${secure ? "; Secure" : ""}`;
   const json = (body: unknown, status = 200, headers: Record<string, string> = {}) => Response.json(body, { status, headers: { "cache-control": "no-store", ...headers } });
@@ -101,8 +104,16 @@ export function startRelayServer(o: { config: RelayConfig; store: RelayStore; gi
         if (p === "/auth/logout" && req.method === "POST") return redirect("/", cookie(SESSION_COOKIE, "", 0));
 
         // --- website -----------------------------------------------------------------------
+        if (ui && req.method === "GET") {
+          // the UI build: its assets are public, the page itself only for a signed-in person
+          const asset = await ui.file(p);
+          if (asset) return asset;
+          if (p === "/api/version") return json({ ui: await ui.buildId(), protocol: PROTOCOL_VERSION, relay: true });
+        }
         if (p === "/" && req.method === "GET") {
           const u = await userOf(req);
+          const index = u && ui ? await ui.index() : undefined;
+          if (index) return new Response(index, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
           return u
             ? page("Maalem", `<p>Signed in as <b>${esc(u.login)}</b>.</p><div id="app"></div><form method="post" action="/auth/logout"><button>Sign out</button></form><script type="module" src="/app.js"></script>`)
             : page("Maalem", `<p>Sign in to find your daemons and their sessions from your phone.</p><p><a class="btn" href="/auth/github">Sign in with GitHub</a></p>`);
@@ -131,7 +142,7 @@ export function startRelayServer(o: { config: RelayConfig; store: RelayStore; gi
         // --- API for the signed-in person --------------------------------------------------
         if (p === "/api/me" && req.method === "GET") {
           const u = await userOf(req);
-          return u ? json({ user: { id: u.id, login: u.login, name: u.name, avatarUrl: u.avatarUrl }, ice: config.ice }) : json({ error: "not signed in" }, 401);
+          return u ? json({ relay: true, user: { id: u.id, login: u.login, name: u.name, avatarUrl: u.avatarUrl }, ice: config.ice }) : json({ error: "not signed in" }, 401);
         }
         if (p === "/api/daemons" && req.method === "GET") {
           const u = await userOf(req);

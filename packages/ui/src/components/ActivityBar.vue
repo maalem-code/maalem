@@ -57,7 +57,7 @@ function itemMenu(e: MouseEvent, key: string, label: string) {
 const overflow = (e: MouseEvent) => openMenu(e, hiddenItems.value.map((h) => ({ label: t("activityBar.show", { label: h.label }), action: () => showItem(h.key) })));
 const online = computed(() => store.users.filter((u) => u.online).length);
 const initial = computed(() => (store.me?.name ?? "?").trim().charAt(0).toUpperCase());
-const accountMenu = (e: MouseEvent) => openMenu(e, [{ label: t("activityBar.signedIn", { name: store.me?.name ?? "" }), disabled: true, action: () => {} }, { separator: true }, { label: t("activityBar.logout"), action: () => store.logout() }]);
+const accountMenu = (e: MouseEvent) => openMenu(e, [{ label: t("activityBar.signedIn", { name: store.me?.name ?? "" }), disabled: true, action: () => {} }, { separator: true }, ...(store.relay ? [{ label: t("relay.back"), action: () => store.leaveDaemon() }] : []), { label: t("activityBar.logout"), action: () => store.logout() }]);
 const pageBtn = (kind: string) => cn('relative grid size-10 place-items-center rounded-md text-muted-foreground transition-colors hover:text-foreground', store.view.kind === kind && 'text-foreground before:absolute before:inset-y-2 before:left-0 before:w-0.5 before:rounded before:bg-primary');
 </script>
 

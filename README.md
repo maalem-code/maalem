@@ -9,7 +9,7 @@
 > Status: early, pre-1.0.
 
 Supervise coding agents (ACP) instead of coding: a session = a git worktree, diff review, coordination between sessions, delivery per task.
-Architecture, security and limits: [SPIKE.md](SPIKE.md). Agents (Claude Code, any ACP CLI) and the Android emulator are extensions: see [docs/EXTENSIONS.md](docs/EXTENSIONS.md).
+Architecture, security and limits: [SPIKE.md](SPIKE.md). Reaching your sessions from a phone through a service you host yourself (GitHub sign-in, MongoDB, STUN): [docs/RELAY.md](docs/RELAY.md). Agents (Claude Code, any ACP CLI) and the Android emulator are extensions: see [docs/EXTENSIONS.md](docs/EXTENSIONS.md).
 
 ## Try it locally
 

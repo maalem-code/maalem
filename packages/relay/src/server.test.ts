@@ -1,3 +1,6 @@
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { RelayConfig } from "./config.js";
 import { GithubOAuth } from "./github.js";
@@ -21,9 +24,9 @@ beforeAll(() => {
 afterAll(() => gh.stop(true));
 
 const PUBLIC = "http://relay.test";
-function boot(o: { relay?: boolean } = {}) {
+function boot(o: { relay?: boolean; uiDir?: string } = {}) {
   const store = new MemoryStore();
-  const config: RelayConfig = { port: 0, publicUrl: PUBLIC, github: { clientId: "cid", clientSecret: "sec" }, sessionSecret: "test-secret", mongoUri: undefined, mongoDb: undefined, ice: { stun: ["stun:relay.test:3478"], relayFallback: o.relay ?? true }, stunPort: 0 };
+  const config: RelayConfig = { port: 0, publicUrl: PUBLIC, github: { clientId: "cid", clientSecret: "sec" }, sessionSecret: "test-secret", mongoUri: undefined, mongoDb: undefined, ice: { stun: ["stun:relay.test:3478"], relayFallback: o.relay ?? true }, stunPort: 0, ...(o.uiDir ? { uiDir: o.uiDir } : {}) };
   const github = new GithubOAuth({ clientId: "cid", clientSecret: "sec", authorizeUrl: `http://127.0.0.1:${gh.port}/authorize`, tokenUrl: `http://127.0.0.1:${gh.port}/token`, apiUrl: `http://127.0.0.1:${gh.port}` });
   const server = startRelayServer({ config, store, github });
   return { server, store, base: `http://127.0.0.1:${server.port}` };
@@ -249,6 +252,43 @@ describe("WebSockets", () => {
     expect(daemon.got.some((m) => m.t === "frame")).toBe(false);
     app.ws.close();
     daemon.ws.close();
+    server.stop();
+  });
+});
+
+describe("the UI build", () => {
+  function fakeUi() {
+    const dir = mkdtempSync(path.join(os.tmpdir(), "relay-ui-"));
+    mkdirSync(path.join(dir, "assets"));
+    writeFileSync(path.join(dir, "index.html"), '<html><script type="module" src="/assets/index-abc.js"></script>UI</html>');
+    writeFileSync(path.join(dir, "assets", "index-abc.js"), "console.log(1)");
+    writeFileSync(path.join(dir, "secret.txt"), "nope");
+    return dir;
+  }
+  test("signed in: the UI at /, assets public, build id for the self-reload check", async () => {
+    const { server, base } = boot({ uiDir: fakeUi() });
+    expect(await (await fetch(`${base}/`)).text()).toContain("Sign in with GitHub"); // not signed in: the landing page, not the UI
+    const { cookie } = await signIn(base);
+    expect(await (await fetch(`${base}/`, { headers: { cookie } })).text()).toContain(">UI<");
+    const asset = await fetch(`${base}/assets/index-abc.js`);
+    expect(asset.status).toBe(200);
+    expect(asset.headers.get("content-type")).toContain("javascript");
+    const v = await (await fetch(`${base}/api/version`)).json();
+    expect(v).toEqual({ ui: "/assets/index-abc.js", protocol: 1, relay: true });
+    expect((await (await fetch(`${base}/api/me`, { headers: { cookie } })).json()).relay).toBe(true);
+    server.stop();
+  });
+  test("paths cannot leave the folder, and unknown files are 404", async () => {
+    const { server, base } = boot({ uiDir: fakeUi() });
+    expect((await fetch(`${base}/assets/..%2f..%2fetc%2fpasswd.txt`)).status).toBe(404);
+    expect((await fetch(`${base}/assets/missing.js`)).status).toBe(404);
+    server.stop();
+  });
+  test("without a UI build the service still works (landing page)", async () => {
+    const { server, base } = boot();
+    const { cookie } = await signIn(base);
+    expect(await (await fetch(`${base}/`, { headers: { cookie } })).text()).toContain("Signed in as");
+    expect((await fetch(`${base}/api/version`)).status).toBe(404);
     server.stop();
   });
 });

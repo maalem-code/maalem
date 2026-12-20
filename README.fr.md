@@ -5,7 +5,7 @@
 [English](README.md) · **Français**
 
 Superviser des agents de code (ACP) au lieu de coder : une session = un worktree git, relecture des diffs, coordination entre sessions, livraison par tâche.
-Détails d'architecture, sécurité et limites : [SPIKE.md](SPIKE.md). Les agents (Claude Code, toute CLI ACP) et l'émulateur Android sont des extensions : voir [docs/EXTENSIONS.md](docs/EXTENSIONS.md) (en anglais).
+Détails d'architecture, sécurité et limites : [SPIKE.md](SPIKE.md). Les agents (Claude Code, toute CLI ACP) et l'émulateur Android sont des extensions : voir [docs/EXTENSIONS.md](docs/EXTENSIONS.md) (en anglais). Retrouver vos sessions depuis un téléphone via un service que vous hébergez (connexion GitHub, MongoDB, STUN) : [docs/RELAY.md](docs/RELAY.md) (en anglais).
 
 ## Essayer en local
 

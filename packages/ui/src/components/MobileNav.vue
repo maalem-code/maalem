@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { CircleHelp, Ellipsis, History, FolderTree, Gauge, ListChecks, LogOut, MessagesSquare, Settings, Users, X, type LucideIcon } from "@lucide/vue";
+import { CircleHelp, Ellipsis, History, Laptop, FolderTree, Gauge, ListChecks, LogOut, MessagesSquare, Settings, Users, X, type LucideIcon } from "@lucide/vue";
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 import { activityItems } from "@/extensions/host";
@@ -71,6 +71,7 @@ const online = computed(() => store.users.filter((u) => u.online).length);
         <button type="button" class="flex min-h-12 items-center gap-3 rounded-lg px-3 text-left text-sm active:bg-accent" @click="page(() => store.showUsage())"><Gauge class="size-5 text-muted-foreground" />{{ t("nav.usage") }}</button>
         <button type="button" class="flex min-h-12 items-center gap-3 rounded-lg px-3 text-left text-sm active:bg-accent" @click="page(() => store.showTeam())"><Users class="size-5 text-muted-foreground" />{{ t("nav.team") }}<span v-if="online" class="ml-auto text-xs text-muted-foreground">{{ t("nav.teamOnline", { count: online }) }}</span></button>
         <button type="button" class="flex min-h-12 items-center gap-3 rounded-lg px-3 text-left text-sm active:bg-accent" @click="page(() => store.showSettings())"><Settings class="size-5 text-muted-foreground" />{{ t("nav.settings") }}</button>
+        <button v-if="store.relay" type="button" class="flex min-h-12 items-center gap-3 rounded-lg px-3 text-left text-sm active:bg-accent" @click="store.leaveDaemon()"><Laptop class="size-5 text-muted-foreground" />{{ t("relay.back") }}</button>
         <button type="button" class="flex min-h-12 items-center gap-3 rounded-lg px-3 text-left text-sm active:bg-accent" @click="store.logout()"><LogOut class="size-5 text-muted-foreground" />{{ t("nav.logout") }}</button>
       </div>
     </div>

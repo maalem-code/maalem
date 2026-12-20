@@ -3,6 +3,8 @@ import type { ExternalSession, LinkEnd, LinkKind, SessionLink, AgentCheckStep, S
 import { mobileDetail } from "@/lib/mobile";
 import { isTyping, judgeBuild, shouldReloadForProtocol } from "@/lib/buildcheck";
 import { Connection } from "@/lib/connection";
+import { RelaySocket } from "@/lib/relaysocket";
+import type { RelayDaemonInfo, RelayLinkStatus, RelayUserInfo } from "@maalem/protocol";
 import { createSessionLog } from "@/lib/sessionlog";
 import { createSeen } from "@/lib/seen";
 import { createRpc } from "@/lib/rpc";
@@ -59,7 +61,16 @@ export const useMaalem = defineStore("maalem", () => {
   /** What the main panel shows: the selected session, a task page, or the repository list. */
   const view = ref<{ kind: "session" } | { kind: "task"; id: string } | { kind: "workspace" } | { kind: "team" } | { kind: "settings" } | { kind: "race"; id: string } | { kind: "usage" } | { kind: "help" } | { kind: "history" } | { kind: "ext"; key: string } | { kind: "audit"; scope: { session: string } | { task: string } }>({ kind: "session" });
   // accounts
-  const auth = ref<"checking" | "anonymous" | "ready">("checking");
+  const auth = ref<"checking" | "anonymous" | "daemons" | "ready">("checking");
+  /** Set when this page is served by the hosted service: the signed-in person and their daemons (the page then reaches one daemon through the service). */
+  const relay = ref<{ user: RelayUserInfo; daemons: RelayDaemonInfo[] }>();
+  /** This daemon's own link to a hosted service (admins only receive it). */
+  const relayLink = ref<RelayLinkStatus>({ state: "off" });
+  const connectRelay = (url: string) => send({ t: "relay_connect", url });
+  const disconnectRelay = () => send({ t: "relay_disconnect" });
+  const RELAY_KEY = "maalem.relayDaemon";
+  let relayDaemon: string | undefined;
+  let relayTimer: ReturnType<typeof setInterval> | undefined;
   const loginError = ref("");
   const me = ref<UserInfo>();
   const users = ref<UserInfo[]>([]);
@@ -253,6 +264,9 @@ export const useMaalem = defineStore("maalem", () => {
       case "users":
         users.value = msg.list;
         break;
+      case "relay_status":
+        relayLink.value = msg.status;
+        break;
       case "user_token":
         issued.value = { userId: msg.userId, name: msg.name, token: msg.token };
         // our own token changed: the cookie is stale, sign in again with the new one
@@ -333,8 +347,10 @@ export const useMaalem = defineStore("maalem", () => {
     // "wait": the person is typing; asked again within a minute
   }
   function connect() {
+    const viaDaemon = relayDaemon;
     conn ??= new Connection({
-      url: () => `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`,
+      url: () => `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}${viaDaemon ? "/app/ws" : "/ws"}`,
+      ...(viaDaemon ? { makeSocket: (u: string) => new RelaySocket(u, viaDaemon) } : {}),
       onConnected: (v) => (connected.value = v),
       onOpen: () => {
         void reloadIfNewBuild();
@@ -349,6 +365,7 @@ export const useMaalem = defineStore("maalem", () => {
         if (code === 4401 || !opened) {
           const alive = await fetch("/api/me").then((r) => r.ok, () => true);
           if (!alive) {
+            if (relay.value) return void (location.href = "/auth/github"), false; // the service's cookie expired: sign in with GitHub again
             auth.value = "anonymous";
             me.value = undefined;
             return false;
@@ -381,7 +398,45 @@ export const useMaalem = defineStore("maalem", () => {
     await start();
     return true;
   }
+  async function refreshDaemons() {
+    const r = await fetch("/api/daemons").catch(() => undefined);
+    if (r?.status === 401) return void (location.href = "/auth/github");
+    if (r?.ok && relay.value) relay.value.daemons = ((await r.json()) as { daemons: RelayDaemonInfo[] }).daemons;
+  }
+  function chooseDaemon(id: string) {
+    relayDaemon = id;
+    sessionStorage.setItem(RELAY_KEY, id);
+    conn?.close();
+    conn = undefined;
+    auth.value = "ready";
+    connect();
+  }
+  /** Back to the list of daemons. */
+  function leaveDaemon() {
+    relayDaemon = undefined;
+    sessionStorage.removeItem(RELAY_KEY);
+    conn?.close();
+    conn = undefined;
+    connected.value = false;
+    me.value = undefined;
+    auth.value = "daemons";
+    void refreshDaemons();
+  }
+  async function initRelay(user: RelayUserInfo) {
+    relay.value = { user, daemons: [] };
+    await refreshDaemons();
+    relayTimer ??= setInterval(() => auth.value === "daemons" && void refreshDaemons(), 5000);
+    const again = sessionStorage.getItem(RELAY_KEY);
+    if (again && relay.value.daemons.some((d) => d.id === again)) chooseDaemon(again);
+    else auth.value = "daemons";
+  }
   async function logout() {
+    if (relay.value) {
+      conn?.close();
+      await fetch("/auth/logout", { method: "POST" }).catch(() => {});
+      sessionStorage.removeItem(RELAY_KEY);
+      return void location.assign("/");
+    }
     await fetch("/api/logout", { method: "POST" }).catch(() => {});
     conn?.close();
     conn = undefined;
@@ -394,6 +449,9 @@ export const useMaalem = defineStore("maalem", () => {
     connect();
   }
   async function init() {
+    // served by the hosted service: the person is already signed in there, and picks a daemon
+    const asked = await fetch("/api/me").then((r) => (r.ok ? r.json() : undefined), () => undefined) as { relay?: boolean; user?: RelayUserInfo } | undefined;
+    if (asked?.relay && asked.user) return initRelay(asked.user);
     // A link printed by the daemon carries the token in the fragment: use it, then remove it from the address bar and history.
     const frag = new URLSearchParams(location.hash.slice(1)).get("token");
     if (frag) {
@@ -563,5 +621,5 @@ export const useMaalem = defineStore("maalem", () => {
     if (selectedId.value) send({ t: "cancel", session: selectedId.value });
   }
 
-  return { incompatible, workspacesLoaded, links, renaming, renameSession, wsLinks, linksOf, externalSessions, loadHistory, addLink, deleteLink, linkContext, checkAgent, cloneRepo, search, showUsage, wsRecipes, addRecipe, deleteRecipe, startReview, proposedComments, send, keepRacer, raceOf, showRace, wsChecks, checkResults, requireChecks, gateFor, runChecks, addCheck, deleteCheck, wsRules, addRule, deleteRule, queue, cancelQueued, moveQueued, attention, markSeen, settingSchema, settingsApp, settingsUser, settingsWs, setting, setSetting, showSettings, extensions, agents, openWorkspaceWindow, meta, quota, fetchQuota, setConfig, workspaces, workspace, wsRepos, wsSessions, wsTasks, showWorkspace, openWorkspace, createWorkspace, renameWorkspace, deleteWorkspace, addWorkspaceRepo, removeWorkspaceRepo, dirListing, listDirs, repoFiles, refreshRepo, loadRepoFile, repoFile, loadSessionFile, sessionFile, previews, containerLogs, apiSpecs, scanPreview, dockerLogs, dockerAction, loadApi, apiRequest, changedFiles, auth, loginError, me, users, issued, login, logout, userName, isAdmin, showTeam, teamAction, dismissIssued, delivery, inspectDelivery, setTaskOrder, deliver, handoffs, contracts, pendingHandoffs, decideHandoff, saveContract, sessionLabel, repos, tasks, view, showTask, addRepo, removeRepo, createTask, updateTask, deleteTask, setSessionTask, taskOf, connected, sessions, selectedId, selected, events, diffs, files, openPath, sessionComments, openComments, addComment, removeComment, setCommentStatus, sendReview, loadFiles, transcript, pendingTotal, init, select, refreshDiff, createSession, prompt, decide, cancel, resume };
+  return { incompatible, workspacesLoaded, links, renaming, renameSession, wsLinks, linksOf, externalSessions, loadHistory, addLink, deleteLink, linkContext, checkAgent, cloneRepo, search, showUsage, wsRecipes, addRecipe, deleteRecipe, startReview, proposedComments, send, keepRacer, raceOf, showRace, wsChecks, checkResults, requireChecks, gateFor, runChecks, addCheck, deleteCheck, wsRules, addRule, deleteRule, queue, cancelQueued, moveQueued, attention, markSeen, settingSchema, settingsApp, settingsUser, settingsWs, setting, setSetting, showSettings, extensions, agents, openWorkspaceWindow, meta, quota, fetchQuota, setConfig, workspaces, workspace, wsRepos, wsSessions, wsTasks, showWorkspace, openWorkspace, createWorkspace, renameWorkspace, deleteWorkspace, addWorkspaceRepo, removeWorkspaceRepo, dirListing, listDirs, repoFiles, refreshRepo, loadRepoFile, repoFile, loadSessionFile, sessionFile, previews, containerLogs, apiSpecs, scanPreview, dockerLogs, dockerAction, loadApi, apiRequest, changedFiles, auth, relay, relayLink, connectRelay, disconnectRelay, chooseDaemon, leaveDaemon, loginError, me, users, issued, login, logout, userName, isAdmin, showTeam, teamAction, dismissIssued, delivery, inspectDelivery, setTaskOrder, deliver, handoffs, contracts, pendingHandoffs, decideHandoff, saveContract, sessionLabel, repos, tasks, view, showTask, addRepo, removeRepo, createTask, updateTask, deleteTask, setSessionTask, taskOf, connected, sessions, selectedId, selected, events, diffs, files, openPath, sessionComments, openComments, addComment, removeComment, setCommentStatus, sendReview, loadFiles, transcript, pendingTotal, init, select, refreshDiff, createSession, prompt, decide, cancel, resume };
 });
