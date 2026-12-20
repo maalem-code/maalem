@@ -22,6 +22,10 @@ export interface Recipe {
 export const INPUT_PLACEHOLDER = "{{input}}";
 /** Modes that make the agent act without asking: admins only, whoever wrote the recipe. */
 export const UNATTENDED_MODES = ["bypassPermissions", "auto"];
+/** Is this permission mode one where the agent acts without asking? */
+export const isUnattendedMode = (mode: unknown): boolean => typeof mode === "string" && UNATTENDED_MODES.includes(mode);
+/** May this person use the mode? Unattended modes are for admins (the daemon decides; the UI only hides what would be refused). */
+export const canUseMode = (mode: unknown, isAdmin: boolean): boolean => isAdmin || !isUnattendedMode(mode);
 
 /** Does using this recipe need the person to type something? */
 export const recipeAsksInput = (r: Pick<Recipe, "prompt" | "taskTitle">) => (r.prompt ?? "").includes(INPUT_PLACEHOLDER) || (r.taskTitle ?? "").includes(INPUT_PLACEHOLDER);

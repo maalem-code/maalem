@@ -1,6 +1,7 @@
 // Contract between the Maalem daemon and any client (web UI, tests, future CLI).
 // Client -> server messages are validated at runtime (zod); server -> client messages are typed.
 import { z } from "zod";
+import { agentId } from "./ids.js";
 import type { CheckDef } from "./checks.js";
 import { LINK_KINDS, type ExternalSession, type SessionLink } from "./history.js";
 import type { Recipe } from "./recipes.js";
@@ -9,6 +10,7 @@ import type { SettingDef, SettingValues } from "./settings.js";
 export * from "./audit.js";
 export * from "./checks.js";
 export * from "./events.js";
+export * from "./ids.js";
 export * from "./sessionfacts.js";
 export * from "./history.js";
 export * from "./recipes.js";
@@ -24,7 +26,7 @@ export type SessionState = (typeof SESSION_STATES)[number];
 const sessionId = z.string().min(1);
 const linkEnd = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("maalem"), id: sessionId }),
-  z.object({ kind: z.literal("external"), agent: z.string().regex(/^[a-z0-9][a-z0-9-]{0,40}$/), id: z.string().regex(/^[A-Za-z0-9._-]{1,100}$/) }),
+  z.object({ kind: z.literal("external"), agent: agentId, id: z.string().regex(/^[A-Za-z0-9._-]{1,100}$/) }),
 ]);
 
 /** What a text search asks for (as in VS Code's search view). `include`/`exclude`: comma-separated globs, relative to the repository. */
@@ -73,17 +75,17 @@ export const ClientMessage = z.discriminatedUnion("t", [
     taskId: z.string().optional(),
     prompt: z.string().optional(),
     /** Which agent runs the session (an id offered by an extension); default: Claude Code. */
-    agent: z.string().regex(/^[a-z0-9][a-z0-9-]{0,40}$/).optional(),
+    agent: agentId.optional(),
     /** A race: the same `prompt` runs on each racer (its own session and worktrees). Replaces `agent`; needs 2 to 4 racers and a prompt. */
     /** Start from a recipe of the workspace: its agent, model, mode, prompt and task apply (`input` fills its {{input}}). `agent` and `prompt` given here win. */
     recipeId: z.string().min(1).max(100).optional(),
     /** Adopt a session the agent kept outside Maalem (admin only; one agent, no race): its context is restored in the new session. */
     adopt: z.string().regex(/^[A-Za-z0-9._-]{1,100}$/).optional(),
     input: z.string().max(5000).optional(),
-    racers: z.array(z.object({ agent: z.string().regex(/^[a-z0-9][a-z0-9-]{0,40}$/), model: z.string().max(200).optional() })).min(2).max(4).optional(),
+    racers: z.array(z.object({ agent: agentId, model: z.string().max(200).optional() })).min(2).max(4).optional(),
   }),
   /** Start a reviewer session: another agent reads this session's diff and proposes review comments (status `proposed`) for a human to triage. */
-  z.object({ t: z.literal("review_start"), session: sessionId, agent: z.string().regex(/^[a-z0-9][a-z0-9-]{0,40}$/).optional(), model: z.string().max(200).optional() }),
+  z.object({ t: z.literal("review_start"), session: sessionId, agent: agentId.optional(), model: z.string().max(200).optional() }),
   /** End a race: keep this session, remove the other racers' sessions and worktrees (whoever started them, or an admin). */
   z.object({ t: z.literal("race_keep"), session: sessionId }),
   /** Set (or, with `value: null`, reset) a setting. `workspaceId` for the workspace scope. User: anyone, for themselves; application and workspace: admins. */
@@ -198,14 +200,14 @@ export const ClientMessage = z.discriminatedUnion("t", [
     workspaceId: z.string().min(1).max(100),
     name: z.string().trim().min(1).max(60),
     description: z.string().trim().max(300).optional(),
-    agent: z.string().regex(/^[a-z0-9][a-z0-9-]{0,40}$/).optional(),
+    agent: agentId.optional(),
     model: z.string().trim().max(200).optional(),
     mode: z.string().trim().max(100).optional(),
     prompt: z.string().max(5000).optional(),
     taskTitle: z.string().trim().max(200).optional(),
   }),
   /** The sessions an agent kept on this machine, all projects together (admin only). */
-  z.object({ t: z.literal("history_list"), agent: z.string().regex(/^[a-z0-9][a-z0-9-]{0,40}$/).optional() }),
+  z.object({ t: z.literal("history_list"), agent: agentId.optional() }),
   /** Links between sessions of a workspace: at least one end is a Maalem session of it. */
   z.object({ t: z.literal("link_add"), workspaceId: z.string().min(1).max(100), from: linkEnd, to: linkEnd, kind: z.enum(LINK_KINDS), note: z.string().trim().max(300).optional() }),
   z.object({ t: z.literal("link_delete"), id: z.string().min(1).max(100) }),
@@ -249,7 +251,7 @@ export const ClientMessage = z.discriminatedUnion("t", [
   z.object({ t: z.literal("docker_logs"), session: sessionId, container: z.string().max(80) }),
   z.object({ t: z.literal("docker_action"), session: sessionId, container: z.string().max(80), action: z.enum(["start", "stop", "restart"]) }),
   /** A message for an extension's daemon half. Its `data` is validated by the extension. */
-  z.object({ t: z.literal("ext"), ext: z.string().regex(/^[a-z0-9][a-z0-9-]{0,40}$/), type: z.string().max(60), data: z.unknown().optional() }),
+  z.object({ t: z.literal("ext"), ext: agentId, type: z.string().max(60), data: z.unknown().optional() }),
   /** `source`: an http(s) URL on this machine, or a path inside the session's worktrees (JSON or YAML OpenAPI/Swagger). */
   z.object({ t: z.literal("api_load"), session: sessionId, source: z.string().trim().min(1).max(2000) }),
   z.object({

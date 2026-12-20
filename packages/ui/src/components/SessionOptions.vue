@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { canUseMode, isUnattendedMode } from "@maalem/protocol";
 import { Hand, ListChecks, Pencil, ShieldOff, Sparkles } from "@lucide/vue";
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
@@ -19,10 +20,10 @@ const MODE_ICONS: Record<string, typeof Hand> = { default: Hand, acceptEdits: Pe
 // "stop asking" modes are for admins: the daemon refuses them to anyone else
 const modeItems = computed<PopupItem[]>(() =>
   (mode.value?.options ?? [])
-    .filter((c) => store.isAdmin || !["auto", "bypassPermissions"].includes(c.value))
+    .filter((c) => canUseMode(c.value, store.isAdmin))
     .map((c) => ({ value: c.value, label: choiceLabel("mode", c), description: c.value in MODE_ICONS ? t(`sessionOptions.mode.${c.value}`) : c.description, icon: MODE_ICONS[c.value] ?? Hand })),
 );
-const risky = computed(() => ["auto", "bypassPermissions"].includes(String(mode.value?.currentValue)));
+const risky = computed(() => isUnattendedMode(mode.value?.currentValue));
 /** Maj+Tab in the composer: next permission mode. */
 defineExpose({
   cycleMode() {

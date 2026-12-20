@@ -67,14 +67,17 @@ Migrations, sessions, events, comments, tasks, handoffs, deliveries, repos, work
 
 ### 13. Rules duplicated between UI, daemon and protocol (medium, S)
 Unattended modes (`UNATTENDED_MODES` exists but the daemon and UI re-hardcode them), the setting-resolution order (`SettingsView`), the override length, the admin predicate, the default agent `"claude-code"` in eight places.
+*Status:* partly done. The agent-id schema (`agentId`) and `DEFAULT_AGENT` live in `protocol/src/ids.ts` (the six regexes of the protocol, the daemon's extension loader, the session default and the settings default use them), and `isUnattendedMode` / `canUseMode` in `recipes.ts` replace the hard-coded `auto` / `bypassPermissions` lists in the daemon and in `SessionOptions.vue`. Not done: `acp-custom` keeps its own copy of the regex (extensions do not depend on the protocol package), the setting-resolution order is still written in `SettingsView`, and the override length and admin predicate were not unified.
 *Do:* one capability table and `canUseMode` in the protocol; `resolveSetting(..., {upTo})`.
 
 ### 14. The core names Claude (medium, M)
 `session.ts` defaults the agent to `claude-code`; `coordination.ts` and `digest.ts` read `_meta.claudeCode`; `ClaudeSessions.vue` is a core page for one agent's history.
+*Status:* only the hard-coded defaults moved (see 13). `_meta.claudeCode` is still read by `coordination.ts`, `digest.ts` and `lib/transcript.ts`, and `ClaudeSessions.vue` is still a core page.
 *Do:* default only from `sessions.defaultAgent`; provider API for the parent-tool-call convention; a generic history page over every agent that has `history`.
 
 ### 15. Smaller items (low)
 Hot paths: `scope.ts`'s `taskWorkspace` runs `listTasks()` per message per client, `syncPage` is O(tasks²), `settingSchema()` is rebuilt per event, `getHandoff` is a find over a capped list. French text inside daemon code (`session.ts`, `handlers/session.ts`, `task.ts`, `review.ts`, `app.ts`, `forge/daemon.ts`): domain errors should carry codes. `lastSeq` is an event count. Protocol hygiene: one 582-line `index.ts`, agent-id regex repeated five times, optional fields kept after migrations, misplaced doc comments, inconsistent ids and list names. Dead store code (`currentFile`, `openFile`, `openPath`, `defaultRepo`), duplicate `ExtensionInfo`, `s!` in `main.ts`. Untyped e2e scripts (131 `any`), no unit test for `buildTranscript` or the store's replay logic.
+*Status:* `lastSeq` is now the last seq (it was an event count), and the dead store members (`defaultRepo`, `openFile`, `currentFile`) are gone. Not done: caches for `taskWorkspace`, `syncPage` and `settingSchema()`, error codes instead of French text, splitting the protocol's `index.ts`, the duplicate `ExtensionInfo`, typed e2e scripts, a `buildTranscript` test.
 
 ## Target layout
 

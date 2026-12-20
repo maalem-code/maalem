@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { applyRecipe, recipeAsksInput, UNATTENDED_MODES, type ClientMessage, type Recipe, type RepoInfo, type TaskInfo, type UserInfo, type WorkspaceInfo } from "@maalem/protocol";
+import { applyRecipe, canUseMode, recipeAsksInput, type ClientMessage, type Recipe, type RepoInfo, type TaskInfo, type UserInfo, type WorkspaceInfo } from "@maalem/protocol";
 import type { AgentProvider } from "@maalem/ext-api";
 import { can } from "./auth.js";
 import { DEFAULT_AGENT } from "./builtin.js";
@@ -64,7 +64,7 @@ export async function planStart(m: StartRequest, me: UserInfo, d: PlanDeps): Pro
   const recipe = m.recipeId ? d.recipes().find((r) => r.id === m.recipeId) : undefined;
   if (m.recipeId && (!recipe || recipe.workspaceId !== workspace?.id)) throw new Error("unknown recipe for this workspace");
   if (recipe && recipeAsksInput(recipe) && !m.input?.trim()) throw new Error(`the recipe "${recipe.name}" needs an input (what to do)`);
-  if (recipe?.mode && UNATTENDED_MODES.includes(recipe.mode) && !can.manageRepos(me)) throw new Error("only an admin can start a recipe whose agent acts without asking");
+  if (recipe?.mode && !canUseMode(recipe.mode, can.manageRepos(me))) throw new Error("only an admin can start a recipe whose agent acts without asking");
   const applied = recipe ? applyRecipe(recipe, m.input) : {};
   const prompt = m.prompt?.trim() ? m.prompt : applied.prompt;
   if (m.racers && !prompt?.trim()) throw new Error("a race needs a prompt: every racer gets the same one");

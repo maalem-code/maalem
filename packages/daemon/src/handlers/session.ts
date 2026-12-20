@@ -1,4 +1,4 @@
-import { PROTOCOL_VERSION, type UserInfo } from "@maalem/protocol";
+import { canUseMode, PROTOCOL_VERSION, type UserInfo } from "@maalem/protocol";
 import { can } from "../auth.js";
 import { Session } from "../session.js";
 import { kickOff, planStart, startSessions } from "../start-sessions.js";
@@ -103,7 +103,7 @@ export const sessionHandlers: Handlers<"hello" | "create" | "race_keep" | "promp
   },
   async session_config(m, { app, me, s }) {
     // Maalem is about control: only an admin may switch the agent to a mode that stops asking or decides for itself.
-    if (m.configId === "mode" && (m.value === "bypassPermissions" || m.value === "auto") && !can.manageRepos(me))
+    if (m.configId === "mode" && !canUseMode(m.value, can.manageRepos(me)))
       throw new Error("only an admin can let the agent act without asking");
     await s.setConfigOption(m.configId, m.value);
     app.broadcast({ t: "sessions", list: app.listSessions() });

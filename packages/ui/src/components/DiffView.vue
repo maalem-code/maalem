@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { DEFAULT_AGENT } from "@maalem/protocol";
 import AgentSelect from "./AgentSelect.vue";
 import { Bot, Check, ChevronDown, FileDiff, MessageSquarePlus, RotateCcw, Send, X } from "@lucide/vue";
 import { computed, reactive, ref, watch } from "vue";
@@ -77,7 +78,7 @@ const commentsAt = (path: string, i: number) => anchored.value.at.get(lineKey(pa
 const reviewers = computed(() => store.sessions.filter((s) => s.reviewOf === store.selectedId));
 const reviewAgent = ref("");
 const usableAgents = computed(() => store.agents.filter((a) => a.available));
-watch(usableAgents, (l) => { if (!l.some((a) => a.id === reviewAgent.value)) reviewAgent.value = l.find((a) => a.id === store.setting<string>("sessions.defaultAgent"))?.id ?? l.find((a) => a.id === "claude-code")?.id ?? l[0]?.id ?? ""; }, { immediate: true });
+watch(usableAgents, (l) => { if (!l.some((a) => a.id === reviewAgent.value)) reviewAgent.value = l.find((a) => a.id === store.setting<string>("sessions.defaultAgent"))?.id ?? l.find((a) => a.id === DEFAULT_AGENT)?.id ?? l[0]?.id ?? ""; }, { immediate: true });
 const reviewing = computed(() => reviewers.value.some((s) => s.state === "working" || s.state === "starting"));
 const canReview = computed(() => !!store.selected && !store.selected.reviewOf && (store.selected.state === "idle" || store.selected.state === "suspended") && !reviewing.value);
 const acceptAll = () => store.proposedComments.forEach((c) => store.setCommentStatus(c.id, "open"));

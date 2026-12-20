@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { readFile, realpath } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import type { AgentSummary, ExtensionSummary, SettingDef, UserInfo } from "@maalem/protocol";
+import { agentId, type AgentSummary, ExtensionSummary, SettingDef, UserInfo } from "@maalem/protocol";
 import type { AgentProvider, DaemonContributions, DaemonExtension, ExtRequest } from "@maalem/ext-api";
 import { z } from "zod";
 
@@ -35,9 +35,8 @@ export async function readConfig(dataDir: string): Promise<ExtensionsConfig> {
   }
 }
 
-const ID = /^[a-z0-9][a-z0-9-]{0,40}$/;
 const Manifest = z.object({
-  id: z.string().regex(ID),
+  id: agentId,
   name: z.string().min(1).max(80),
   version: z.string().max(30),
   description: z.string().max(300).optional(),
@@ -68,7 +67,7 @@ export class ExtensionHost {
       await this.activate(ext, true, config.config[ext.id] ?? {});
     }
     for (const id of config.external) {
-      if (!ID.test(id)) {
+      if (!agentId.safeParse(id).success) {
         this.fail({ id, name: id, version: "?", builtin: false }, "invalid extension id");
         continue;
       }
@@ -105,14 +104,14 @@ export class ExtensionHost {
   private async activate(ext: DaemonExtension, builtin: boolean, config: Record<string, unknown>, dir?: string, ui?: string) {
     const info: ExtensionSummary = { id: ext.id, name: ext.name, version: ext.version, ...(ext.description ? { description: ext.description } : {}), builtin, ...(ui ? { ui } : {}) };
     try {
-      if (!ID.test(ext.id)) throw new Error("invalid extension id");
+      if (!agentId.safeParse(ext.id).success) throw new Error("invalid extension id");
       if (this.loaded.has(ext.id)) throw new Error("duplicate extension id");
       const contrib = await ext.activate({ dataDir: this.opts.dataDir, config, log: (m) => this.log(`[${ext.id}] ${m}`), sessionDirs: this.opts.sessionDirs, repos: this.opts.repos });
       for (const s of contrib.settings ?? []) {
         if (!s.key.startsWith(`${ext.id}.`)) throw new Error(`setting "${s.key}" must start with "${ext.id}."`);
       }
       for (const a of contrib.agents ?? []) {
-        if (!ID.test(a.id)) throw new Error(`invalid agent id "${a.id}"`);
+        if (!agentId.safeParse(a.id).success) throw new Error(`invalid agent id "${a.id}"`);
         if (this.provider(a.id)) throw new Error(`agent "${a.id}" is already provided by another extension`);
       }
       this.loaded.set(ext.id, { info, contrib, ...(dir ? { dir } : {}) });

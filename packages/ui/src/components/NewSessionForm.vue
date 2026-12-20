@@ -3,7 +3,7 @@ import AgentSelect from "./AgentSelect.vue";
 import { Plus, Swords, X } from "@lucide/vue";
 import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import { recipeAsksInput } from "@maalem/protocol";
+import { DEFAULT_AGENT, recipeAsksInput } from "@maalem/protocol";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { useMaalem } from "@/stores/maalem";
@@ -18,7 +18,7 @@ const prompt = ref("");
 // which agent runs the session: only asked when an extension offers more than one
 const agent = ref("");
 const usable = computed(() => store.agents.filter((a) => a.available));
-const preferred = (list: { id: string }[]) => list.find((a) => a.id === store.setting<string>("sessions.defaultAgent"))?.id ?? list.find((a) => a.id === "claude-code")?.id ?? list[0]?.id ?? "";
+const preferred = (list: { id: string }[]) => list.find((a) => a.id === store.setting<string>("sessions.defaultAgent"))?.id ?? list.find((a) => a.id === DEFAULT_AGENT)?.id ?? list[0]?.id ?? "";
 // follow the default (user or workspace setting), unless the person picked another one that is still usable
 watch(usable, (list) => { if (!list.some((a) => a.id === agent.value)) agent.value = preferred(list); }, { immediate: true });
 watch(() => store.setting<string>("sessions.defaultAgent"), () => { agent.value = preferred(usable.value); });

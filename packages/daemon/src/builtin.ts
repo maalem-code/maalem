@@ -12,5 +12,4 @@ import gitlab from "@maalem/ext-gitlab/daemon";
  */
 export const BUILTIN: DaemonExtension[] = [claudeCode, acpCustom, android, git, github, gitlab];
 
-/** The agent used when a session does not name one. */
-export const DEFAULT_AGENT = "claude-code";
+export { DEFAULT_AGENT } from "@maalem/protocol";

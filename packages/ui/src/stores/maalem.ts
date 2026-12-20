@@ -1,4 +1,4 @@
-import { checksGate, foldChecks, foldPromptQueue, isServerMessage, PROTOCOL_VERSION, resolveSetting, type SettingDef, type SettingScope, type SettingValue, type SettingValues } from "@maalem/protocol";
+import { DEFAULT_AGENT, checksGate, foldChecks, foldPromptQueue, isServerMessage, PROTOCOL_VERSION, resolveSetting, type SettingDef, type SettingScope, type SettingValue, type SettingValues } from "@maalem/protocol";
 import type { ExternalSession, LinkEnd, LinkKind, SessionLink, AgentCheckStep, SearchHit, AgentSummary, ApprovalRule, CheckDef, Recipe, ExtensionSummary, ApiResult, ApiSpec, ClientMessage, ContractVersion, DeliveryItem, UserInfo, HandoffInfo, RepoInfo, ReviewComment, ServerMessage, SessionEvent, QuotaPoolInfo, SessionSummary, TaskInfo, WorkspaceInfo } from "@maalem/protocol";
 import { mobileDetail } from "@/lib/mobile";
 import { isTyping, judgeBuild, shouldReloadForProtocol } from "@/lib/buildcheck";
@@ -61,7 +61,6 @@ export const useMaalem = defineStore("maalem", () => {
   const users = ref<UserInfo[]>([]);
   /** A token just issued by the server (shown once to the admin who asked, or to oneself after a rotation). */
   const issued = ref<{ userId: string; name: string; token: string }>();
-  const defaultRepo = ref("");
   // Read-only code browsing (per session): file list, which file is open, and its last known content.
   const files = ref<Record<string, string[]>>({});
   // preview: what the session produced
@@ -402,11 +401,6 @@ export const useMaalem = defineStore("maalem", () => {
   async function start() {
     if (conn && (conn.state === "open" || conn.state === "connecting")) return; // already connected: the cookie was refreshed, the socket stays
     auth.value = "ready";
-    try {
-      defaultRepo.value = ((await (await fetch("/api/config")).json()) as { defaultRepo: string }).defaultRepo;
-    } catch {
-      /* daemon without config endpoint */
-    }
     connect();
   }
   async function init() {
@@ -444,16 +438,6 @@ export const useMaalem = defineStore("maalem", () => {
   function loadFiles() {
     if (selectedId.value) send({ t: "files", session: selectedId.value });
   }
-  function openFile(path: string) {
-    if (!selectedId.value) return;
-    openPath.value[selectedId.value] = path;
-    send({ t: "file", session: selectedId.value, path });
-  }
-  const currentFile = computed(() => {
-    const sid = selectedId.value;
-    const path = sid ? openPath.value[sid] : null;
-    return sid && path ? { path, ...(fileContent.value[fileKey(sid, path)] ?? null) } : null;
-  });
   const sessionComments = computed(() => comments.value[selectedId.value ?? ""] ?? []);
   const openComments = computed(() => sessionComments.value.filter((c) => c.status === "open"));
   function addComment(c: { path: string; side: "old" | "new"; line: number; lineText: string; text: string }) {
@@ -524,7 +508,7 @@ export const useMaalem = defineStore("maalem", () => {
   };
   const wsLinks = computed(() => links.value.filter((l) => l.workspaceId === workspace.value?.id));
   const linksOf = (sessionId: string) => wsLinks.value.filter((l) => (l.from.kind === "maalem" && l.from.id === sessionId) || (l.to.kind === "maalem" && l.to.id === sessionId));
-  function loadHistory(agent = "claude-code") {
+  function loadHistory(agent: string = DEFAULT_AGENT) {
     externalSessions.value = { ...externalSessions.value, [agent]: { sessions: externalSessions.value[agent]?.sessions ?? [], loading: true } };
     send({ t: "history_list", agent });
   }
@@ -617,5 +601,5 @@ export const useMaalem = defineStore("maalem", () => {
     if (selectedId.value) send({ t: "cancel", session: selectedId.value });
   }
 
-  return { incompatible, workspacesLoaded, links, renaming, renameSession, wsLinks, linksOf, externalSessions, loadHistory, addLink, deleteLink, linkContext, checkAgent, cloneRepo, search, showUsage, wsRecipes, addRecipe, deleteRecipe, startReview, proposedComments, send, keepRacer, raceOf, showRace, wsChecks, checkResults, requireChecks, gateFor, runChecks, addCheck, deleteCheck, wsRules, addRule, deleteRule, queue, cancelQueued, moveQueued, attention, markSeen, settingSchema, settingsApp, settingsUser, settingsWs, setting, setSetting, showSettings, extensions, agents, openWorkspaceWindow, meta, quota, fetchQuota, setConfig, workspaces, workspace, wsRepos, wsSessions, wsTasks, showWorkspace, openWorkspace, createWorkspace, renameWorkspace, deleteWorkspace, addWorkspaceRepo, removeWorkspaceRepo, dirListing, listDirs, repoFiles, refreshRepo, loadRepoFile, repoFile, loadSessionFile, sessionFile, previews, containerLogs, apiSpecs, apiResponses, scanPreview, dockerLogs, dockerAction, loadApi, apiRequest, changedFiles, auth, loginError, me, users, issued, login, logout, userName, isAdmin, showTeam, teamAction, dismissIssued, delivery, inspectDelivery, setTaskOrder, deliver, handoffs, contracts, pendingHandoffs, decideHandoff, saveContract, sessionLabel, repos, tasks, view, showTask, addRepo, removeRepo, createTask, updateTask, deleteTask, setSessionTask, taskOf, connected, sessions, selectedId, selected, events, diffs, defaultRepo, files, openPath, sessionComments, openComments, addComment, removeComment, setCommentStatus, sendReview, currentFile, loadFiles, openFile, transcript, pendingTotal, init, select, refreshDiff, createSession, prompt, decide, cancel, resume };
+  return { incompatible, workspacesLoaded, links, renaming, renameSession, wsLinks, linksOf, externalSessions, loadHistory, addLink, deleteLink, linkContext, checkAgent, cloneRepo, search, showUsage, wsRecipes, addRecipe, deleteRecipe, startReview, proposedComments, send, keepRacer, raceOf, showRace, wsChecks, checkResults, requireChecks, gateFor, runChecks, addCheck, deleteCheck, wsRules, addRule, deleteRule, queue, cancelQueued, moveQueued, attention, markSeen, settingSchema, settingsApp, settingsUser, settingsWs, setting, setSetting, showSettings, extensions, agents, openWorkspaceWindow, meta, quota, fetchQuota, setConfig, workspaces, workspace, wsRepos, wsSessions, wsTasks, showWorkspace, openWorkspace, createWorkspace, renameWorkspace, deleteWorkspace, addWorkspaceRepo, removeWorkspaceRepo, dirListing, listDirs, repoFiles, refreshRepo, loadRepoFile, repoFile, loadSessionFile, sessionFile, previews, containerLogs, apiSpecs, apiResponses, scanPreview, dockerLogs, dockerAction, loadApi, apiRequest, changedFiles, auth, loginError, me, users, issued, login, logout, userName, isAdmin, showTeam, teamAction, dismissIssued, delivery, inspectDelivery, setTaskOrder, deliver, handoffs, contracts, pendingHandoffs, decideHandoff, saveContract, sessionLabel, repos, tasks, view, showTask, addRepo, removeRepo, createTask, updateTask, deleteTask, setSessionTask, taskOf, connected, sessions, selectedId, selected, events, diffs, files, openPath, sessionComments, openComments, addComment, removeComment, setCommentStatus, sendReview, loadFiles, transcript, pendingTotal, init, select, refreshDiff, createSession, prompt, decide, cancel, resume };
 });

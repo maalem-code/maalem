@@ -6,7 +6,7 @@ import path from "node:path";
 import { Readable, Writable } from "node:stream";
 import * as acp from "@agentclientprotocol/sdk/unstable";
 import type { AgentProvider } from "@maalem/ext-api";
-import { applyQueueEvent, describeGate, foldSessionFacts, type EventData, type EventKind, type NoteKind, type CheckDef, type GateOutcome, type ApprovalRule, foldPromptQueue, MAX_QUEUED_PROMPTS, type MountInfo, type QueuedPrompt, type QuotaPoolInfo, type RepoInfo, type SessionEvent, type SessionState, type SessionSummary } from "@maalem/protocol";
+import { DEFAULT_AGENT, applyQueueEvent, describeGate, foldSessionFacts, type EventData, type EventKind, type NoteKind, type CheckDef, type GateOutcome, type ApprovalRule, foldPromptQueue, MAX_QUEUED_PROMPTS, type MountInfo, type QueuedPrompt, type QuotaPoolInfo, type RepoInfo, type SessionEvent, type SessionState, type SessionSummary } from "@maalem/protocol";
 import type { CheckoutFiles } from "./browse.js";
 import type { SearchOpts } from "./search.js";
 import { spawnAgent } from "./agent-process.js";
@@ -105,7 +105,7 @@ export class Session {
     this.id = row.id;
     this.createdAt = row.created_at;
     if (row.created_by) this.createdBy = row.created_by;
-    this.agentId = row.agent ?? "claude-code";
+    this.agentId = row.agent ?? DEFAULT_AGENT;
     this.state = row.state;
     this.title = row.title;
     this.acpSessionId = row.acp_session_id ?? undefined;
@@ -128,7 +128,7 @@ export class Session {
    * One repo: the agent runs inside its worktree. Several: in a folder holding one worktree per repo
    * (`<data>/sessions/<id>/<repoName>`), so paths are `<repoName>/<path>`.
    */
-  static async create(repos: RepoInfo[], store: Store, services: SessionServices, taskId?: string, createdBy?: string, workspaceId?: string, agentId = "claude-code", raceId?: string, reviewOf?: string, adopt?: string): Promise<Session> {
+  static async create(repos: RepoInfo[], store: Store, services: SessionServices, taskId?: string, createdBy?: string, workspaceId?: string, agentId = DEFAULT_AGENT, raceId?: string, reviewOf?: string, adopt?: string): Promise<Session> {
     if (!repos.length) throw new Error("a session needs at least one repository");
     const id = randomUUID().slice(0, 8);
     const multi = repos.length > 1;
@@ -303,7 +303,7 @@ export class Session {
       queued: this.queued.length,
       pendingApprovals: this.pending.size,
       inboxPending: this.store.coordination.pendingInbox(this.id).length,
-      lastSeq: this.events.length,
+      lastSeq: this.events[this.events.length - 1]?.seq ?? 0,
       resumable: (this.state === "suspended" || this.state === "failed") && this.mounts.every((m) => existsSync(m.dir)),
     };
   }
