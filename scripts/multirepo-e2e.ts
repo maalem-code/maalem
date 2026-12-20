@@ -185,10 +185,13 @@ try {
   daemon = await startDaemon();
   a = await connect();
   await a.waitFor("restored", () => a.sessions.length === 2 && a.repos.length === 2 && a.tasks.length === 1);
+  // a session whose agent was running at shutdown is resumed by the daemon on its own (sessions.resumeOnStart): wait until it settles
+  await a.waitFor("session settled after restart", () => ["idle", "suspended", "failed"].includes(a.sessions.find((s) => s.id === A)?.state ?? ""), 60_000);
   const rA = a.sessions.find((s) => s.id === A);
-  check(rA.mounts.length === 2 && rA.state === "suspended" && rA.resumable && rA.taskId === taskId, "multi-repo session restored (mounts, task, resumable)");
+  check(rA.mounts.length === 2 && (rA.state === "suspended" || rA.state === "idle") && rA.taskId === taskId, "multi-repo session restored (mounts, task)", `(${rA.state})`);
+  const turnsBefore = a.turnEnds(A);
   a.send({ t: "prompt", session: A, text: "What does front/greet.txt contain? Answer with just its content." });
-  await a.waitFor("resumed turn", () => a.turnEnds(A) >= 2);
+  await a.waitFor("resumed turn", () => a.turnEnds(A) > turnsBefore, 120_000);
   const lastText = (a.events[A] ?? [])
     .filter((e) => e.kind === "update" && e.data?.sessionUpdate === "agent_message_chunk")
     .map((e) => e.data.content?.text ?? "")

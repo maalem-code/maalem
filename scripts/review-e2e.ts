@@ -124,7 +124,10 @@ try {
   a = await connect();
   await a.waitFor("comments after restart", () => a.comments[sid]?.length === 1);
   check(a.comments[sid]![0].text === "Say it in French: bonjour" && a.comments[sid]![0].status === "open", "comment survived a daemon restart (still open)");
-  check(a.sessions[0]?.state === "suspended", "session is suspended after restart");
+  // a session whose agent was running at shutdown is resumed by the daemon on its own (sessions.resumeOnStart): wait until it settles
+  await a.waitFor("session settled after restart", () => ["idle", "suspended", "failed"].includes(a.sessions[0]?.state ?? ""), 60_000);
+  check(a.sessions[0]?.state === "idle" || a.sessions[0]?.state === "suspended", "session is back after restart (auto-resumed or suspended)", `(${a.sessions[0]?.state})`);
+  const turnsBefore = a.turnEnds(sid);
 
   // ---- 5. send the review (session auto-resumes), comment becomes sent, agent acts on it
   a.send({ t: "review_send", session: sid, general: "Keep the change minimal." });
@@ -135,7 +138,7 @@ try {
   a.send({ t: "review_send", session: sid, general: "again" });
   await a.waitFor("busy/no-comment refusal", () => a.errors.length > 0, 15_000);
   check(true, "second review_send refused", `(${a.errors[0]})`);
-  await a.waitFor("review turn ended", () => a.turnEnds(sid) >= 1 && a.sessions[0]?.state === "idle", 180_000);
+  await a.waitFor("review turn ended", () => a.turnEnds(sid) > turnsBefore && a.sessions[0]?.state === "idle", 180_000);
   const prompts = (a.events[sid] ?? []).filter((e) => e.kind === "user_prompt").map((e) => String(e.data.text));
   const reviews = prompts.filter((p) => p.startsWith("Code review of your changes"));
   check(reviews.length === 1, "exactly one review prompt reached the agent");
