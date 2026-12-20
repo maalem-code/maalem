@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { CheckDef, SessionEvent } from "@maalem/protocol";
 import { ChecksPolicy, type CheckedSession } from "./checks-policy.js";
-import { mergeBranch, recorded, type DeliveryLog } from "./delivery-steps.js";
+import { deliverOwn, mergeBranch, recorded, type DeliveryLog } from "./delivery-steps.js";
 
 let seq = 0;
 const ev = (kind: string, data: unknown): SessionEvent => ({ seq: ++seq, ts: seq, kind, data });
@@ -117,5 +117,39 @@ describe("mergeBranch", () => {
     let ran = false;
     await mergeBranch({ me: admin, sess: undefined, mount: "app", message: "m", checks: on }, async () => void (ran = true));
     expect(ran).toBe(true);
+  });
+});
+
+describe("deliverOwn", () => {
+  const log = () => {
+    const notes: unknown[] = [];
+    return { notes, sess: { createdBy: "ana", note: (_k: "delivery", d: unknown) => void notes.push(d), noteCheckOverride: () => {} } as DeliveryLog & { createdBy: string } };
+  };
+  const user = (id: string, role: "admin" | "member") => ({ id, name: id, role }) as never;
+  test("the author may commit, and it is recorded with the extras", async () => {
+    const { notes, sess } = log();
+    let ran = 0;
+    await deliverOwn({ me: user("ana", "member"), sess, action: "commit", mount: "app", extra: { message: "fix" } }, async () => void ran++);
+    expect(ran).toBe(1);
+    expect(notes).toEqual([{ action: "commit", mount: "app", by: "ana", message: "fix" }]);
+  });
+  test("an admin may push someone else's work", async () => {
+    const { notes, sess } = log();
+    await deliverOwn({ me: user("root", "admin"), sess, action: "push", mount: "app", extra: {} }, async () => {});
+    expect(notes).toEqual([{ action: "push", mount: "app", by: "root" }]);
+  });
+  test("another member is refused for each action, and nothing runs or is recorded", async () => {
+    for (const [action, text] of [["commit", "commit its work"], ["push", "push its work"], ["pr", "open a pull request for it"]] as const) {
+      const { notes, sess } = log();
+      let ran = 0;
+      await expect(deliverOwn({ me: user("bob", "member"), sess, action, mount: "app", extra: {} }, async () => void ran++)).rejects.toThrow(`can ${text}`);
+      expect(ran).toBe(0);
+      expect(notes).toEqual([]);
+    }
+  });
+  test("a failing step is recorded as failed and the error goes on", async () => {
+    const { notes, sess } = log();
+    await expect(deliverOwn({ me: user("ana", "member"), sess, action: "pr", mount: "app", extra: { title: "T" } }, async () => { throw new Error("gh down"); })).rejects.toThrow("gh down");
+    expect(notes).toEqual([{ action: "pr", mount: "app", by: "ana", failed: true, message: "gh down" }]);
   });
 });

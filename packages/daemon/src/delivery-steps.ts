@@ -38,3 +38,17 @@ export async function mergeBranch(
     if (overridden && o.override) o.sess?.noteCheckOverride(o.mount, o.override, o.me.id, overridden);
   });
 }
+
+const OWN_VERBS = { commit: "commit its work", push: "push its work", pr: "open a pull request for it" } as const;
+
+/**
+ * Commit, push or open a pull request for a session's work: only the person who started the session (or an admin), recorded in the
+ * session's log (failed attempts too). A refusal is not recorded: nothing was attempted.
+ */
+export async function deliverOwn(
+  o: { me: UserInfo; sess: (DeliveryLog & { createdBy?: string | undefined }) | undefined; action: keyof typeof OWN_VERBS; mount: string; extra: Partial<EventData<"delivery">> },
+  run: () => Promise<unknown>,
+): Promise<void> {
+  if (!can.deliver(o.me, o.sess?.createdBy)) throw new Error(`only the person who started a session (or an admin) can ${OWN_VERBS[o.action]}`);
+  await recorded(o.sess, o.action, o.mount, o.me.id, o.extra, run);
+}

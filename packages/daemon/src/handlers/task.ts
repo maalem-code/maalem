@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { can } from "../auth.js";
-import { mergeBranch, recorded } from "../delivery-steps.js";
+import { deliverOwn, mergeBranch } from "../delivery-steps.js";
 import type { Handlers } from "./types.js";
 
 /** Tasks, coordination between sessions, and delivery (commit, push, PR, merge). */
@@ -57,19 +57,17 @@ export const taskHandlers: Handlers<"task_create" | "task_update" | "task_delete
     await app.pushDelivery(m.taskId, ws);
   },
   async delivery_commit(m, { app, me }) {
-    const sess = app.sessions.get(m.session);
-    if (!can.deliver(me, sess?.createdBy)) throw new Error("only the person who started a session (or an admin) can commit its work");
-    await recorded(sess, "commit", m.mount, me.id, { message: m.message.slice(0, 300) }, () => app.delivery.commit(m.session, m.mount, m.message, { name: me.name, ...(me.email ? { email: me.email } : {}) }));
+    await deliverOwn({ me, sess: app.sessions.get(m.session), action: "commit", mount: m.mount, extra: { message: m.message.slice(0, 300) } }, () =>
+      app.delivery.commit(m.session, m.mount, m.message, { name: me.name, ...(me.email ? { email: me.email } : {}) }),
+    );
   },
   async delivery_push(m, { app, me }) {
-    const sess = app.sessions.get(m.session);
-    if (!can.deliver(me, sess?.createdBy)) throw new Error("only the person who started a session (or an admin) can push its work");
-    await recorded(sess, "push", m.mount, me.id, m.remote ? { remote: m.remote } : {}, () => app.delivery.push(m.session, m.mount, m.remote));
+    await deliverOwn({ me, sess: app.sessions.get(m.session), action: "push", mount: m.mount, extra: m.remote ? { remote: m.remote } : {} }, () => app.delivery.push(m.session, m.mount, m.remote));
   },
   async delivery_pr(m, { app, me }) {
-    const sess = app.sessions.get(m.session);
-    if (!can.deliver(me, sess?.createdBy)) throw new Error("only the person who started a session (or an admin) can open a pull request for it");
-    await recorded(sess, "pr", m.mount, me.id, { title: m.title.slice(0, 200) }, () => app.delivery.pullRequest(m.session, m.mount, m.title, m.body, m.ignoreOrder));
+    await deliverOwn({ me, sess: app.sessions.get(m.session), action: "pr", mount: m.mount, extra: { title: m.title.slice(0, 200) } }, () =>
+      app.delivery.pullRequest(m.session, m.mount, m.title, m.body, m.ignoreOrder),
+    );
   },
   async delivery_merge(m, { app, me }) {
     await mergeBranch({ me, sess: app.sessions.get(m.session), mount: m.mount, message: m.message, override: m.override, checks: app.checksPolicy }, () =>
