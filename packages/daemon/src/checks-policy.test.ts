@@ -153,3 +153,24 @@ describe("deliverOwn", () => {
     expect(notes).toEqual([{ action: "pr", mount: "app", by: "ana", failed: true, message: "gh down" }]);
   });
 });
+
+describe("recorded, atomic state", () => {
+  test("the state write and the success entry run inside one transaction; a failed write leaves no entry", async () => {
+    const order: string[] = [];
+    const l = { note: (_k: string, d: unknown) => void order.push(`note:${(d as { action: string }).action}`), atomically: (fn: () => void) => { order.push("begin"); fn(); order.push("commit"); }, noteCheckOverride() {} } as unknown as DeliveryLog;
+    await recorded(l, "push", "app", "ana", { remote: "origin" }, async (atomic) => { atomic(() => void order.push("write")); });
+    expect(order).toEqual(["begin", "write", "note:push", "commit"]);
+    order.length = 0;
+    const throwing = { ...l, atomically: (fn: () => void) => { fn(); } } as unknown as DeliveryLog;
+    const failing = { note: (_k: string, d: unknown) => void order.push(`note:${(d as { failed?: boolean }).failed ? "failed" : "ok"}`), atomically: (fn: () => void) => fn(), noteCheckOverride() {} } as unknown as DeliveryLog;
+    await expect(recorded(failing, "push", "app", "ana", {}, async (atomic) => { atomic(() => { throw new Error("disk full"); }); })).rejects.toThrow("disk full");
+    expect(order).toEqual(["note:failed"]);
+    void throwing;
+  });
+  test("a step that writes no state gets its entry after it ran, once", async () => {
+    const notes: unknown[] = [];
+    const l = { note: (_k: string, d: unknown) => void notes.push(d), noteCheckOverride() {} } as unknown as DeliveryLog;
+    await recorded(l, "commit", "app", "ana", { message: "m" }, async () => {});
+    expect(notes).toHaveLength(1);
+  });
+});

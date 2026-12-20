@@ -39,8 +39,9 @@ export const taskHandlers: Handlers<"task_create" | "task_update" | "task_delete
     const h = app.store.coordination.listHandoffs().find((x) => x.id === m.id);
     if (h && !can.decideHandoff(me, [app.sessions.get(h.from)?.createdBy, h.to ? app.sessions.get(h.to)?.createdBy : undefined]))
       throw forbidden("only an admin, or the person who started one of the two sessions, can decide this proposal");
-    app.coordinator.decide(m.id, m.decision, m.text, m.reason, me.id);
-    if (h) app.sessions.get(h.from)?.note("handoff_decided", { handoffId: h.id, kind: h.kind, to: h.to, decision: m.decision, summary: h.summary, by: me.id, ...(m.reason ? { reason: m.reason } : {}) });
+    app.coordinator.decide(m.id, m.decision, m.text, m.reason, me.id, (d) =>
+      app.sessions.get(d.from)?.note("handoff_decided", { handoffId: d.id, kind: d.kind, to: d.to, decision: m.decision, summary: d.summary, by: me.id, ...(m.reason ? { reason: m.reason } : {}) }),
+    );
   },
   contract_save(m, { app, me }) {
     if (!app.store.tasks.listTasks().some((t) => t.id === m.taskId)) throw notFound(`unknown task ${m.taskId}`);
@@ -63,16 +64,16 @@ export const taskHandlers: Handlers<"task_create" | "task_update" | "task_delete
     );
   },
   async delivery_push(m, { app, me }) {
-    await deliverOwn({ me, sess: app.sessions.get(m.session), action: "push", mount: m.mount, extra: m.remote ? { remote: m.remote } : {} }, () => app.delivery.push(m.session, m.mount, m.remote));
+    await deliverOwn({ me, sess: app.sessions.get(m.session), action: "push", mount: m.mount, extra: m.remote ? { remote: m.remote } : {} }, (atomic) => app.delivery.push(m.session, m.mount, m.remote, atomic));
   },
   async delivery_pr(m, { app, me }) {
-    await deliverOwn({ me, sess: app.sessions.get(m.session), action: "pr", mount: m.mount, extra: { title: m.title.slice(0, 200) } }, () =>
-      app.delivery.pullRequest(m.session, m.mount, m.title, m.body, m.ignoreOrder),
+    await deliverOwn({ me, sess: app.sessions.get(m.session), action: "pr", mount: m.mount, extra: { title: m.title.slice(0, 200) } }, (atomic) =>
+      app.delivery.pullRequest(m.session, m.mount, m.title, m.body, m.ignoreOrder, atomic),
     );
   },
   async delivery_merge(m, { app, me }) {
-    await mergeBranch({ me, sess: app.sessions.get(m.session), mount: m.mount, message: m.message, override: m.override, checks: app.checksPolicy }, () =>
-      app.delivery.merge(m.session, m.mount, m.message, m.ignoreOrder, { name: me.name, ...(me.email ? { email: me.email } : {}) }),
+    await mergeBranch({ me, sess: app.sessions.get(m.session), mount: m.mount, message: m.message, override: m.override, checks: app.checksPolicy }, (atomic) =>
+      app.delivery.merge(m.session, m.mount, m.message, m.ignoreOrder, { name: me.name, ...(me.email ? { email: me.email } : {}) }, atomic),
     );
   },
 };

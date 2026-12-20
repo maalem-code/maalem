@@ -236,7 +236,8 @@ export class Coordinator implements McpHandler {
 
   // ---------- human decisions ----------
 
-  decide(id: string, decision: "approve" | "reject", editedText?: string, reason?: string, by?: string): void {
+  /** `audit` writes the log entry of the decision; it runs in the same transaction as the table write, so the two cannot disagree. */
+  decide(id: string, decision: "approve" | "reject", editedText?: string, reason?: string, by?: string, audit?: (h: HandoffInfo) => void): void {
     const h = this.host.store.coordination.getHandoff(id);
     if (!h) throw new Error(`unknown handoff ${id}`);
     if (h.status !== "pending") throw new Error("this proposal was already decided");
@@ -245,10 +246,16 @@ export class Coordinator implements McpHandler {
     const sender = this.host.session(h.from);
 
     if (decision === "reject") {
-      if (!this.host.store.coordination.decideHandoff(id, "rejected", undefined, reason, by)) throw new Error("this proposal was already decided");
+      this.host.store.transaction(() => {
+        if (!this.host.store.coordination.decideHandoff(id, "rejected", undefined, reason, by)) throw new Error("this proposal was already decided");
+        audit?.(h);
+      });
       if (sender) this.tell(sender, `The human rejected your ${h.kind === "contract" ? "contract proposal" : `message to "${this.titleOf(h.to)}"`}${reason ? `: ${reason}` : "."} Nothing was sent.`, "human");
     } else {
-      if (!this.host.store.coordination.decideHandoff(id, "approved", text, undefined, by)) throw new Error("this proposal was already decided");
+      this.host.store.transaction(() => {
+        if (!this.host.store.coordination.decideHandoff(id, "approved", text, undefined, by)) throw new Error("this proposal was already decided");
+        audit?.(h);
+      });
       const final = text ?? h.text;
       if (h.kind === "message") {
         const to = h.to && this.host.session(h.to);

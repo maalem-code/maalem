@@ -710,6 +710,11 @@ export class Session {
     this.emit(kind, data);
   }
 
+  /** Runs `fn` as one database transaction with the session's own writes (state written next to the entry that explains it). */
+  atomically(fn: () => void): void {
+    this.store.transaction(fn);
+  }
+
   /** An admin merged although the checks were not green: the log says who, why, and what was not green. */
   noteCheckOverride(mount: string, reason: string, by: string, gate: GateOutcome): void {
     this.emit("check_override", { mount, reason, by, detail: describeGate(gate) });

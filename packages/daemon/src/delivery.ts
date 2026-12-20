@@ -1,3 +1,4 @@
+import type { Atomic } from "./delivery-steps.js";
 import { execFile } from "node:child_process";
 import type { DeliveryItem } from "@maalem/protocol";
 import { git } from "./git.js";
@@ -206,7 +207,7 @@ export class DeliveryService {
     return sha;
   }
 
-  async push(session: string, mount: string, remote = "origin"): Promise<void> {
+  async push(session: string, mount: string, remote = "origin", atomic: Atomic = (w) => w()): Promise<void> {
     const { s, m } = this.target(session, mount);
     // checks and action under the same lock: two requests for the same repository cannot both pass the checks
     await exclusive(m.repoRoot, async () => {
@@ -215,12 +216,12 @@ export class DeliveryService {
       if (it.ahead === 0) throw new Error("nothing to push: the branch has no commit");
       if (it.state === "merged") throw new Error("already merged");
       await pushBranch(m, remote);
-      this.host.store.sessions.setDelivery(s.id, m.name, { state: it.state === "pr" ? "pr" : "pushed", remote });
+      atomic(() => this.host.store.sessions.setDelivery(s.id, m.name, { state: it.state === "pr" ? "pr" : "pushed", remote }));
     });
     this.done(s);
   }
 
-  async pullRequest(session: string, mount: string, title: string, body: string, ignoreOrder = false): Promise<string> {
+  async pullRequest(session: string, mount: string, title: string, body: string, ignoreOrder = false, atomic: Atomic = (w) => w()): Promise<string> {
     const { s, m } = this.target(session, mount);
     const url = await exclusive(m.repoRoot, async () => {
       const it = await this.item(s, mount);
@@ -231,21 +232,21 @@ export class DeliveryService {
       if (!it.target) throw new Error("the source repository is on a detached HEAD: no base branch for the pull request");
       if (it.blockedBy.length && !ignoreOrder) throw new Error(`an earlier session of the task is not delivered yet (${it.blockedBy.map((b) => b.mount).join(", ")}): follow the order, or ignore it explicitly`);
       const u = await createPullRequest(m, { title, body, base: it.target });
-      this.host.store.sessions.setDelivery(s.id, m.name, { state: "pr", prUrl: u });
+      atomic(() => this.host.store.sessions.setDelivery(s.id, m.name, { state: "pr", prUrl: u }));
       return u;
     });
     this.done(s);
     return url;
   }
 
-  async merge(session: string, mount: string, message: string, ignoreOrder = false, author?: Author): Promise<void> {
+  async merge(session: string, mount: string, message: string, ignoreOrder = false, author?: Author, atomic: Atomic = (w) => w()): Promise<void> {
     const { s, m } = this.target(session, mount);
     await exclusive(m.repoRoot, async () => {
       const it = await this.item(s, mount);
       if (it.state === "merged") throw new Error("already merged");
       if (it.blockedBy.length && !ignoreOrder) throw new Error(`an earlier session of the task is not delivered yet (${it.blockedBy.map((b) => b.mount).join(", ")}): follow the order, or ignore it explicitly`);
       const res = await mergeLocal(m, message, author);
-      this.host.store.sessions.setDelivery(s.id, m.name, { state: "merged", mergedInto: res.target });
+      atomic(() => this.host.store.sessions.setDelivery(s.id, m.name, { state: "merged", mergedInto: res.target }));
     });
     this.done(s);
   }

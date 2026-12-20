@@ -136,6 +136,19 @@ describe("Coordinator: messages", () => {
     expect(store.coordination.pendingInbox("b")).toHaveLength(0); // marked delivered
     expect(() => coord.decide(store.coordination.listHandoffs()[0]!.id, "approve")).toThrow("already decided");
   });
+  test("the audit entry is written with the decision: if it fails, the proposal stays pending", async () => {
+    const { coord, store, prompts } = setup();
+    await coord.call("a", "send_message", { to: "b", text: "hello" });
+    const id = store.coordination.listHandoffs()[0]!.id;
+    expect(() => coord.decide(id, "approve", undefined, undefined, "u1", () => { throw new Error("log full"); })).toThrow("log full");
+    expect(store.coordination.listHandoffs()[0]!.status).toBe("pending");
+    await tick();
+    expect(prompts.b).toBeUndefined();
+    const seen: string[] = [];
+    coord.decide(id, "approve", undefined, undefined, "u1", (h) => void seen.push(h.id));
+    expect(seen).toEqual([id]);
+    expect(store.coordination.listHandoffs()[0]!.status).toBe("approved");
+  });
   test("a rejection tells the sender, with the reason, and sends nothing to the recipient", async () => {
     const { coord, store, prompts } = setup();
     await coord.call("a", "send_message", { to: "b", text: "drop the table" });
