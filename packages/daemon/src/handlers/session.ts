@@ -1,3 +1,4 @@
+import { keepRace } from "../keep-race.js";
 import { canUseMode, PROTOCOL_VERSION, type UserInfo } from "@maalem/protocol";
 import { can } from "../auth.js";
 import { Session } from "../session.js";
@@ -50,16 +51,15 @@ export const sessionHandlers: Handlers<"hello" | "create" | "race_keep" | "promp
     kickOff(started, plan, me.id, fail);
   },
   async race_keep(_m, { app, me, s }) {
-    if (!s.raceId) throw new Error("this session is not part of a race");
-    const others = [...app.sessions.values()].filter((x) => x.raceId === s.raceId && x.id !== s.id);
-    for (const o of others) if (!can.removeSession(me, o.createdBy)) throw new Error("only the person who started a session (or an admin) can remove it");
-    s.note("race_kept", { by: me.id, discarded: others.map((o) => ({ id: o.id, agent: o.agentId, title: o.title })) });
-    s.endRace();
-    for (const o of others) {
-      await o.close(true);
-      app.sessions.delete(o.id);
-      app.coordinator.forget(o.id);
-    }
+    await keepRace(s, me, {
+      sessions: () => app.sessions.values(),
+      canRemove: can.removeSession,
+      discard: async (o) => {
+        await o.close(true);
+        app.sessions.delete(o.id);
+        app.coordinator.forget(o.id);
+      },
+    });
     app.pushHandoffs();
     app.broadcast({ t: "sessions", list: app.listSessions() });
   },
