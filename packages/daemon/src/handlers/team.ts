@@ -1,4 +1,4 @@
-import { checksGate, describeGate, foldChecks, validateSetting } from "@maalem/protocol";
+import { validateSetting } from "@maalem/protocol";
 import { can } from "../auth.js";
 import type { Handlers } from "./types.js";
 
@@ -53,10 +53,7 @@ export const teamHandlers: Handlers<"user_create" | "user_update" | "user_rotate
         const mount = owner?.mounts.find((x) => x.repoId === repoId && x.branch === branch);
         return {
           check() {
-            if (!owner || !mount || !owner.workspaceId || !app.workspaceSetting<boolean>(owner.workspaceId, "checks.requireForMerge")) return;
-            const defs = app.store.listChecks().filter((c) => c.workspaceId === owner.workspaceId);
-            const gate = checksGate(defs, foldChecks(owner.events), mount.name);
-            if (!gate.ok) throw new Error(`checks are not green : ${describeGate(gate)}`);
+            app.checksPolicy.admitForgeLanding(owner, mount?.name ?? "");
           },
           record(action, detail) {
             owner?.note("delivery", { action, ...(mount ? { mount: mount.name } : {}), by: me.id, forge: m.ext, ...(detail ? { message: detail.slice(0, 300) } : {}) });

@@ -12,6 +12,7 @@ import { ExtensionHost, readConfig } from "./extensions.js";
 import { repoRootOf } from "./git.js";
 import { type ScopeLookup, scopeMessage } from "./scope.js";
 import { BudgetService } from "./budgets.js";
+import { ChecksPolicy } from "./checks-policy.js";
 import { Session, type SessionServices } from "./session.js";
 import { Store, repoNameFromPath } from "./store.js";
 import { slimEvent } from "./slim.js";
@@ -28,6 +29,8 @@ export interface App {
   store: Store;
   /** What every session needs from the daemon around it (agents, rules, budgets, confinement). */
   sessionServices: SessionServices;
+  /** The workspace's rules about checks (run on turn end, gate before landing a branch). */
+  checksPolicy: ChecksPolicy;
   team: Team;
   sessions: Map<string, Session>;
   /** Open pages. */
@@ -266,6 +269,7 @@ export async function createApp(opts: { port: number; defaultRepo: string }): Pr
     );
   }
   // ---- budgets (see budgets.ts): cost per session and per workspace week
+  const checksPolicy = new ChecksPolicy({ defs: (w) => store.listChecks().filter((c) => c.workspaceId === w), setting: (w, k) => workspaceSetting<boolean>(w, k) });
   const budgets = new BudgetService({ sessions: () => sessions.values(), setting: workspaceSetting });
   const sessionServices: SessionServices = {
     dataDir: store.dataDir,
@@ -292,8 +296,8 @@ export async function createApp(opts: { port: number; defaultRepo: string }): Pr
       if (ev.kind.startsWith("prompt_")) broadcast({ t: "sessions", list: listSessions() }); // the queue length is part of the summary
       if (ev.kind === "fs_write" || ev.kind === "turn_end") scheduleDiff(s);
       if (ev.kind === "turn_end" || (ev.kind === "update" && (ev.data as { sessionUpdate?: string }).sessionUpdate === "usage_update")) checkBudgets(s);
-      if (ev.kind === "turn_end" && s.workspaceId && workspaceSetting<boolean>(s.workspaceId, "checks.runOnTurnEnd")) {
-        const defs = store.listChecks().filter((c) => c.workspaceId === s.workspaceId);
+      if (ev.kind === "turn_end") {
+        const defs = checksPolicy.runOnTurnEnd(s);
         if (defs.length) s.runChecks(defs).catch((e) => console.warn(`maalem: checks of ${s.id}: ${e instanceof Error ? e.message : e}`));
       }
       if (ev.kind === "update") {
@@ -308,7 +312,7 @@ export async function createApp(opts: { port: number; defaultRepo: string }): Pr
   }
 
   const app: App = {
-    port: opts.port, defaultRepo: opts.defaultRepo, store, sessionServices, team, sessions, clients, who, coordinator, delivery, extHost, bootstrapToken,
+    port: opts.port, defaultRepo: opts.defaultRepo, store, sessionServices, checksPolicy, team, sessions, clients, who, coordinator, delivery, extHost, bootstrapToken,
     send, scopes, syncPage, broadcast, usersNow, pushUsers: () => broadcast({ t: "users", list: usersNow() }), settingSchema, settingsFor, pushSettings, dropUser,
     pushComments, pushHandoffs, pushContract, pushDelivery, pushRepos, pushWorkspaces, pushTasks, pushRules, pushChecks, pushRecipes, pushLinks, workspaceSetting, listSessions, sessionDirs,
     registerRepo, workspaceFor, workspaceById, repoById, track,

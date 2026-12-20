@@ -43,7 +43,7 @@ About fifteen responsibilities (persistence, worktrees, process spawn and confin
 
 ### 8. Policies and use cases live in `app.ts` and the handlers (medium, M)
 Budgets, checks-on-turn-end, the reviewer-comment policy and `workspaceFor`'s silent workspace creation sit in the composition root; `create` (85 lines: repo resolution, recipe, race with compensation), `delivery_merge`, `review_start`, link rules and per-workspace limits sit in handlers.
-*Status:* partly done. `BudgetService` (`budgets.ts`) and the `StartSessions` use case (`start-sessions.ts`: `planStart`, `startSessions`, `kickOff`) are extracted and tested. Not done: `ChecksPolicy` (checks on turn end, merge gate), `ReviewService` (reviewer-comment policy, `review_start`), `WorkspaceService` (`workspaceFor`'s silent creation), `KeepRace`, `MergeDelivery`, link rules, and a typed event bus in place of `app.track`.
+*Status:* partly done. `BudgetService` (`budgets.ts`) and the `StartSessions` use case (`start-sessions.ts`: `planStart`, `startSessions`, `kickOff`) are extracted and tested. `ChecksPolicy` (checks on turn end, merge gate for Delivery and forge) and the audited merge (`delivery-steps.ts`) are extracted too. Not done: `ReviewService` (reviewer-comment policy, `review_start`), `WorkspaceService` (`workspaceFor`'s silent creation), `KeepRace`, commit/push/PR as use cases, link rules, and a typed event bus in place of `app.track`.
 *Do:* services (`BudgetService`, `ChecksPolicy`, `ReviewService`, `WorkspaceService`) and use cases (`StartSessions`, `KeepRace`, `MergeDelivery`, `StartReview`); handlers only parse, authorise, call one use case, reply.
 
 ### 9. Persistence: one 800-line `Store`, missing transactions and keys (medium, M) — partly verified

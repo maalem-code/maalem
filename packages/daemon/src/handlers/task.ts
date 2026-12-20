@@ -1,23 +1,7 @@
-import { checksGate, describeGate, foldChecks } from "@maalem/protocol";
 import { randomUUID } from "node:crypto";
 import { can } from "../auth.js";
-import type { Session } from "../session.js";
-import type { EventData } from "@maalem/protocol";
+import { mergeBranch, recorded } from "../delivery-steps.js";
 import type { Handlers } from "./types.js";
-
-/**
- * Runs a delivery step and records it in the session's log: the step when it worked, a `failed` entry (with the reason) when it did not,
- * so the audit shows attempts as well as results.
- */
-async function recorded(sess: Session | undefined, action: string, mount: string, by: string, extra: Partial<EventData<"delivery">>, run: () => Promise<unknown>): Promise<void> {
-  try {
-    await run();
-  } catch (err) {
-    sess?.note("delivery", { action, mount, by, failed: true, message: (err instanceof Error ? err.message : String(err)).slice(0, 300) });
-    throw err;
-  }
-  sess?.note("delivery", { action, mount, by, ...extra });
-}
 
 /** Tasks, coordination between sessions, and delivery (commit, push, PR, merge). */
 export const taskHandlers: Handlers<"task_create" | "task_update" | "task_delete" | "handoff_decide" | "contract_save" | "task_order" | "delivery_inspect" | "delivery_commit" | "delivery_push" | "delivery_pr" | "delivery_merge"> = {
@@ -88,21 +72,8 @@ export const taskHandlers: Handlers<"task_create" | "task_update" | "task_delete
     await recorded(sess, "pr", m.mount, me.id, { title: m.title.slice(0, 200) }, () => app.delivery.pullRequest(m.session, m.mount, m.title, m.body, m.ignoreOrder));
   },
   async delivery_merge(m, { app, me }) {
-    if (!can.merge(me)) throw new Error("only an admin can merge into the source repository");
-    const sess = app.sessions.get(m.session);
-    let overridden: ReturnType<typeof checksGate> | undefined;
-    if (sess?.workspaceId && app.workspaceSetting<boolean>(sess.workspaceId, "checks.requireForMerge")) {
-      const defs = app.store.listChecks().filter((c) => c.workspaceId === sess.workspaceId);
-      const gate = checksGate(defs, foldChecks(sess.events), m.mount);
-      if (!gate.ok) {
-        if (!m.override) throw new Error(`checks are not green : ${describeGate(gate)}`);
-        overridden = gate;
-      }
-    }
-    await recorded(sess, "merge", m.mount, me.id, { message: m.message.slice(0, 300) }, async () => {
-      await app.delivery.merge(m.session, m.mount, m.message, m.ignoreOrder, { name: me.name, ...(me.email ? { email: me.email } : {}) });
-      // logged once the merge really happened, so the log never claims an override that did not take effect
-      if (overridden && m.override) sess?.noteCheckOverride(m.mount, m.override, me.id, overridden);
-    });
+    await mergeBranch({ me, sess: app.sessions.get(m.session), mount: m.mount, message: m.message, override: m.override, checks: app.checksPolicy }, () =>
+      app.delivery.merge(m.session, m.mount, m.message, m.ignoreOrder, { name: me.name, ...(me.email ? { email: me.email } : {}) }),
+    );
   },
 };
