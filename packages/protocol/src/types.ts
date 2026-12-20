@@ -52,6 +52,8 @@ export interface AgentSummary {
   extension: string;
   available: boolean;
   reason?: string;
+  /** The agent keeps sessions of its own on this machine that Maalem can list, adopt and link (`history_list`). */
+  hasHistory?: boolean;
 }
 export interface PreviewPort {
   port: number;

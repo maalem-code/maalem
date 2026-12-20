@@ -144,7 +144,7 @@ export class ExtensionHost {
     for (const l of this.loaded.values()) {
       for (const a of l.contrib.agents ?? []) {
         const av = (await a.availability?.().catch((e) => ({ ok: false as const, reason: String(e) }))) ?? { ok: true as const };
-        out.push({ id: a.id, label: a.label, ...(a.description ? { description: a.description } : {}), extension: l.info.id, available: av.ok, ...(av.ok ? {} : { reason: av.reason }) });
+        out.push({ id: a.id, label: a.label, ...(a.description ? { description: a.description } : {}), extension: l.info.id, available: av.ok, ...(a.history ? { hasHistory: true } : {}), ...(av.ok ? {} : { reason: av.reason }) });
       }
     }
     return out;

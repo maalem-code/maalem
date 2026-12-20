@@ -28,7 +28,7 @@ import SessionSidebar from "@/components/SessionSidebar.vue";
 import UsageView from "@/components/UsageView.vue";
 import RaceView from "@/components/RaceView.vue";
 import AuditView from "@/components/AuditView.vue";
-import ClaudeSessions from "@/components/ClaudeSessions.vue";
+import AgentHistory from "@/components/AgentHistory.vue";
 import SessionLinks from "@/components/SessionLinks.vue";
 import SessionMessages from "@/components/SessionMessages.vue";
 import TaskView from "@/components/TaskView.vue";
@@ -151,7 +151,7 @@ onBeforeUnmount(() => removeEventListener("keydown", onKey));
           <SettingsView v-else-if="store.view.kind === 'settings'" />
           <WorkspaceView v-else-if="store.view.kind === 'workspace'" />
           <GettingStarted v-else-if="store.view.kind === 'help'" />
-          <ClaudeSessions v-else-if="store.view.kind === 'history'" />
+          <AgentHistory v-else-if="store.view.kind === 'history'" />
           <TaskView v-else-if="store.view.kind === 'task'" />
           <UsageView v-else-if="store.view.kind === 'usage'" />
           <RaceView v-else-if="store.view.kind === 'race'" />
@@ -171,7 +171,7 @@ onBeforeUnmount(() => removeEventListener("keydown", onKey));
         <Onboarding v-else-if="wizardOpen" />
         <WorkspaceWelcome v-else-if="!store.workspaces.length" />
         <GettingStarted v-else-if="store.view.kind === 'help'" class="h-full overflow-y-auto" />
-        <ClaudeSessions v-else-if="store.view.kind === 'history'" class="h-full overflow-y-auto" />
+        <AgentHistory v-else-if="store.view.kind === 'history'" class="h-full overflow-y-auto" />
         <WorkspaceView v-else-if="store.view.kind === 'workspace'" />
         <TaskView v-else-if="store.view.kind === 'task'" />
         <UsageView v-else-if="store.view.kind === 'usage'" />

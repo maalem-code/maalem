@@ -14,7 +14,7 @@ export const coreFr = {
     tasks: "Tâches",
     more: "Plus",
     help: "Premiers pas",
-    claudeSessions: "Sessions Claude",
+    claudeSessions: "Sessions d'agents",
     usage: "Usage et coûts",
     team: "Équipe",
     teamOnline: "{count} en ligne",

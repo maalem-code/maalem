@@ -73,7 +73,7 @@ Unattended modes (`UNATTENDED_MODES` exists but the daemon and UI re-hardcode th
 
 ### 14. The core names Claude (medium, M)
 `session.ts` defaults the agent to `claude-code`; `coordination.ts` and `digest.ts` read `_meta.claudeCode`; `ClaudeSessions.vue` is a core page for one agent's history.
-*Status:* partly done. The hard-coded defaults moved (see 13), and no core code reads `_meta.claudeCode` any more: `AgentProvider.toolMeta` (implemented by the Claude Code extension) reads it, `Session` records the neutral `toolName` / `parentToolCallId` on `update` events, and `coordination.isOwnTool`, `digest.ts` and the transcript read those (`toolMetaOf` in the protocol, which still understands the old convention for logs recorded before). `ClaudeSessions.vue` is still a core page for one agent's history; a generic page over every provider with `history` is not done.
+*Status:* partly done. The hard-coded defaults moved (see 13), and no core code reads `_meta.claudeCode` any more: `AgentProvider.toolMeta` (implemented by the Claude Code extension) reads it, `Session` records the neutral `toolName` / `parentToolCallId` on `update` events, and `coordination.isOwnTool`, `digest.ts` and the transcript read those (`toolMetaOf` in the protocol, which still understands the old convention for logs recorded before). The history page is generic now (`AgentHistory.vue`, any agent whose provider exposes `history`, flagged `hasHistory` in `AgentSummary`; an agent picker appears with two or more).
 *Do:* default only from `sessions.defaultAgent`; provider API for the parent-tool-call convention; a generic history page over every agent that has `history`.
 
 ### 15. Smaller items (low)

@@ -18,7 +18,7 @@ const to = ref("");
 const kind = ref<LinkKind>("related");
 const kindName = (k: LinkKind) => t(`historyLib.kind.${LINK_KEY[k]}`);
 watch(sid, () => (to.value = others.value[0]?.id ?? ""), { immediate: true });
-const claudeTitle = (id: string) => store.externalSessions["claude-code"]?.sessions.find((s) => s.id === id)?.title ?? t("sessionLinks.claudeFallback", { id: id.slice(0, 8) });
+const claudeTitle = (id: string) => Object.values(store.externalSessions).flatMap((e) => e.sessions).find((s) => s.id === id)?.title ?? t("sessionLinks.claudeFallback", { id: id.slice(0, 8) });
 
 function view(l: (typeof mine.value)[number]) {
   const self = l.from.kind === "maalem" && l.from.id === sid.value;

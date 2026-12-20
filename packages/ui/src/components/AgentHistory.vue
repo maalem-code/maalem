@@ -2,7 +2,7 @@
 import type { ExternalSession, LinkKind } from "@maalem/protocol";
 import { LINK_KINDS } from "@maalem/protocol";
 import { Download, Link2, Radio, RefreshCw, Search } from "@lucide/vue";
-import { computed, onMounted, ref } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import AgentIcon from "./AgentIcon.vue";
 import { Button } from "@/components/ui/button";
@@ -12,20 +12,23 @@ import { ago } from "@/lib/sessionmeta";
 import { cn } from "@/lib/utils";
 import { useMaalem } from "@/stores/maalem";
 
-/** The sessions Claude Code kept on this machine, all projects together: browse, adopt into the workspace, link to a Maalem session. */
-const AGENT = "claude-code";
+/** The sessions an agent kept on this machine, all projects together: browse, adopt into the workspace, link to a Maalem session. Any agent whose provider exposes `history`. */
 const { t } = useI18n();
 const store = useMaalem();
+const withHistory = computed(() => store.agents.filter((a) => a.hasHistory));
+const AGENT = computed(() => store.historyAgent);
+const agentLabel = computed(() => store.agents.find((a) => a.id === AGENT.value)?.label ?? AGENT.value);
 const query = ref("");
 const hideMaalem = ref(true);
 const onlyRemote = ref(false);
-const data = computed(() => store.externalSessions[AGENT]);
+const data = computed(() => store.externalSessions[AGENT.value]);
 const all = computed(() => data.value?.sessions ?? []);
 const shown = computed(() => filterSessions(all.value, { query: query.value, hideMaalem: hideMaalem.value, onlyRemote: onlyRemote.value }));
 const groups = computed(() => groupByProject(shown.value));
 const remoteCount = computed(() => all.value.filter((s) => s.remote).length);
 
-onMounted(() => store.isAdmin && store.loadHistory(AGENT));
+onMounted(() => store.isAdmin && store.loadHistory(AGENT.value));
+watch(AGENT, (a) => store.isAdmin && store.loadHistory(a));
 
 // one inline form open at a time: importing or linking one session
 const open = ref<{ id: string; mode: "import" | "link" } | null>(null);
@@ -45,13 +48,13 @@ function toggle(s: ExternalSession, mode: "import" | "link") {
   }
 }
 function doImport(s: ExternalSession) {
-  store.createSession({ repoIds: repoPick.value, agent: AGENT, adopt: s.id });
+  store.createSession({ repoIds: repoPick.value, agent: AGENT.value, adopt: s.id });
   open.value = null;
 }
 function doLink(s: ExternalSession) {
   if (!linkTo.value) return;
   // read as "<this Maalem session> <relation> <the Claude session>"
-  store.addLink({ kind: "maalem", id: linkTo.value }, { kind: "external", agent: AGENT, id: s.id }, linkKind.value);
+  store.addLink({ kind: "maalem", id: linkTo.value }, { kind: "external", agent: AGENT.value, id: s.id }, linkKind.value);
   open.value = null;
 }
 const linksOf = (id: string) => store.wsLinks.filter((l) => (l.from.kind === "external" && l.from.id === id) || (l.to.kind === "external" && l.to.id === id));
@@ -59,16 +62,18 @@ const otherEnd = (l: ReturnType<typeof linksOf>[number]) => (l.from.kind === "ma
 </script>
 
 <template>
-  <div class="mx-auto flex max-w-4xl flex-col gap-4 p-4 md:p-6" :aria-label="t('claudeSessions.title')">
+  <div class="mx-auto flex max-w-4xl flex-col gap-4 p-4 md:p-6" :aria-label="t('claudeSessions.title', { agent: agentLabel })">
     <header class="flex flex-wrap items-center gap-3">
       <AgentIcon :agent="AGENT" class="size-5" />
-      <h2 class="min-w-0 flex-1 text-lg font-semibold">{{ t("claudeSessions.title") }}</h2>
+      <h2 class="min-w-0 flex-1 text-lg font-semibold">{{ t("claudeSessions.title", { agent: agentLabel }) }}</h2>
+      <select v-if="withHistory.length > 1" v-model="store.historyAgent" class="h-8 rounded-md border bg-background px-2 text-xs" :aria-label="t('claudeSessions.agentLabel')"><option v-for="a in withHistory" :key="a.id" :value="a.id">{{ a.label }}</option></select>
       <Button v-if="store.isAdmin" size="sm" variant="outline" class="h-8" :disabled="data?.loading" @click="store.loadHistory(AGENT)"><RefreshCw :class="cn('size-3.5', data?.loading && 'animate-spin')" /> {{ t("claudeSessions.refresh") }}</Button>
     </header>
 
     <p v-if="!store.isAdmin" class="rounded-md border p-3 text-sm text-muted-foreground">{{ t("claudeSessions.adminOnly") }}</p>
     <template v-else>
       <i18n-t keypath="claudeSessions.help" tag="p" scope="global" class="text-sm text-muted-foreground">
+        <template #agent>{{ agentLabel }}</template>
         <template #import><strong class="font-medium text-foreground">{{ t("claudeSessions.helpImport") }}</strong></template>
         <template #link><strong class="font-medium text-foreground">{{ t("claudeSessions.helpLink") }}</strong></template>
       </i18n-t>

@@ -15,7 +15,7 @@ export const coreEn: typeof coreFr = {
     tasks: "Tasks",
     more: "More",
     help: "Getting started",
-    claudeSessions: "Claude sessions",
+    claudeSessions: "Agent sessions",
     usage: "Usage and costs",
     team: "Team",
     teamOnline: "{count} online",

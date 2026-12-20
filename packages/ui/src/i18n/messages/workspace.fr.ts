@@ -199,7 +199,7 @@ export const workspaceFr = {
   sessionLinks: {
     label: "Liens de la session",
     title: "Liens",
-    claudeSessions: "Sessions Claude de cette machine…",
+    claudeSessions: "Sessions gardées sur cette machine…",
     closeLinks: "Fermer les liens",
     none: "Aucun lien. Reliez cette session à une autre qu'elle poursuit, dont elle dépend, ou qui traite du même sujet.",
     outside: "Session Claude hors Maalem",
@@ -213,10 +213,11 @@ export const workspaceFr = {
     claudeFallback: "session Claude {id}",
   },
   claudeSessions: {
-    title: "Sessions Claude de cette machine",
+    title: "Sessions {agent} de cette machine",
+    agentLabel: "Agent",
     refresh: "Actualiser",
     adminOnly: "Cette liste couvre tous les projets de la machine : seul un administrateur peut la consulter.",
-    help: "Les conversations que Claude Code a gardées ici, tous projets confondus. {import} en reprend le contexte dans une nouvelle session de ce workspace (sur une copie : l'original n'est pas touché ; les fichiers repartent de l'état du dépôt). {link} la rattache à une session Maalem. Seuls les titres, dates et coûts transitent, jamais le contenu.",
+    help: "Les conversations que {agent} a gardées ici, tous projets confondus. {import} en reprend le contexte dans une nouvelle session de ce workspace (sur une copie : l'original n'est pas touché ; les fichiers repartent de l'état du dépôt). {link} la rattache à une session Maalem. Seuls les titres, dates et coûts transitent, jamais le contenu.",
     helpImport: "Importer",
     helpLink: "Lier",
     searchPlaceholder: "Rechercher (titre, demande, dossier, branche)",
@@ -245,7 +246,7 @@ export const workspaceFr = {
     noMaalemSession: "Aucune session Maalem dans ce workspace à relier.",
     maalemSession: "Session Maalem",
     kindLabel: "Nature du lien",
-    kindThisClaude: "{kind} cette session Claude",
+    kindThisClaude: "{kind} cette session d'agent",
     relate: "Relier",
   },
   historyLib: {

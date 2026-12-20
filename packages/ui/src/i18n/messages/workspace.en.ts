@@ -201,7 +201,7 @@ export const workspaceEn: typeof workspaceFr = {
   sessionLinks: {
     label: "Session links",
     title: "Links",
-    claudeSessions: "Claude sessions on this machine…",
+    claudeSessions: "Sessions kept on this machine…",
     closeLinks: "Close the links",
     none: "No link. Link this session to another one it continues, depends on, or that deals with the same subject.",
     outside: "Claude session outside Maalem",
@@ -215,10 +215,11 @@ export const workspaceEn: typeof workspaceFr = {
     claudeFallback: "Claude session {id}",
   },
   claudeSessions: {
-    title: "Claude sessions on this machine",
+    title: "{agent} sessions on this machine",
+    agentLabel: "Agent",
     refresh: "Refresh",
     adminOnly: "This list covers all the projects on the machine: only an admin can view it.",
-    help: "The conversations Claude Code kept here, all projects together. {import} brings its context into a new session of this workspace (on a copy: the original is untouched; files restart from the repository's state). {link} attaches it to a Maalem session. Only titles, dates and costs travel, never the content.",
+    help: "The conversations {agent} kept here, all projects together. {import} brings its context into a new session of this workspace (on a copy: the original is untouched; files restart from the repository's state). {link} attaches it to a Maalem session. Only titles, dates and costs travel, never the content.",
     helpImport: "Import",
     helpLink: "Link",
     searchPlaceholder: "Search (title, request, folder, branch)",
@@ -247,7 +248,7 @@ export const workspaceEn: typeof workspaceFr = {
     noMaalemSession: "No Maalem session in this workspace to link.",
     maalemSession: "Maalem session",
     kindLabel: "Kind of link",
-    kindThisClaude: "{kind} this Claude session",
+    kindThisClaude: "{kind} this agent session",
     relate: "Link",
   },
   historyLib: {
