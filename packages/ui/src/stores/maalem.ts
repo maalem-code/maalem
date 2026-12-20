@@ -5,6 +5,8 @@ import { isTyping, judgeBuild, shouldReloadForProtocol } from "@/lib/buildcheck"
 import { Connection } from "@/lib/connection";
 import { createSessionLog } from "@/lib/sessionlog";
 import { createSeen } from "@/lib/seen";
+import { createRpc } from "@/lib/rpc";
+import { createNotifier } from "@/lib/notifier";
 import { defineStore } from "pinia";
 import { computed, ref, watch } from "vue";
 import { toast } from "vue-sonner";
@@ -19,6 +21,8 @@ export const useMaalem = defineStore("maalem", () => {
   const sessions = ref<SessionSummary[]>([]);
   const selectedId = ref<string | null>(null);
   // each session's event log, its replay cursor and when its last turn ended (lib/sessionlog.ts)
+  // answers that arrive later as separate messages (agent test, clone, search, API request): lib/rpc.ts
+  const rpc = createRpc();
   const log = createSessionLog();
   const { events, lastTurnEnd, cursors } = log;
   const diffs = ref<Record<string, { mount: string; diff: string; status: string }[]>>({});
@@ -86,7 +90,6 @@ export const useMaalem = defineStore("maalem", () => {
   const previews = ref<Record<string, Extract<ServerMessage, { t: "preview" }>>>({});
   const containerLogs = ref<Record<string, string>>({});
   const apiSpecs = ref<Record<string, { source: string; spec: ApiSpec }>>({});
-  const apiResponses = ref<Record<string, { result?: ApiResult; error?: string }>>({});
   // browsing a registered repository (no session needed)
   const dirListing = ref<Extract<ServerMessage, { t: "dir_list" }> | null>(null);
   const repoFiles = ref<Record<string, { files: string[]; changed: Record<string, "A" | "M"> }>>({});
@@ -122,21 +125,14 @@ export const useMaalem = defineStore("maalem", () => {
     document.title = `${items.length ? `(${items.length}) ` : ""}${workspace.value ? `${workspace.value.name} — Maalem` : "Maalem"}`;
   });
   // Desktop notification for what newly needs the human, when asked for (user setting) and not already looking at it.
-  const notified = new Set<string>();
-  let notifyAfter = Date.now() + 4000; // events replayed at connection are not news
-  watch(connected, () => (notifyAfter = Date.now() + 4000));
+  const notifier = createNotifier();
+  watch(connected, () => notifier.quiet());
   watch(attention, (items) => {
-    const live = new Set(items.map((i) => `${i.sessionId}:${i.kind}:${i.since}`));
-    for (const k of [...notified]) if (!live.has(k)) notified.delete(k);
-    for (const i of items) {
-      const key = `${i.sessionId}:${i.kind}:${i.since}`;
-      if (notified.has(key)) continue;
-      notified.add(key);
-      if (Date.now() < notifyAfter || !setting<boolean>("ui.notifications") || typeof Notification === "undefined") continue;
-      if (document.hasFocus() && i.sessionId === selectedId.value) continue;
-      if (Notification.permission === "default") void Notification.requestPermission();
-      if (Notification.permission === "granted") new Notification(`Maalem — ${i.title}`, { body: ATTENTION_LABEL[i.kind] });
-    }
+    const supported = typeof Notification !== "undefined";
+    const show = notifier.pick(items, { enabled: setting<boolean>("ui.notifications") === true, focused: document.hasFocus(), selectedId: selectedId.value, supported });
+    if (!show.length) return;
+    if (Notification.permission === "default") void Notification.requestPermission();
+    if (Notification.permission === "granted") for (const i of show) new Notification(`Maalem — ${i.title}`, { body: ATTENTION_LABEL[i.kind] });
   });
   /** Prompts of the selected session waiting for the agent (see `foldPromptQueue`). */
   const queue = computed(() => foldPromptQueue(events[selectedId.value ?? ""] ?? []));
@@ -208,21 +204,15 @@ export const useMaalem = defineStore("maalem", () => {
         dirListing.value = msg;
         break;
       case "agent_check_result": {
-        const done = agentChecks.get(msg.id);
-        agentChecks.delete(msg.id);
-        done?.({ ok: msg.ok, steps: msg.steps, reply: msg.reply });
+        rpc.answer(msg.id, { ok: msg.ok, steps: msg.steps, reply: msg.reply });
         break;
       }
       case "clone_result": {
-        const done = clones.get(msg.url);
-        clones.delete(msg.url);
-        done?.({ repoId: msg.repoId, error: msg.error });
+        rpc.answer(msg.url, { repoId: msg.repoId, error: msg.error });
         break;
       }
       case "search_result": {
-        const done = searches.get(msg.id);
-        searches.delete(msg.id);
-        done?.({ hits: msg.hits, truncated: msg.truncated, error: msg.error });
+        rpc.answer(msg.id, { hits: msg.hits, truncated: msg.truncated, error: msg.error });
         break;
       }
       case "repo_files":
@@ -255,7 +245,7 @@ export const useMaalem = defineStore("maalem", () => {
         apiSpecs.value[msg.session] = { source: msg.source, spec: msg.spec };
         break;
       case "api_response":
-        apiResponses.value[msg.id] = { ...(msg.result ? { result: msg.result } : {}), ...(msg.error ? { error: msg.error } : {}) };
+        rpc.answer(msg.id, { ...(msg.result ? { result: msg.result } : {}), ...(msg.error ? { error: msg.error } : {}) });
         break;
       case "me":
         me.value = msg.user;
@@ -517,36 +507,22 @@ export const useMaalem = defineStore("maalem", () => {
   const linkContext = (id: string, session: string) => send({ t: "link_context", id, session });
   /** Try an agent on the daemon's machine; `withReply` also sends it one short message. Admin only. */
   type AgentCheckOut = { ok: boolean; steps: AgentCheckStep[]; reply?: string; error?: string };
-  const agentChecks = new Map<string, (r: AgentCheckOut) => void>();
-  let checkSeq = 0;
   function checkAgent(agent: string, withReply: boolean) {
-    const id = `c${++checkSeq}`;
-    return new Promise<AgentCheckOut>((resolve) => {
-      agentChecks.set(id, resolve);
-      send({ t: "agent_check", id, agent, withReply });
-      setTimeout(() => agentChecks.delete(id) && resolve({ ok: false, steps: [], error: t("store.testExpired") }), 150_000);
-    });
+    const id = rpc.id("c");
+    return rpc.expect<AgentCheckOut>(id, 150_000, { ok: false, steps: [], error: t("store.testExpired") }, () => send({ t: "agent_check", id, agent, withReply }));
   }
   /** Clone a remote repository on the daemon's machine and add it to a workspace. */
-  const clones = new Map<string, (r: { repoId?: string; error?: string }) => void>();
   function cloneRepo(url: string, workspaceId?: string) {
-    return new Promise<{ repoId?: string; error?: string }>((resolve) => {
-      clones.set(url, resolve);
-      send({ t: "repo_clone", url, ...(workspaceId ? { workspaceId } : {}) });
-      setTimeout(() => clones.delete(url) && resolve({ error: t("store.cloneExpired") }), 310_000);
-    });
+    // the answer repeats the url, so the url is the key
+    return rpc.expect<{ repoId?: string; error?: string }>(url, 310_000, { error: t("store.cloneExpired") }, () => send({ t: "repo_clone", url, ...(workspaceId ? { workspaceId } : {}) }));
   }
   /** Text search in the selected session's worktree, or in a repository's checkout. Resolves with the daemon's answer (an error is in the result). */
   type SearchOptsIn = { id: string; query: string; regex: boolean; caseSensitive: boolean; wholeWord: boolean; include: string; exclude: string };
-  const searches = new Map<string, (r: { hits: SearchHit[]; truncated: boolean; error?: string }) => void>();
-  let searchSeq = 0;
   function search(scope: { session: string } | { repo: string }, o: Omit<SearchOptsIn, "id">) {
-    const id = `s${++searchSeq}`;
-    return new Promise<{ hits: SearchHit[]; truncated: boolean; error?: string }>((resolve) => {
-      searches.set(id, resolve);
-      send("session" in scope ? { t: "search", session: scope.session, id, ...o } : { t: "repo_search", repo: scope.repo, id, ...o });
-      setTimeout(() => searches.delete(id) && resolve({ hits: [], truncated: false, error: t("store.searchExpired") }), 20_000);
-    });
+    const id = rpc.id("s");
+    return rpc.expect<{ hits: SearchHit[]; truncated: boolean; error?: string }>(id, 20_000, { hits: [], truncated: false, error: t("store.searchExpired") }, () =>
+      send("session" in scope ? { t: "search", session: scope.session, id, ...o } : { t: "repo_search", repo: scope.repo, id, ...o }),
+    );
   }
   const refreshRepo = (id: string) => send({ t: "repo_files", repo: id });
   // file contents are read on demand by the editor tabs that show them
@@ -558,26 +534,12 @@ export const useMaalem = defineStore("maalem", () => {
   const dockerLogs = (container: string) => selectedId.value && send({ t: "docker_logs", session: selectedId.value, container });
   const dockerAction = (container: string, action: "start" | "stop" | "restart") => selectedId.value && send({ t: "docker_action", session: selectedId.value, container, action });
   const loadApi = (source: string) => selectedId.value && send({ t: "api_load", session: selectedId.value, source });
-  let reqSeq = 0;
   /** Send one HTTP request through the daemon; resolves with its answer. */
   function apiRequest(call: { method: string; url: string; headers: { name: string; value: string }[]; body?: string }): Promise<{ result?: ApiResult; error?: string }> {
     const session = selectedId.value;
     if (!session) return Promise.resolve({ error: "no session" });
-    const id = `q${Date.now().toString(36)}${++reqSeq}`;
-    delete apiResponses.value[id];
-    send({ t: "api_request", session, id, ...call });
-    return new Promise((resolve) => {
-      const stop = watch(
-        () => apiResponses.value[id],
-        (r) => {
-          if (!r) return;
-          stop();
-          clearTimeout(timer);
-          resolve(r);
-        },
-      );
-      const timer = setTimeout(() => (stop(), resolve({ error: "no answer from the daemon" })), 30_000);
-    });
+    const id = rpc.id("q");
+    return rpc.expect<{ result?: ApiResult; error?: string }>(id, 30_000, { error: "no answer from the daemon" }, () => send({ t: "api_request", session, id, ...call }));
   }
   const inspectDelivery = (taskId: string) => send({ t: "delivery_inspect", taskId });
   const setTaskOrder = (taskId: string, order: string[]) => send({ t: "task_order", taskId, order });
@@ -601,5 +563,5 @@ export const useMaalem = defineStore("maalem", () => {
     if (selectedId.value) send({ t: "cancel", session: selectedId.value });
   }
 
-  return { incompatible, workspacesLoaded, links, renaming, renameSession, wsLinks, linksOf, externalSessions, loadHistory, addLink, deleteLink, linkContext, checkAgent, cloneRepo, search, showUsage, wsRecipes, addRecipe, deleteRecipe, startReview, proposedComments, send, keepRacer, raceOf, showRace, wsChecks, checkResults, requireChecks, gateFor, runChecks, addCheck, deleteCheck, wsRules, addRule, deleteRule, queue, cancelQueued, moveQueued, attention, markSeen, settingSchema, settingsApp, settingsUser, settingsWs, setting, setSetting, showSettings, extensions, agents, openWorkspaceWindow, meta, quota, fetchQuota, setConfig, workspaces, workspace, wsRepos, wsSessions, wsTasks, showWorkspace, openWorkspace, createWorkspace, renameWorkspace, deleteWorkspace, addWorkspaceRepo, removeWorkspaceRepo, dirListing, listDirs, repoFiles, refreshRepo, loadRepoFile, repoFile, loadSessionFile, sessionFile, previews, containerLogs, apiSpecs, apiResponses, scanPreview, dockerLogs, dockerAction, loadApi, apiRequest, changedFiles, auth, loginError, me, users, issued, login, logout, userName, isAdmin, showTeam, teamAction, dismissIssued, delivery, inspectDelivery, setTaskOrder, deliver, handoffs, contracts, pendingHandoffs, decideHandoff, saveContract, sessionLabel, repos, tasks, view, showTask, addRepo, removeRepo, createTask, updateTask, deleteTask, setSessionTask, taskOf, connected, sessions, selectedId, selected, events, diffs, files, openPath, sessionComments, openComments, addComment, removeComment, setCommentStatus, sendReview, loadFiles, transcript, pendingTotal, init, select, refreshDiff, createSession, prompt, decide, cancel, resume };
+  return { incompatible, workspacesLoaded, links, renaming, renameSession, wsLinks, linksOf, externalSessions, loadHistory, addLink, deleteLink, linkContext, checkAgent, cloneRepo, search, showUsage, wsRecipes, addRecipe, deleteRecipe, startReview, proposedComments, send, keepRacer, raceOf, showRace, wsChecks, checkResults, requireChecks, gateFor, runChecks, addCheck, deleteCheck, wsRules, addRule, deleteRule, queue, cancelQueued, moveQueued, attention, markSeen, settingSchema, settingsApp, settingsUser, settingsWs, setting, setSetting, showSettings, extensions, agents, openWorkspaceWindow, meta, quota, fetchQuota, setConfig, workspaces, workspace, wsRepos, wsSessions, wsTasks, showWorkspace, openWorkspace, createWorkspace, renameWorkspace, deleteWorkspace, addWorkspaceRepo, removeWorkspaceRepo, dirListing, listDirs, repoFiles, refreshRepo, loadRepoFile, repoFile, loadSessionFile, sessionFile, previews, containerLogs, apiSpecs, scanPreview, dockerLogs, dockerAction, loadApi, apiRequest, changedFiles, auth, loginError, me, users, issued, login, logout, userName, isAdmin, showTeam, teamAction, dismissIssued, delivery, inspectDelivery, setTaskOrder, deliver, handoffs, contracts, pendingHandoffs, decideHandoff, saveContract, sessionLabel, repos, tasks, view, showTask, addRepo, removeRepo, createTask, updateTask, deleteTask, setSessionTask, taskOf, connected, sessions, selectedId, selected, events, diffs, files, openPath, sessionComments, openComments, addComment, removeComment, setCommentStatus, sendReview, loadFiles, transcript, pendingTotal, init, select, refreshDiff, createSession, prompt, decide, cancel, resume };
 });
