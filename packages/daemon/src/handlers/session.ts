@@ -1,9 +1,7 @@
-import { PROTOCOL_VERSION, type RepoInfo, type UserInfo } from "@maalem/protocol";
+import { PROTOCOL_VERSION, type UserInfo } from "@maalem/protocol";
 import { can } from "../auth.js";
-import { DEFAULT_AGENT } from "../builtin.js";
-import { applyRecipe, recipeAsksInput, UNATTENDED_MODES } from "@maalem/protocol";
-import { randomUUID } from "node:crypto";
 import { Session } from "../session.js";
+import { kickOff, planStart, startSessions } from "../start-sessions.js";
 import type { Handlers } from "./types.js";
 
 /** Only whoever queued a prompt, or an admin, may take it back or reorder it. */
@@ -25,91 +23,31 @@ export const sessionHandlers: Handlers<"hello" | "create" | "race_keep" | "promp
     app.syncPage(ws, m.workspaceId, m.cursors);
   },
   async create(m, { app, me, fail }) {
-    const { store, workspaceById, registerRepo } = app;
-    const task = m.taskId ? store.listTasks().find((t) => t.id === m.taskId) : undefined;
-    if (m.taskId && !task) throw new Error(`unknown task ${m.taskId}`);
-    const all = store.listRepos();
-    const wsp = m.workspaceId ?? task?.workspaceId;
-    const workspace = wsp ? workspaceById(wsp) : undefined;
-    if (task?.workspaceId && workspace && task.workspaceId !== workspace.id) throw new Error("the task belongs to another workspace");
-    const byId = (id: string) => all.find((r) => r.id === id) ?? (() => { throw new Error(`unknown repository ${id}`); })();
-    let repos: RepoInfo[];
-    if (m.repoIds?.length) {
-      repos = m.repoIds.map(byId);
-    } else if (m.repo) {
-      repos = [await registerRepo(m.repo)];
-    } else if (task?.repoIds.length) {
-      repos = task.repoIds.map((id) => all.find((r) => r.id === id)).filter((r): r is RepoInfo => !!r);
-    } else if (workspace?.repoIds.length) {
-      repos = workspace.repoIds.map(byId);
-    } else if (app.defaultRepo) {
-      repos = [await registerRepo(app.defaultRepo)];
-    } else {
-      throw new Error(workspace ? "this workspace has no repository yet: add one first" : "choose a workspace and at least one repository");
-    }
-    if (new Set(repos.map((r) => r.id)).size !== repos.length) throw new Error("a repository can only be mounted once per session");
-    if (workspace && repos.some((r) => !workspace.repoIds.includes(r.id))) throw new Error("a repository of the session is not in the workspace");
-    // a recipe of this workspace supplies what the request leaves out (agent, model, mode, prompt, task)
-    const recipe = m.recipeId ? app.store.listRecipes().find((r) => r.id === m.recipeId) : undefined;
-    if (m.recipeId && (!recipe || recipe.workspaceId !== workspace?.id)) throw new Error("unknown recipe for this workspace");
-    if (recipe && recipeAsksInput(recipe) && !m.input?.trim()) throw new Error(`the recipe "${recipe.name}" needs an input (what to do)`);
-    if (recipe?.mode && UNATTENDED_MODES.includes(recipe.mode) && !can.manageRepos(me)) throw new Error("only an admin can start a recipe whose agent acts without asking");
-    const applied = recipe ? applyRecipe(recipe, m.input) : {};
-    const prompt = m.prompt?.trim() ? m.prompt : applied.prompt;
-    if (m.racers && !prompt?.trim()) throw new Error("a race needs a prompt: every racer gets the same one");
-    const racers = m.racers ?? [{ agent: m.agent ?? recipe?.agent ?? DEFAULT_AGENT, model: recipe?.model as string | undefined }];
-    if (m.racers && recipe?.model) for (const r of racers) r.model ??= recipe.model;
-    for (const r of racers) {
-      const provider = app.extHost.provider(r.agent);
-      if (!provider) throw new Error(`unknown agent "${r.agent}" (is its extension enabled?)`);
-      const av = await provider.availability?.();
-      if (av && !av.ok) throw new Error(`${provider.label} is not available: ${av.reason}`);
-    }
-    if (m.adopt) {
-      if (!can.manageRepos(me)) throw new Error("only an admin can adopt a session kept outside Maalem (it carries the context of another project)");
-      if (m.racers) throw new Error("a race cannot adopt a session");
-      if (!app.extHost.provider(racers[0]!.agent)?.history) throw new Error(`the agent "${racers[0]!.agent}" cannot adopt sessions`);
-    }
-    const raceId = m.racers ? randomUUID().slice(0, 8) : undefined;
-    const wsId = workspace?.id ?? app.workspaceFor(repos.map((r) => r.id));
-    const started: Session[] = [];
-    let recipeTask: string | undefined;
-    if (!task && applied.taskTitle) {
-      recipeTask = randomUUID().slice(0, 8);
-      store.insertTask({ id: recipeTask, title: applied.taskTitle, description: "", status: "open", repoIds: repos.map((r) => r.id), createdAt: Date.now(), workspaceId: wsId });
-      app.pushTasks();
-    }
-    try {
-      for (const r of racers) {
-        const sess = await Session.create(repos, store, app.sessionServices, task?.id ?? recipeTask, me.id, wsId, r.agent, raceId, undefined, m.adopt);
-        started.push(sess);
-        app.track(sess);
-      }
-    } catch (err) {
-      // a race is all or nothing: do not leave half of it running
-      for (const sess of started) {
-        await sess.close(true).catch(() => {});
-        app.sessions.delete(sess.id);
-      }
-      if (recipeTask) {
-        store.deleteTask(recipeTask);
+    const { store } = app;
+    const plan = await planStart(m, me, {
+      tasks: () => store.listTasks(), repos: () => store.listRepos(), recipes: () => store.listRecipes(),
+      workspaceById: app.workspaceById, registerRepo: app.registerRepo, defaultRepo: app.defaultRepo, provider: (id) => app.extHost.provider(id),
+    });
+    const { started } = await startSessions(plan, {
+      workspaceFor: (ids) => app.workspaceFor(ids),
+      insertTask: (t) => {
+        store.insertTask({ ...t, description: "", status: "open", createdAt: Date.now() });
         app.pushTasks();
-      }
+      },
+      deleteTask: (id) => {
+        store.deleteTask(id);
+        app.pushTasks();
+      },
+      create: (o) => Session.create(o.repos, store, app.sessionServices, o.taskId, me.id, o.workspaceId, o.agent, o.raceId, undefined, o.adopt),
+      track: (s) => app.track(s),
+      forget: (s) => app.sessions.delete(s.id),
+    }).catch((err) => {
       app.broadcast({ t: "sessions", list: app.listSessions() });
       throw err;
-    }
+    });
     app.broadcast({ t: "sessions", list: app.listSessions() });
     for (const sess of started) app.broadcast({ t: "events", session: sess.id, list: [...sess.events], replay: true });
-    started.forEach((sess, i) => {
-      if (sess.state !== "idle") return;
-      const model = racers[i]?.model;
-      const go = async () => {
-        if (model) await sess.setConfigOption("model", model).catch((e) => sess.note("error", { message: `could not select the model "${model}": ${e instanceof Error ? e.message : String(e)}` }));
-        if (recipe?.mode) await sess.setConfigOption("mode", recipe.mode).catch((e) => sess.note("error", { message: `could not select the mode "${recipe.mode}": ${e instanceof Error ? e.message : String(e)}` }));
-        if (prompt) await sess.prompt(prompt, undefined, me.id);
-      };
-      go().catch(fail);
-    });
+    kickOff(started, plan, me.id, fail);
   },
   async race_keep(_m, { app, me, s }) {
     if (!s.raceId) throw new Error("this session is not part of a race");
