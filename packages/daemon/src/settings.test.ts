@@ -46,17 +46,17 @@ describe("setting resolution", () => {
 describe("settings storage", () => {
   it("keeps each scope and owner apart, and resets with null", () => {
     const store = new Store(mkdtempSync(path.join(os.tmpdir(), "maalem-set-")));
-    store.setSetting("application", "", "update.autoCheck", false);
-    store.setSetting("user", "u1", "ui.zoom", 120);
-    store.setSetting("user", "u2", "ui.zoom", 90);
-    store.setSetting("workspace", "w1", "sessions.defaultAgent", "x");
-    store.setSetting("user", "u1", "ui.zoom", 130); // overwrite
-    expect(store.settingsOf("application", "")).toEqual({ "update.autoCheck": false });
-    expect(store.settingsOf("user", "u1")).toEqual({ "ui.zoom": 130 });
-    expect(store.settingsOf("user", "u2")).toEqual({ "ui.zoom": 90 });
-    expect(store.allWorkspaceSettings()).toEqual({ w1: { "sessions.defaultAgent": "x" } });
-    store.setSetting("user", "u1", "ui.zoom", null);
-    expect(store.settingsOf("user", "u1")).toEqual({});
+    store.settings.setSetting("application", "", "update.autoCheck", false);
+    store.settings.setSetting("user", "u1", "ui.zoom", 120);
+    store.settings.setSetting("user", "u2", "ui.zoom", 90);
+    store.settings.setSetting("workspace", "w1", "sessions.defaultAgent", "x");
+    store.settings.setSetting("user", "u1", "ui.zoom", 130); // overwrite
+    expect(store.settings.settingsOf("application", "")).toEqual({ "update.autoCheck": false });
+    expect(store.settings.settingsOf("user", "u1")).toEqual({ "ui.zoom": 130 });
+    expect(store.settings.settingsOf("user", "u2")).toEqual({ "ui.zoom": 90 });
+    expect(store.settings.allWorkspaceSettings()).toEqual({ w1: { "sessions.defaultAgent": "x" } });
+    store.settings.setSetting("user", "u1", "ui.zoom", null);
+    expect(store.settings.settingsOf("user", "u1")).toEqual({});
   });
 });
 
@@ -83,8 +83,8 @@ describe("schema versions", () => {
     db.close();
     const upgraded = new Store(dir);
     expect(existsSync(path.join(dir, `maalem.db.before-v${previous}`))).toBe(true);
-    expect(upgraded.settingsOf("application", "")).toEqual({ "update.autoCheck": false }); // existing data survives the migration
-    expect(upgraded.listChecks()).toEqual([]);
+    expect(upgraded.settings.settingsOf("application", "")).toEqual({ "update.autoCheck": false }); // existing data survives the migration
+    expect(upgraded.governance.listChecks()).toEqual([]);
     upgraded.close();
   });
 });

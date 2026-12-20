@@ -32,31 +32,31 @@ describe("comment persistence", () => {
   const dir = mkdtempSync(path.join(os.tmpdir(), "maalem-test-"));
   let store = new Store(dir);
   const now = Date.now();
-  store.insertSession({ id: "s", repo_root: "/r", worktree_dir: "/w", branch: "b", base: "x", title: "", state: "idle", acp_session_id: null, mode: null, created_at: now, updated_at: now, cwd: null, task_id: null });
-  store.insertSession({ id: "other", repo_root: "/r", worktree_dir: "/w2", branch: "b2", base: "x", title: "", state: "idle", acp_session_id: null, mode: null, created_at: now, updated_at: now, cwd: null, task_id: null });
+  store.sessions.insertSession({ id: "s", repo_root: "/r", worktree_dir: "/w", branch: "b", base: "x", title: "", state: "idle", acp_session_id: null, mode: null, created_at: now, updated_at: now, cwd: null, task_id: null });
+  store.sessions.insertSession({ id: "other", repo_root: "/r", worktree_dir: "/w2", branch: "b2", base: "x", title: "", state: "idle", acp_session_id: null, mode: null, created_at: now, updated_at: now, cwd: null, task_id: null });
 
   test("round-trips and survives reopening the database", () => {
-    store.insertComment(c({ id: "a" }));
-    store.insertComment(c({ id: "b", side: "old", line: 5, createdAt: 2 }));
-    expect(store.listComments("s").map((x) => x.id)).toEqual(["a", "b"]);
+    store.comments.insertComment(c({ id: "a" }));
+    store.comments.insertComment(c({ id: "b", side: "old", line: 5, createdAt: 2 }));
+    expect(store.comments.listComments("s").map((x) => x.id)).toEqual(["a", "b"]);
     store.close();
     store = new Store(dir);
-    expect(store.listComments("s")).toHaveLength(2);
+    expect(store.comments.listComments("s")).toHaveLength(2);
   });
   test("status changes are scoped to the session and sent_at is set", () => {
     const s = store;
-    expect(s.setCommentStatus("other", ["a"], "resolved")).toBe(0); // wrong session: untouched
-    expect(s.setCommentStatus("s", ["a"], "sent")).toBe(1);
-    const a = s.listComments("s").find((x) => x.id === "a")!;
+    expect(s.comments.setCommentStatus("other", ["a"], "resolved")).toBe(0); // wrong session: untouched
+    expect(s.comments.setCommentStatus("s", ["a"], "sent")).toBe(1);
+    const a = s.comments.listComments("s").find((x) => x.id === "a")!;
     expect(a.status).toBe("sent");
     expect(a.sentAt).toBeGreaterThan(0);
-    s.setCommentStatus("s", ["a"], "resolved");
-    expect(s.listComments("s").find((x) => x.id === "a")!.sentAt).toBe(a.sentAt); // kept
+    s.comments.setCommentStatus("s", ["a"], "resolved");
+    expect(s.comments.listComments("s").find((x) => x.id === "a")!.sentAt).toBe(a.sentAt); // kept
   });
   test("deleting a session removes its comments", () => {
     const s = store;
-    s.deleteSession("s");
-    expect(s.listComments("s")).toHaveLength(0);
+    s.sessions.deleteSession("s");
+    expect(s.comments.listComments("s")).toHaveLength(0);
     s.close();
     rmSync(dir, { recursive: true, force: true });
   });

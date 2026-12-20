@@ -15,19 +15,19 @@ const rule = (id: string, workspaceId: string) => ({ id, workspaceId, tool: "rea
 
 function fresh() {
   const store = new Store(tmp());
-  store.insertRepo({ id: "r1", name: "r", path: "/r", createdAt: 1 });
-  store.insertWorkspace({ id: "w1", name: "one", createdAt: 1 });
+  store.workspaces.insertRepo({ id: "r1", name: "r", path: "/r", createdAt: 1 });
+  store.workspaces.insertWorkspace({ id: "w1", name: "one", createdAt: 1 });
   return store;
 }
 
 describe("session creation is all or nothing", () => {
   test("a mount that cannot be stored leaves no session row", () => {
     const store = fresh();
-    expect(() => store.createSession(session("s1", "w1"), [mount("r1"), mount("unknown-repo")])).toThrow();
-    expect(store.listSessions()).toEqual([]);
-    store.createSession(session("s2", "w1"), [mount("r1")]);
-    expect(store.listSessions().map((s) => s.id)).toEqual(["s2"]);
-    expect(store.listMounts("s2")).toHaveLength(1);
+    expect(() => store.sessions.createSession(session("s1", "w1"), [mount("r1"), mount("unknown-repo")])).toThrow();
+    expect(store.sessions.listSessions()).toEqual([]);
+    store.sessions.createSession(session("s2", "w1"), [mount("r1")]);
+    expect(store.sessions.listSessions().map((s) => s.id)).toEqual(["s2"]);
+    expect(store.sessions.listMounts("s2")).toHaveLength(1);
     store.close();
   });
 });
@@ -35,31 +35,31 @@ describe("session creation is all or nothing", () => {
 describe("workspace integrity", () => {
   test("a session or task cannot point at a workspace that does not exist", () => {
     const store = fresh();
-    expect(() => store.createSession(session("s1", "nope"), [mount("r1")])).toThrow(/unknown workspace/);
-    expect(() => store.insertTask({ id: "t1", title: "t", description: "", status: "open", repoIds: [], createdAt: 1, workspaceId: "nope" })).toThrow(/unknown workspace/);
+    expect(() => store.sessions.createSession(session("s1", "nope"), [mount("r1")])).toThrow(/unknown workspace/);
+    expect(() => store.tasks.insertTask({ id: "t1", title: "t", description: "", status: "open", repoIds: [], createdAt: 1, workspaceId: "nope" })).toThrow(/unknown workspace/);
     store.close();
   });
 
   test("a workspace with sessions or tasks cannot be deleted, and nothing is half-deleted", () => {
     const store = fresh();
-    store.addRule(rule("x", "w1"));
-    store.createSession(session("s1", "w1"), [mount("r1")]);
-    expect(() => store.deleteWorkspace("w1")).toThrow(/still has sessions or tasks/);
-    expect(store.listRules()).toHaveLength(1);
-    expect(store.listWorkspaces()).toHaveLength(1);
+    store.governance.addRule(rule("x", "w1"));
+    store.sessions.createSession(session("s1", "w1"), [mount("r1")]);
+    expect(() => store.workspaces.deleteWorkspace("w1")).toThrow(/still has sessions or tasks/);
+    expect(store.governance.listRules()).toHaveLength(1);
+    expect(store.workspaces.listWorkspaces()).toHaveLength(1);
     store.close();
   });
 
   test("deleting an empty workspace takes its rules, checks and settings with it", () => {
     const store = fresh();
-    store.addRule(rule("x", "w1"));
-    store.addCheck({ id: "c", workspaceId: "w1", name: "t", command: "true", createdAt: 1 });
-    store.setSetting("workspace", "w1", "checks.requireForMerge", true);
-    store.deleteWorkspace("w1");
-    expect(store.listRules()).toEqual([]);
-    expect(store.listChecks()).toEqual([]);
-    expect(store.settingsOf("workspace", "w1")).toEqual({});
-    expect(() => store.addRule(rule("y", "w1"))).toThrow();
+    store.governance.addRule(rule("x", "w1"));
+    store.governance.addCheck({ id: "c", workspaceId: "w1", name: "t", command: "true", createdAt: 1 });
+    store.settings.setSetting("workspace", "w1", "checks.requireForMerge", true);
+    store.workspaces.deleteWorkspace("w1");
+    expect(store.governance.listRules()).toEqual([]);
+    expect(store.governance.listChecks()).toEqual([]);
+    expect(store.settings.settingsOf("workspace", "w1")).toEqual({});
+    expect(() => store.governance.addRule(rule("y", "w1"))).toThrow();
     store.close();
   });
 });
@@ -81,8 +81,8 @@ describe("migration v17", () => {
     addRule("orphan", "gone");
     old.close();
     const store = new Store(dir);
-    expect(store.listRules().map((r) => r.id)).toEqual(["kept"]);
-    expect(() => store.addRule(rule("z", "gone"))).toThrow();
+    expect(store.governance.listRules().map((r) => r.id)).toEqual(["kept"]);
+    expect(() => store.governance.addRule(rule("z", "gone"))).toThrow();
     store.close();
   });
 });

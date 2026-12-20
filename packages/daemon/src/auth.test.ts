@@ -58,9 +58,9 @@ describe("team", () => {
     const file = path.join(dir, "owner.token");
     expect(readFileSync(file, "utf8").trim()).toBe(token);
     expect(statSync(file).mode & 0o777).toBe(0o600);
-    expect(store.userByToken(token)).toMatchObject({ name: "lionel", role: "admin" });
+    expect(store.users.userByToken(token)).toMatchObject({ name: "lionel", role: "admin" });
     expect(team.bootstrap("other")).toBeUndefined();
-    expect(store.listUsers()).toHaveLength(1);
+    expect(store.users.listUsers()).toHaveLength(1);
   });
   test("the database never holds a clear token", () => {
     const { dir, store, team } = fresh();
@@ -72,9 +72,9 @@ describe("team", () => {
   test("only admins manage the team; names are unique (case-insensitive) among active users", () => {
     const { store, team } = fresh();
     team.bootstrap("admin");
-    const admin = store.listUsers()[0]!;
+    const admin = store.users.listUsers()[0]!;
     const { user: bob, token } = team.create(admin, { name: "Bob", role: "member", email: "bob@x.io" });
-    expect(store.userByToken(token)).toMatchObject({ id: bob.id, email: "bob@x.io", role: "member" });
+    expect(store.users.userByToken(token)).toMatchObject({ id: bob.id, email: "bob@x.io", role: "member" });
     expect(() => team.create(bob, { name: "Eve", role: "member" })).toThrow("only an admin");
     expect(() => team.create(admin, { name: "bob", role: "member" })).toThrow("already taken");
     expect(() => team.revoke(bob, admin.id)).toThrow("only an admin");
@@ -83,33 +83,33 @@ describe("team", () => {
   test("the last admin cannot be demoted or revoked", () => {
     const { store, team } = fresh();
     team.bootstrap("admin");
-    const admin = store.listUsers()[0]!;
+    const admin = store.users.listUsers()[0]!;
     expect(() => team.revoke(admin, admin.id)).toThrow("at least one admin");
     expect(() => team.update(admin, admin.id, { role: "member" })).toThrow("at least one admin");
     const { user: second } = team.create(admin, { name: "two", role: "admin" });
     team.update(admin, second.id, { role: "member" }); // fine: another admin remains
-    expect(store.getUser(second.id)!.role).toBe("member");
+    expect(store.users.getUser(second.id)!.role).toBe("member");
   });
   test("rotate invalidates the old token; revoke kills the account but keeps the name on its work; the name can be reused", () => {
     const { store, team } = fresh();
     team.bootstrap("admin");
-    const admin = store.listUsers()[0]!;
+    const admin = store.users.listUsers()[0]!;
     const { user, token } = team.create(admin, { name: "Carol", role: "member" });
     const next = team.rotate(user, user.id); // one may rotate one's own token
-    expect(store.userByToken(token)).toBeUndefined();
-    expect(store.userByToken(next)?.id).toBe(user.id);
+    expect(store.users.userByToken(token)).toBeUndefined();
+    expect(store.users.userByToken(next)?.id).toBe(user.id);
     const other = team.create(admin, { name: "Dan", role: "member" }).user;
     expect(() => team.rotate(user, other.id)).toThrow("only an admin");
     team.revoke(admin, user.id);
-    expect(store.userByToken(next)).toBeUndefined();
-    expect(store.getUser(user.id)).toMatchObject({ name: "Carol", revoked: true });
+    expect(store.users.userByToken(next)).toBeUndefined();
+    expect(store.users.getUser(user.id)).toMatchObject({ name: "Carol", revoked: true });
     team.create(admin, { name: "carol", role: "member" }); // name free again
     expect(() => team.rotate(admin, user.id)).toThrow("unknown user");
   });
   test("owner.token disappears once its token stops working", () => {
     const { dir, store, team } = fresh();
     team.bootstrap("admin");
-    const admin = store.listUsers()[0]!;
+    const admin = store.users.listUsers()[0]!;
     expect(existsSync(path.join(dir, "owner.token"))).toBe(true);
     team.rotate(admin, admin.id);
     expect(existsSync(path.join(dir, "owner.token"))).toBe(false);
@@ -143,9 +143,9 @@ describe("migration v6", () => {
     old.query("INSERT INTO comments (id, session_id, path, side, line, line_text, text, status, created_at) VALUES ('c1','s1','a.ts','new',1,'x','hm','open',1)").run();
     old.close();
     const store = new Store(dir);
-    expect(store.listSessions()[0]).toMatchObject({ id: "s1", created_by: null });
-    expect(store.listComments("s1")[0]!.author).toBeUndefined();
-    expect(store.listUsers()).toEqual([]);
+    expect(store.sessions.listSessions()[0]).toMatchObject({ id: "s1", created_by: null });
+    expect(store.comments.listComments("s1")[0]!.author).toBeUndefined();
+    expect(store.users.listUsers()).toEqual([]);
     store.close();
   });
 });

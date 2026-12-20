@@ -77,9 +77,9 @@ export class Team {
    * Returns the token only when it has just been created.
    */
   bootstrap(ownerName: string): string | undefined {
-    if (this.store.activeUsers() > 0) return undefined;
+    if (this.store.users.activeUsers() > 0) return undefined;
     const token = newToken();
-    this.store.insertUser({ id: randomUUID().slice(0, 8), name: ownerName, role: "admin", token });
+    this.store.users.insertUser({ id: randomUUID().slice(0, 8), name: ownerName, role: "admin", token });
     writeFileSync(this.tokenFile(), `${token}\n`, { mode: 0o600 });
     chmodSync(this.tokenFile(), 0o600);
     return token;
@@ -90,23 +90,23 @@ export class Team {
     this.assertNameFree(o.name);
     const token = newToken();
     const id = randomUUID().slice(0, 8);
-    this.store.insertUser({ id, name: o.name, ...(o.email ? { email: o.email } : {}), role: o.role, token });
-    return { user: this.store.getUser(id)!, token };
+    this.store.users.insertUser({ id, name: o.name, ...(o.email ? { email: o.email } : {}), role: o.role, token });
+    return { user: this.store.users.getUser(id)!, token };
   }
 
   update(actor: UserInfo, id: string, patch: { name?: string; email?: string | null; role?: Role }): void {
     if (!can.manageTeam(actor)) throw new Error("only an admin can manage the team");
     const u = this.active(id);
     if (patch.name && patch.name.toLowerCase() !== u.name.toLowerCase()) this.assertNameFree(patch.name);
-    if (patch.role === "member" && u.role === "admin" && this.store.activeAdmins() <= 1) throw new Error("there must be at least one admin");
-    this.store.updateUser(id, patch);
+    if (patch.role === "member" && u.role === "admin" && this.store.users.activeAdmins() <= 1) throw new Error("there must be at least one admin");
+    this.store.users.updateUser(id, patch);
   }
 
   rotate(actor: UserInfo, id: string): string {
     if (!can.manageTeam(actor) && actor.id !== id) throw new Error("only an admin can rotate someone else's token");
     this.active(id);
     const token = newToken();
-    this.store.setUserToken(id, token);
+    this.store.users.setUserToken(id, token);
     this.dropStaleTokenFile();
     return token;
   }
@@ -114,22 +114,22 @@ export class Team {
   revoke(actor: UserInfo, id: string): void {
     if (!can.manageTeam(actor)) throw new Error("only an admin can manage the team");
     const u = this.active(id);
-    if (u.role === "admin" && this.store.activeAdmins() <= 1) throw new Error("there must be at least one admin");
-    this.store.revokeUser(id);
+    if (u.role === "admin" && this.store.users.activeAdmins() <= 1) throw new Error("there must be at least one admin");
+    this.store.users.revokeUser(id);
     this.dropStaleTokenFile();
   }
 
   private active(id: string): UserInfo {
-    const u = this.store.getUser(id);
+    const u = this.store.users.getUser(id);
     if (!u || u.revoked) throw new Error("unknown user");
     return u;
   }
   private assertNameFree(name: string) {
-    if (this.store.listUsers().some((u) => !u.revoked && u.name.toLowerCase() === name.toLowerCase())) throw new Error(`the name "${name}" is already taken`);
+    if (this.store.users.listUsers().some((u) => !u.revoked && u.name.toLowerCase() === name.toLowerCase())) throw new Error(`the name "${name}" is already taken`);
   }
   /** The bootstrap file must not outlive the token it holds. */
   private dropStaleTokenFile() {
     const f = this.tokenFile();
-    if (existsSync(f) && !this.store.userByToken(readFileSync(f, "utf8").trim())) unlinkSync(f);
+    if (existsSync(f) && !this.store.users.userByToken(readFileSync(f, "utf8").trim())) unlinkSync(f);
   }
 }

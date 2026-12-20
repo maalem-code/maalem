@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import os from "node:os";
-import type { RepoInfo, ServerMessage, SettingDef, UserInfo } from "@maalem/protocol";
+import type { RepoInfo, ServerMessage, SettingDef, UserInfo, WorkspaceInfo } from "@maalem/protocol";
 import { CORE_SETTINGS, resolveSetting } from "@maalem/protocol";
 import type { WebSocket } from "ws";
 import { Team } from "./auth.js";
@@ -74,7 +74,7 @@ export interface App {
   sessionDirs(s: Session): string[];
   registerRepo(p: string): Promise<RepoInfo>;
   workspaceFor(repoIds: string[], fallbackName?: string): string;
-  workspaceById(id: string): ReturnType<Store["listWorkspaces"]>[number];
+  workspaceById(id: string): WorkspaceInfo;
   repoById(id: string): RepoInfo;
   /** Starts tracking a session: its events and state changes reach every page. */
   track(s: Session): void;
@@ -94,7 +94,7 @@ export async function createApp(opts: { port: number; defaultRepo: string }): Pr
   const scopes = new Map<WebSocket, string | undefined>();
   const look: ScopeLookup = {
     sessionWorkspace: (id) => sessions.get(id)?.workspaceId,
-    taskWorkspace: (id) => store.listTasks().find((t) => t.id === id)?.workspaceId,
+    taskWorkspace: (id) => store.tasks.listTasks().find((t) => t.id === id)?.workspaceId,
   };
   const send = (ws: WebSocket, msg: ServerMessage) => {
     if (ws.readyState !== ws.OPEN) return;
@@ -103,58 +103,58 @@ export async function createApp(opts: { port: number; defaultRepo: string }): Pr
   };
   const syncPage = (ws: WebSocket, scope: string | undefined, cursors: Record<string, number>) => {
     scopes.set(ws, scope);
-    send(ws, { t: "tasks", list: store.listTasks() });
-    send(ws, { t: "handoffs", list: store.listHandoffs() });
-    send(ws, { t: "rules", list: store.listRules() });
-    send(ws, { t: "checks", list: store.listChecks() });
-    send(ws, { t: "recipes", list: store.listRecipes() });
-    send(ws, { t: "links", list: store.listLinks() });
-    for (const t of store.listTasks()) send(ws, { t: "contract", taskId: t.id, versions: store.contractVersions(t.id) });
+    send(ws, { t: "tasks", list: store.tasks.listTasks() });
+    send(ws, { t: "handoffs", list: store.coordination.listHandoffs() });
+    send(ws, { t: "rules", list: store.governance.listRules() });
+    send(ws, { t: "checks", list: store.governance.listChecks() });
+    send(ws, { t: "recipes", list: store.governance.listRecipes() });
+    send(ws, { t: "links", list: store.governance.listLinks() });
+    for (const t of store.tasks.listTasks()) send(ws, { t: "contract", taskId: t.id, versions: store.coordination.contractVersions(t.id) });
     send(ws, { t: "sessions", list: listSessions() });
     for (const sess of sessions.values()) {
       const after = cursors[sess.id] ?? 0;
       const fresh = sess.events.filter((ev) => ev.seq > after);
       if (fresh.length) send(ws, { t: "events", session: sess.id, list: fresh, replay: true });
-      send(ws, { t: "comments", session: sess.id, list: store.listComments(sess.id) });
+      send(ws, { t: "comments", session: sess.id, list: store.comments.listComments(sess.id) });
     }
   };
   const broadcast = (msg: ServerMessage) => clients.forEach((c) => send(c, msg));
   const usersNow = (): UserInfo[] => {
     const online = new Set([...who.values()].map((u) => u.id));
-    return store.listUsers().map((u) => ({ ...u, online: online.has(u.id) }));
+    return store.users.listUsers().map((u) => ({ ...u, online: online.has(u.id) }));
   };
   const listSessions = () => [...sessions.values()].map((s) => s.summary());
   const sessionDirs = (s: Session) => [...new Set([s.cwd, ...s.mounts.map((m) => m.dir)])];
 
-  const pushComments = (sid: string) => broadcast({ t: "comments", session: sid, list: store.listComments(sid) });
-  const pushHandoffs = () => broadcast({ t: "handoffs", list: store.listHandoffs() });
-  const pushContract = (taskId: string) => broadcast({ t: "contract", taskId, versions: store.contractVersions(taskId) });
-  const pushRepos = () => broadcast({ t: "repos", list: store.listRepos() });
-  const pushWorkspaces = () => broadcast({ t: "workspaces", list: store.listWorkspaces() });
-  const pushRecipes = () => broadcast({ t: "recipes", list: store.listRecipes() });
-  const pushLinks = () => broadcast({ t: "links", list: store.listLinks() });
-  const pushChecks = () => broadcast({ t: "checks", list: store.listChecks() });
-  const pushRules = () => broadcast({ t: "rules", list: store.listRules() });
-  const pushTasks = () => broadcast({ t: "tasks", list: store.listTasks() });
+  const pushComments = (sid: string) => broadcast({ t: "comments", session: sid, list: store.comments.listComments(sid) });
+  const pushHandoffs = () => broadcast({ t: "handoffs", list: store.coordination.listHandoffs() });
+  const pushContract = (taskId: string) => broadcast({ t: "contract", taskId, versions: store.coordination.contractVersions(taskId) });
+  const pushRepos = () => broadcast({ t: "repos", list: store.workspaces.listRepos() });
+  const pushWorkspaces = () => broadcast({ t: "workspaces", list: store.workspaces.listWorkspaces() });
+  const pushRecipes = () => broadcast({ t: "recipes", list: store.governance.listRecipes() });
+  const pushLinks = () => broadcast({ t: "links", list: store.governance.listLinks() });
+  const pushChecks = () => broadcast({ t: "checks", list: store.governance.listChecks() });
+  const pushRules = () => broadcast({ t: "rules", list: store.governance.listRules() });
+  const pushTasks = () => broadcast({ t: "tasks", list: store.tasks.listTasks() });
 
   const coordinator = new Coordinator({
     store,
     session: (id) => sessions.get(id),
     sessions: () => [...sessions.values()],
-    workspaceName: (id) => store.listWorkspaces().find((w) => w.id === id)?.name,
+    workspaceName: (id) => store.workspaces.listWorkspaces().find((w) => w.id === id)?.name,
     directBetweenLinked: (w) => workspaceSetting<boolean>(w, "coordination.linkedDirect") === true,
-    taskTitle: (id) => store.listTasks().find((t) => t.id === id)?.title ?? id,
+    taskTitle: (id) => store.tasks.listTasks().find((t) => t.id === id)?.title ?? id,
     baseUrl: `http://127.0.0.1:${opts.port}`, // agents are local, whatever interface the UI is served on
     proposeComment: async (reviewer, c) => {
       const target = reviewer.reviewOf ? sessions.get(reviewer.reviewOf) : undefined;
       if (!target) return "The session you review no longer exists.";
       const by = `agent:${reviewer.id}`;
-      if (store.listComments(target.id).filter((x) => x.author === by).length >= MAX_AGENT_COMMENTS) return `You already wrote ${MAX_AGENT_COMMENTS} comments: stop here.`;
+      if (store.comments.listComments(target.id).filter((x) => x.author === by).length >= MAX_AGENT_COMMENTS) return `You already wrote ${MAX_AGENT_COMMENTS} comments: stop here.`;
       // only lines of files the diff touches: a reviewer cannot attach text to arbitrary files
       const parts = await target.diff();
       const known = new Set(parts.flatMap((p) => [...p.diff.matchAll(/^diff --git a\/(.+?) b\/(.+)$/gm)].map((m) => (parts.length > 1 ? `${p.mount}/${m[2]}` : m[2]!))));
       if (!known.has(c.path)) return `"${c.path}" is not a file of the diff. Files: ${[...known].slice(0, 20).join(", ") || "(none)"}`;
-      store.insertComment({ id: randomUUID(), session: target.id, path: c.path, side: c.side, line: c.line, lineText: c.lineText, text: c.text.trim(), status: "proposed", createdAt: Date.now(), author: by });
+      store.comments.insertComment({ id: randomUUID(), session: target.id, path: c.path, side: c.side, line: c.line, lineText: c.lineText, text: c.text.trim(), status: "proposed", createdAt: Date.now(), author: by });
       pushComments(target.id);
       target.note("review_comment", { path: c.path, line: c.line, side: c.side, text: c.text.slice(0, 500), by, proposed: true });
       return undefined;
@@ -169,7 +169,7 @@ export async function createApp(opts: { port: number; defaultRepo: string }): Pr
   const delivery: DeliveryService = new DeliveryService({
     store,
     session: (id) => sessions.get(id),
-    tasks: () => store.listTasks(),
+    tasks: () => store.tasks.listTasks(),
     changed: (taskId) => {
       if (taskId) void pushDelivery(taskId);
     },
@@ -188,7 +188,7 @@ export async function createApp(opts: { port: number; defaultRepo: string }): Pr
       const s = sessions.get(id);
       return s ? sessionDirs(s) : [];
     },
-    repos: () => store.listRepos().map((r) => ({ id: r.id, name: r.name, path: r.path })),
+    repos: () => store.workspaces.listRepos().map((r) => ({ id: r.id, name: r.name, path: r.path })),
     log: (m) => console.log(`maalem: ${m}`),
   });
   await extHost.load(BUILTIN, await readConfig(store.dataDir));
@@ -198,9 +198,9 @@ export async function createApp(opts: { port: number; defaultRepo: string }): Pr
   const workspaceSetting = <T extends boolean | number | string>(workspaceId: string | undefined, key: string): T | undefined => {
     const def = settingSchema().find((d) => d.key === key);
     if (!def) return undefined;
-    return resolveSetting(def, { application: store.settingsOf("application", ""), ...(workspaceId ? { workspace: store.settingsOf("workspace", workspaceId) } : {}) }).value as T;
+    return resolveSetting(def, { application: store.settings.settingsOf("application", ""), ...(workspaceId ? { workspace: store.settings.settingsOf("workspace", workspaceId) } : {}) }).value as T;
   };
-  const settingsFor = (u: UserInfo): ServerMessage => ({ t: "settings", schema: settingSchema(), application: store.settingsOf("application", ""), user: store.settingsOf("user", u.id), workspaces: store.allWorkspaceSettings() });
+  const settingsFor = (u: UserInfo): ServerMessage => ({ t: "settings", schema: settingSchema(), application: store.settings.settingsOf("application", ""), user: store.settings.settingsOf("user", u.id), workspaces: store.settings.allWorkspaceSettings() });
   const pushSettings = (only?: { user?: string }) => {
     for (const [w, u] of who) if (!only?.user || u.id === only.user) send(w, settingsFor(u));
   };
@@ -214,14 +214,14 @@ export async function createApp(opts: { port: number; defaultRepo: string }): Pr
     const root = await repoRootOf(p).catch(() => {
       throw new Error(`not a git repository: ${p}`);
     });
-    const known = store.listRepos();
+    const known = store.workspaces.listRepos();
     const existing = known.find((r) => r.path === root);
     if (existing) return existing;
     const base = repoNameFromPath(root);
     let name = base;
     for (let i = 2; known.some((r) => r.name === name); i++) name = `${base}-${i}`;
     const repo: RepoInfo = { id: randomUUID().slice(0, 8), name, path: root, createdAt: Date.now() };
-    store.insertRepo(repo);
+    store.workspaces.insertRepo(repo);
     pushRepos();
     return repo;
   }
@@ -230,25 +230,25 @@ export async function createApp(opts: { port: number; defaultRepo: string }): Pr
    * Keeps callers that predate workspaces (scripts, `--repo`) working, and adopts old data.
    */
   function workspaceFor(repoIds: string[], fallbackName = "Espace par défaut"): string {
-    const all = store.listWorkspaces();
+    const all = store.workspaces.listWorkspaces();
     const fits = all.filter((w) => repoIds.every((id) => w.repoIds.includes(id))).sort((a, b) => a.repoIds.length - b.repoIds.length);
     if (fits[0]) return fits[0].id;
-    const names = repoIds.map((id) => store.listRepos().find((r) => r.id === id)?.name).filter(Boolean);
+    const names = repoIds.map((id) => store.workspaces.listRepos().find((r) => r.id === id)?.name).filter(Boolean);
     let name = names.join(" + ") || fallbackName;
     for (let i = 2; all.some((w) => w.name === name); i++) name = `${names.join(" + ") || fallbackName} (${i})`;
     const id = randomUUID().slice(0, 8);
-    store.insertWorkspace({ id, name, createdAt: Date.now() });
-    for (const r of repoIds) store.addWorkspaceRepo(id, r);
+    store.workspaces.insertWorkspace({ id, name, createdAt: Date.now() });
+    for (const r of repoIds) store.workspaces.addWorkspaceRepo(id, r);
     pushWorkspaces();
     return id;
   }
   const workspaceById = (id: string) => {
-    const w = store.listWorkspaces().find((x) => x.id === id);
+    const w = store.workspaces.listWorkspaces().find((x) => x.id === id);
     if (!w) throw new Error(`unknown workspace ${id}`);
     return w;
   };
   const repoById = (id: string): RepoInfo => {
-    const r = store.listRepos().find((x) => x.id === id);
+    const r = store.workspaces.listRepos().find((x) => x.id === id);
     if (!r) throw new Error(`unknown repository ${id}`);
     if (!existsSync(r.path)) throw new Error(`the folder ${r.path} no longer exists`);
     return r;
@@ -270,14 +270,14 @@ export async function createApp(opts: { port: number; defaultRepo: string }): Pr
     );
   }
   // ---- budgets (see budgets.ts): cost per session and per workspace week
-  const checksPolicy = new ChecksPolicy({ defs: (w) => store.listChecks().filter((c) => c.workspaceId === w), setting: (w, k) => workspaceSetting<boolean>(w, k) });
+  const checksPolicy = new ChecksPolicy({ defs: (w) => store.governance.listChecks().filter((c) => c.workspaceId === w), setting: (w, k) => workspaceSetting<boolean>(w, k) });
   const budgets = new BudgetService({ sessions: () => sessions.values(), setting: workspaceSetting });
   const sessionServices: SessionServices = {
     dataDir: store.dataDir,
     agentFor: (id) => extHost.provider(id),
     mcpServersFor: (id) => [coordinator.mcpServer(id)],
     onQuota: (pools) => broadcast({ t: "quota", pools }),
-    rulesFor: (w) => (w ? store.listRules().filter((r) => r.workspaceId === w) : []),
+    rulesFor: (w) => (w ? store.governance.listRules().filter((r) => r.workspaceId === w) : []),
     isOwnTool: (params) => coordinator.isOwnTool(params),
     confinementMode: (s) => (workspaceSetting<string>(s.workspaceId, "agents.confinement") === "files" ? "files" : "off"),
     budgetBlock: (s) => budgets.block(s),
@@ -322,7 +322,7 @@ export async function createApp(opts: { port: number; defaultRepo: string }): Pr
   };
 
   // Bring back every session that was persisted: they start `suspended` (no agent process yet).
-  for (const row of store.listSessions()) track(Session.restore(row, store, sessionServices));
+  for (const row of store.sessions.listSessions()) track(Session.restore(row, store, sessionServices));
   // The ones that had an agent running when the daemon stopped come back on their own (workspace setting
   // `sessions.resumeOnStart`), a few at a time and at most `RESUME_MAX`: every one starts an agent process.
   const toResume = [...sessions.values()].filter((s) => s.state === "suspended" && s.wasActiveAtShutdown && !s.reviewOf && workspaceSetting<boolean>(s.workspaceId, "sessions.resumeOnStart") !== false);
@@ -335,7 +335,7 @@ export async function createApp(opts: { port: number; defaultRepo: string }): Pr
   })();
   // Data from before workspaces: group each session / task under a workspace made of its repositories.
   for (const sess of sessions.values()) if (!sess.workspaceId) sess.setWorkspace(workspaceFor(sess.mounts.map((m) => m.repoId)));
-  for (const t of store.listTasks()) if (!t.workspaceId) store.setTaskWorkspace(t.id, workspaceFor(t.repoIds));
+  for (const t of store.tasks.listTasks()) if (!t.workspaceId) store.tasks.setTaskWorkspace(t.id, workspaceFor(t.repoIds));
   if (opts.defaultRepo) await registerRepo(opts.defaultRepo).then((r) => workspaceFor([r.id], r.name)).catch((e) => console.warn(`default repo ignored: ${e instanceof Error ? e.message : e}`));
   return app;
 }

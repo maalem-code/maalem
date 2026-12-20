@@ -25,17 +25,17 @@ export const sessionHandlers: Handlers<"hello" | "create" | "race_keep" | "promp
   async create(m, { app, me, fail }) {
     const { store } = app;
     const plan = await planStart(m, me, {
-      tasks: () => store.listTasks(), repos: () => store.listRepos(), recipes: () => store.listRecipes(),
+      tasks: () => store.tasks.listTasks(), repos: () => store.workspaces.listRepos(), recipes: () => store.governance.listRecipes(),
       workspaceById: app.workspaceById, registerRepo: app.registerRepo, defaultRepo: app.defaultRepo, provider: (id) => app.extHost.provider(id),
     });
     const { started } = await startSessions(plan, {
       workspaceFor: (ids) => app.workspaceFor(ids),
       insertTask: (t) => {
-        store.insertTask({ ...t, description: "", status: "open", createdAt: Date.now() });
+        store.tasks.insertTask({ ...t, description: "", status: "open", createdAt: Date.now() });
         app.pushTasks();
       },
       deleteTask: (id) => {
-        store.deleteTask(id);
+        store.tasks.deleteTask(id);
         app.pushTasks();
       },
       create: (o) => Session.create(o.repos, store, app.sessionServices, o.taskId, me.id, o.workspaceId, o.agent, o.raceId, undefined, o.adopt),
@@ -68,7 +68,7 @@ export const sessionHandlers: Handlers<"hello" | "create" | "race_keep" | "promp
   },
   check_run(m, { app, s, me, fail }) {
     if (!s.workspaceId) throw new Error("this session has no workspace, so it has no checks");
-    const defs = app.store.listChecks().filter((c) => c.workspaceId === s.workspaceId && (!m.checkId || c.id === m.checkId));
+    const defs = app.store.governance.listChecks().filter((c) => c.workspaceId === s.workspaceId && (!m.checkId || c.id === m.checkId));
     if (!defs.length) throw new Error(m.checkId ? "unknown check" : "this workspace defines no checks yet");
     s.runChecks(defs, me.id).catch(fail);
   },
@@ -123,7 +123,7 @@ export const sessionHandlers: Handlers<"hello" | "create" | "race_keep" | "promp
     app.broadcast({ t: "sessions", list: app.listSessions() });
   },
   session_task(m, { app, s }) {
-    if (m.taskId && !app.store.listTasks().some((t) => t.id === m.taskId)) throw new Error(`unknown task ${m.taskId}`);
+    if (m.taskId && !app.store.tasks.listTasks().some((t) => t.id === m.taskId)) throw new Error(`unknown task ${m.taskId}`);
     s.setTask(m.taskId ?? undefined);
     app.broadcast({ t: "sessions", list: app.listSessions() });
     if (m.taskId) void app.pushDelivery(m.taskId);

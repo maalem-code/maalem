@@ -48,6 +48,7 @@ Budgets, checks-on-turn-end, the reviewer-comment policy and `workspaceFor`'s si
 
 ### 9. Persistence: one 800-line `Store`, missing transactions and keys (medium, M) — partly verified
 Migrations, sessions, events, comments, tasks, handoffs, deliveries, repos, workspaces, settings, rules, checks, recipes, links and users in one class. `deleteWorkspace` (6 deletes), `deleteSession` and session + mounts creation run without a transaction (a failed mount insert leaks worktrees). No foreign keys from sessions/tasks/rules/checks/recipes/links to workspaces.
+*Status:* done. Transactions and workspace foreign keys landed with schema v17; `Store` is now split by aggregate (`store/*.ts`, one repository per aggregate reached as `store.sessions`, `store.users`, …) with the migrations in `store/migrations.ts`. A repository still reaches across aggregates where the data requires it (`deleteSession`, `deleteWorkspace`), and the `Store` is not an interface a second engine could implement.
 *Do:* a `Db` with `tx()`, `migrations.ts` extracted verbatim, repositories per aggregate behind the existing `Store` facade, transactions first.
 
 ### 10. State duplicated between the log and mutable tables (medium, M)

@@ -31,7 +31,7 @@ const serveStatic = (urlPath: string, res: http.ServerResponse) => serveStaticIn
 const isHttps = (req: http.IncomingMessage) => req.headers["x-forwarded-proto"] === "https";
 const authed = (req: http.IncomingMessage): UserInfo | undefined => {
   const t = tokenOf(req, PORT);
-  return t ? store.userByToken(t) : undefined;
+  return t ? store.users.userByToken(t) : undefined;
 };
 
 async function serveApi(req: http.IncomingMessage, res: http.ServerResponse) {
@@ -51,7 +51,7 @@ async function serveApi(req: http.IncomingMessage, res: http.ServerResponse) {
     } catch {
       return json(res, 400, { error: "invalid request" });
     }
-    const user = token ? store.userByToken(token) : undefined;
+    const user = token ? store.users.userByToken(token) : undefined;
     if (!user) {
       limiter.fail(addr);
       return json(res, 401, { error: "invalid token" });
@@ -67,7 +67,7 @@ async function serveApi(req: http.IncomingMessage, res: http.ServerResponse) {
   if (url === "/api/me") return json(res, 200, { user });
   if (url === "/api/config") return json(res, 200, { defaultRepo: DEFAULT_REPO });
   // read by the desktop shell (update checks); same data as the `settings` message, application layer only
-  if (url === "/api/settings/application") return json(res, 200, { schema: settingSchema().filter((d) => d.scopes.includes("application")), values: store.settingsOf("application", "") });
+  if (url === "/api/settings/application") return json(res, 200, { schema: settingSchema().filter((d) => d.scopes.includes("application")), values: store.settings.settingsOf("application", "") });
   const ext = /^\/api\/ext\/([a-z0-9-]+)\/(assets\/.+|[A-Za-z0-9_-]+)$/.exec(url ?? "");
   if (ext && req.method === "GET") {
     const [, id, rest] = ext;
@@ -126,7 +126,7 @@ wss.on("connection", (ws, req) => {
   const me0 = upgraded.get(req)!;
   clients.add(ws);
   who.set(ws, me0);
-  store.touchUser(me0.id);
+  store.users.touchUser(me0.id);
   // without a listener, an error on one socket (oversized frame, reset) would take the whole daemon down
   ws.on("error", (e) => console.warn(`maalem: websocket error: ${e.message}`));
   ws.on("close", () => {
@@ -137,8 +137,8 @@ wss.on("connection", (ws, req) => {
   });
   send(ws, { t: "me", user: me0 });
   app.pushUsers();
-  send(ws, { t: "repos", list: store.listRepos() });
-  send(ws, { t: "workspaces", list: store.listWorkspaces() });
+  send(ws, { t: "repos", list: store.workspaces.listRepos() });
+  send(ws, { t: "workspaces", list: store.workspaces.listWorkspaces() });
   // sessions, tasks, handoffs and contracts follow once the page says which workspace it opened (`hello`)
   send(ws, app.settingsFor(me0));
   void extHost.agents().then((agents) => send(ws, { t: "extensions", list: extHost.summaries(), agents }));
@@ -154,7 +154,7 @@ wss.on("connection", (ws, req) => {
     if (!parsed.success) return send(ws, { t: "error", message: `invalid message: ${parsed.error.issues[0]?.message}` });
     const m = parsed.data;
     // Re-read the account on every message: a role change or a revocation applies at once.
-    const me = store.getUser(who.get(ws)?.id ?? "");
+    const me = store.users.getUser(who.get(ws)?.id ?? "");
     if (!me || me.revoked) return void ws.close(4401, "revoked");
     who.set(ws, me);
     const fail = (err: unknown) => send(ws, { t: "error", message: String(err instanceof Error ? err.message : err) });
@@ -172,7 +172,7 @@ wss.on("connection", (ws, req) => {
 server.listen(PORT, HOST, () => {
   if (!LOOPBACK) console.warn(`WARNING: listening on ${HOST}, not loopback. Tokens travel in clear text unless this sits behind an HTTPS reverse proxy (set X-Forwarded-Proto).`);
   if (app.bootstrapToken) {
-    console.log(`first start: created the admin "${store.listUsers()[0]?.name}". Open this link once to sign in:\n  http://127.0.0.1:${PORT}/#token=${app.bootstrapToken}\n(the token is also in ${path.join(store.dataDir, "owner.token")}, readable by you only)`);
+    console.log(`first start: created the admin "${store.users.listUsers()[0]?.name}". Open this link once to sign in:\n  http://127.0.0.1:${PORT}/#token=${app.bootstrapToken}\n(the token is also in ${path.join(store.dataDir, "owner.token")}, readable by you only)`);
   }
   console.log(`maalem daemon  http://${HOST}:${PORT}  data: ${defaultDataDir()}  restored sessions: ${app.sessions.size}${DEFAULT_REPO ? `  default repo: ${DEFAULT_REPO}` : ""}`);
 });

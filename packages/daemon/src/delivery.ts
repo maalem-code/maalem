@@ -144,7 +144,7 @@ export class DeliveryService {
 
   /** The task's sessions in landing order, one item per repository that is still on disk. */
   async items(taskId: string): Promise<DeliveryItem[]> {
-    const ranks = this.host.store.taskRanks(taskId);
+    const ranks = this.host.store.sessions.taskRanks(taskId);
     const sessions = [...ranks.keys()].map((id) => this.host.session(id)).filter((s): s is Session => !!s && s.state !== "closed");
     const flat: DeliveryItem[] = [];
     await Promise.all(
@@ -153,7 +153,7 @@ export class DeliveryService {
           s.mounts.map(async (m) => {
             const info = await inspectMount(m).catch(() => undefined);
             if (!info) return undefined;
-            const d = this.host.store.getDelivery(s.id, m.name);
+            const d = this.host.store.sessions.getDelivery(s.id, m.name);
             const item: DeliveryItem = {
               session: s.id, mount: m.name, repo: m.repoRoot, branch: m.branch, rank: ranks.get(s.id) ?? 0,
               dirty: info.dirty, changedFiles: info.changedFiles, ahead: info.ahead, target: info.target, mergeable: info.mergeable,
@@ -191,7 +191,7 @@ export class DeliveryService {
     // not in a task: no ordering, but the same facts
     const m = s.mounts.find((x) => x.name === mountName)!;
     const info = await inspectMount(m);
-    const d = this.host.store.getDelivery(s.id, m.name);
+    const d = this.host.store.sessions.getDelivery(s.id, m.name);
     return { session: s.id, mount: m.name, repo: m.repoRoot, branch: m.branch, rank: 0, dirty: info.dirty, changedFiles: info.changedFiles, ahead: info.ahead, target: info.target, mergeable: info.mergeable, remotes: info.remotes, state: d.state, blockedBy: [], busy: false, ...(info.mergeBlocked ? { mergeBlocked: info.mergeBlocked } : {}) };
   }
 
@@ -215,7 +215,7 @@ export class DeliveryService {
       if (it.ahead === 0) throw new Error("nothing to push: the branch has no commit");
       if (it.state === "merged") throw new Error("already merged");
       await pushBranch(m, remote);
-      this.host.store.setDelivery(s.id, m.name, { state: it.state === "pr" ? "pr" : "pushed", remote });
+      this.host.store.sessions.setDelivery(s.id, m.name, { state: it.state === "pr" ? "pr" : "pushed", remote });
     });
     this.done(s);
   }
@@ -231,7 +231,7 @@ export class DeliveryService {
       if (!it.target) throw new Error("the source repository is on a detached HEAD: no base branch for the pull request");
       if (it.blockedBy.length && !ignoreOrder) throw new Error(`an earlier session of the task is not delivered yet (${it.blockedBy.map((b) => b.mount).join(", ")}): follow the order, or ignore it explicitly`);
       const u = await createPullRequest(m, { title, body, base: it.target });
-      this.host.store.setDelivery(s.id, m.name, { state: "pr", prUrl: u });
+      this.host.store.sessions.setDelivery(s.id, m.name, { state: "pr", prUrl: u });
       return u;
     });
     this.done(s);
@@ -245,7 +245,7 @@ export class DeliveryService {
       if (it.state === "merged") throw new Error("already merged");
       if (it.blockedBy.length && !ignoreOrder) throw new Error(`an earlier session of the task is not delivered yet (${it.blockedBy.map((b) => b.mount).join(", ")}): follow the order, or ignore it explicitly`);
       const res = await mergeLocal(m, message, author);
-      this.host.store.setDelivery(s.id, m.name, { state: "merged", mergedInto: res.target });
+      this.host.store.sessions.setDelivery(s.id, m.name, { state: "merged", mergedInto: res.target });
     });
     this.done(s);
   }

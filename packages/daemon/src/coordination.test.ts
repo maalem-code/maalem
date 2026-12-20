@@ -11,13 +11,13 @@ const NOW = Date.now();
 
 function setup() {
   const store = new Store(mkdtempSync(path.join(os.tmpdir(), "maalem-coord-")));
-  store.insertRepo({ id: "r1", name: "back", path: "/b", createdAt: 1 });
-  store.insertRepo({ id: "r2", name: "front", path: "/f", createdAt: 1 });
-  for (const [id, title] of [["t1", "Login"], ["t2", "Other"]] as const) store.insertTask({ id, title, description: "", status: "open", repoIds: [], createdAt: 1 });
+  store.workspaces.insertRepo({ id: "r1", name: "back", path: "/b", createdAt: 1 });
+  store.workspaces.insertRepo({ id: "r2", name: "front", path: "/f", createdAt: 1 });
+  for (const [id, title] of [["t1", "Login"], ["t2", "Other"]] as const) store.tasks.insertTask({ id, title, description: "", status: "open", repoIds: [], createdAt: 1 });
   const prompts: Record<string, string[]> = {};
   const notes: Record<string, { kind: string; data: unknown }[]> = {};
   const mk = (id: string, taskId: string | undefined, repo: string, state = "idle", workspaceId?: string) => {
-    store.insertSession({ id, repo_root: "/x", worktree_dir: "/w", branch: "b", base: "a", title: `S-${id}`, state: "idle", acp_session_id: null, mode: null, created_at: NOW, updated_at: NOW, cwd: null, task_id: taskId ?? null });
+    store.sessions.insertSession({ id, repo_root: "/x", worktree_dir: "/w", branch: "b", base: "a", title: `S-${id}`, state: "idle", acp_session_id: null, mode: null, created_at: NOW, updated_at: NOW, cwd: null, task_id: taskId ?? null });
     return {
       id, taskId, workspaceId, title: `S-${id}`, state, mounts: [{ name: repo }],
       note: (kind: string, data: unknown) => void (notes[id] ??= []).push({ kind, data }),
@@ -126,20 +126,20 @@ describe("Coordinator: messages", () => {
     await coord.call("a", "send_message", { to: "b", text: "POST /login returns {token}" });
     await tick();
     expect(prompts.b).toBeUndefined();
-    expect(store.listHandoffs()[0]!.status).toBe("pending");
-    coord.decide(store.listHandoffs()[0]!.id, "approve", "POST /login returns {token, expiresAt}");
+    expect(store.coordination.listHandoffs()[0]!.status).toBe("pending");
+    coord.decide(store.coordination.listHandoffs()[0]!.id, "approve", "POST /login returns {token, expiresAt}");
     await tick();
     expect(prompts.b).toHaveLength(1);
     expect(prompts.b![0]).toContain("expiresAt");
     expect(prompts.b![0]).toContain("approved by the human");
     expect(prompts.a).toBeUndefined();
-    expect(store.pendingInbox("b")).toHaveLength(0); // marked delivered
-    expect(() => coord.decide(store.listHandoffs()[0]!.id, "approve")).toThrow("already decided");
+    expect(store.coordination.pendingInbox("b")).toHaveLength(0); // marked delivered
+    expect(() => coord.decide(store.coordination.listHandoffs()[0]!.id, "approve")).toThrow("already decided");
   });
   test("a rejection tells the sender, with the reason, and sends nothing to the recipient", async () => {
     const { coord, store, prompts } = setup();
     await coord.call("a", "send_message", { to: "b", text: "drop the table" });
-    coord.decide(store.listHandoffs()[0]!.id, "reject", undefined, "too risky");
+    coord.decide(store.coordination.listHandoffs()[0]!.id, "reject", undefined, "too risky");
     await tick();
     expect(prompts.b).toBeUndefined();
     expect(prompts.a![0]).toContain("rejected");
@@ -149,20 +149,20 @@ describe("Coordinator: messages", () => {
     const { coord, store, sess, prompts } = setup();
     sess.b!.state = "working";
     await coord.call("a", "send_message", { to: "b", text: "later" });
-    coord.decide(store.listHandoffs()[0]!.id, "approve");
+    coord.decide(store.coordination.listHandoffs()[0]!.id, "approve");
     await tick();
     expect(prompts.b).toBeUndefined();
-    expect(store.pendingInbox("b")).toHaveLength(1);
+    expect(store.coordination.pendingInbox("b")).toHaveLength(1);
     sess.b!.state = "idle";
     await coord.deliver(sess.b!);
     expect(prompts.b).toHaveLength(1);
-    expect(store.pendingInbox("b")).toHaveLength(0);
+    expect(store.coordination.pendingInbox("b")).toHaveLength(0);
   });
   test("several queued messages arrive as one prompt", async () => {
     const { coord, store, sess, prompts } = setup();
     sess.b!.state = "working";
     for (const t of ["one", "two"]) await coord.call("a", "send_message", { to: "b", text: t });
-    for (const h of store.listHandoffs()) coord.decide(h.id, "approve");
+    for (const h of store.coordination.listHandoffs()) coord.decide(h.id, "approve");
     sess.b!.state = "idle";
     await coord.deliver(sess.b!);
     expect(prompts.b).toHaveLength(1);
@@ -180,7 +180,7 @@ describe("Coordinator: messages between sessions without a task", () => {
   test("a message between workspace peers is proposed (no task), and approval delivers it", async () => {
     const { coord, store, prompts } = setup();
     await coord.call("solo", "send_message", { to: "c", text: "ping" });
-    const h = store.listHandoffs()[0]!;
+    const h = store.coordination.listHandoffs()[0]!;
     expect(h.taskId).toBeUndefined();
     expect(h.kind).toBe("message");
     expect(prompts.c).toBeUndefined();
@@ -192,8 +192,8 @@ describe("Coordinator: messages between sessions without a task", () => {
 
 describe("Coordinator: linked sessions", () => {
   const link = (store: Store, from: string, to: string, kind: "related" | "continues" | "depends-on" = "continues") => {
-    if (!store.listWorkspaces().some((w) => w.id === "w")) store.insertWorkspace({ id: "w", name: "w", createdAt: 1 });
-    store.addLink({ id: "l1", workspaceId: "w", from: { kind: "maalem", id: from }, to: { kind: "maalem", id: to }, kind, createdAt: 1 });
+    if (!store.workspaces.listWorkspaces().some((w) => w.id === "w")) store.workspaces.insertWorkspace({ id: "w", name: "w", createdAt: 1 });
+    store.governance.addLink({ id: "l1", workspaceId: "w", from: { kind: "maalem", id: from }, to: { kind: "maalem", id: to }, kind, createdAt: 1 });
   };
   test("peers says how a linked session relates, from either end", async () => {
     const { coord, store } = setup();
@@ -218,9 +218,9 @@ describe("Coordinator: linked sessions", () => {
     expect(prompts.c![0]).toContain("linked");
     expect(notes.solo![0]).toMatchObject({ kind: "message_sent" });
     expect(notes.c![0]).toMatchObject({ kind: "message_received" });
-    expect(store.listHandoffs()).toHaveLength(0);
+    expect(store.coordination.listHandoffs()).toHaveLength(0);
     expect(await coord.call("solo", "send_message", { to: "a", text: "not linked" })).toContain("Queued");
-    expect(store.listHandoffs()).toHaveLength(1);
+    expect(store.coordination.listHandoffs()).toHaveLength(1);
   });
 });
 
@@ -229,10 +229,10 @@ describe("Coordinator: contract", () => {
     const { coord, store, prompts } = setup();
     expect(await coord.call("a", "contract_get", {})).toContain("No contract yet");
     await coord.call("a", "contract_propose", { content: "GET /users -> User[]", summary: "add users" });
-    expect(store.contractVersions("t1")).toHaveLength(0);
-    coord.decide(store.listHandoffs()[0]!.id, "approve");
+    expect(store.coordination.contractVersions("t1")).toHaveLength(0);
+    coord.decide(store.coordination.listHandoffs()[0]!.id, "approve");
     await tick();
-    const v = store.contractVersions("t1");
+    const v = store.coordination.contractVersions("t1");
     expect(v).toHaveLength(1);
     expect(v[0]).toMatchObject({ version: 1, author: "a", summary: "add users" });
     expect(prompts.b![0]).toContain("version 1");
@@ -244,10 +244,10 @@ describe("Coordinator: contract", () => {
     const { coord, store } = setup();
     coord.saveContract("t1", "v1 text", "first", false);
     await coord.call("b", "contract_propose", { content: "v2 proposal", summary: "p" });
-    const h = store.listHandoffs()[0]!;
+    const h = store.coordination.listHandoffs()[0]!;
     expect(h.baseVersion).toBe(1);
     coord.decide(h.id, "approve", "v2 edited by human");
-    const versions = store.contractVersions("t1");
+    const versions = store.coordination.contractVersions("t1");
     expect(versions.map((x) => x.content)).toEqual(["v1 text", "v2 edited by human"]);
     expect(versions[1]!.author).toBe("b");
   });

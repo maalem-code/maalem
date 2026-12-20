@@ -165,13 +165,13 @@ describe("DeliveryService: order and guards", () => {
 
   async function twoSessions() {
     const store = new Store(mkdtempSync(path.join(os.tmpdir(), "maalem-dsvc-")));
-    store.insertRepo({ id: "r", name: "app", path: "/x", createdAt: 1 });
-    store.insertTask({ id: "t", title: "T", description: "", status: "open", repoIds: [], createdAt: 1 });
+    store.workspaces.insertRepo({ id: "r", name: "app", path: "/x", createdAt: 1 });
+    store.tasks.insertTask({ id: "t", title: "T", description: "", status: "open", repoIds: [], createdAt: 1 });
     const sessions: Record<string, any> = {};
     const mk = async (label: string) => {
       const f = await fixture();
       const now = Date.now();
-      store.insertSession({ id: f.id, repo_root: f.src, worktree_dir: f.m.dir, branch: f.m.branch, base: f.m.base, title: label, state: "idle", acp_session_id: null, mode: null, created_at: now, updated_at: now, cwd: null, task_id: "t" });
+      store.sessions.insertSession({ id: f.id, repo_root: f.src, worktree_dir: f.m.dir, branch: f.m.branch, base: f.m.base, title: label, state: "idle", acp_session_id: null, mode: null, created_at: now, updated_at: now, cwd: null, task_id: "t" });
       sessions[f.id] = { id: f.id, taskId: "t", state: "idle", mounts: [{ name: "app", repoId: "r", ...f.m }] };
       writeFileSync(path.join(f.m.dir, `${label}.txt`), label);
       return f;
@@ -205,12 +205,12 @@ describe("DeliveryService: order and guards", () => {
     await expect(svc.pullRequest(second.id, "app", "again", "")).rejects.toThrow("already open");
 
     // persisted
-    expect(store.getDelivery(first.id, "app")).toMatchObject({ state: "pr", prUrl: url });
+    expect(store.sessions.getDelivery(first.id, "app")).toMatchObject({ state: "pr", prUrl: url });
   });
 
   test("reordering changes who blocks whom; ignoring the order is explicit", async () => {
     const { svc, first, second, store } = await twoSessions();
-    store.setTaskOrder("t", [second.id, first.id]);
+    store.sessions.setTaskOrder("t", [second.id, first.id]);
     const items = await svc.items("t");
     expect(items.map((i) => i.session)).toEqual([second.id, first.id]);
     expect(items[1]!.blockedBy).toHaveLength(1);

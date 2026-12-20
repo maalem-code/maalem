@@ -184,7 +184,7 @@ export class Coordinator implements McpHandler {
       }
       case "contract_get": {
         const taskId = needTask();
-        const v = this.host.store.contractVersions(taskId).at(-1);
+        const v = this.host.store.coordination.contractVersions(taskId).at(-1);
         if (!v) return "No contract yet for this task (version 0). You may propose one with contract_propose.";
         return `Contract version ${v.version} (by ${v.author}${v.summary ? `, ${v.summary}` : ""}):\n\n${v.content}`;
       }
@@ -193,7 +193,7 @@ export class Coordinator implements McpHandler {
         const content = str("content", 100_000);
         const summary = str("summary", 500);
         this.guardPending(me.id);
-        const base = this.host.store.contractVersions(taskId).at(-1)?.version ?? 0;
+        const base = this.host.store.coordination.contractVersions(taskId).at(-1)?.version ?? 0;
         this.propose({ taskId, kind: "contract", from: me.id, text: content, summary, baseVersion: base });
         return `Queued: the human must approve this contract proposal (based on version ${base}). Carry on; the contract changes only if approved.`;
       }
@@ -208,7 +208,7 @@ export class Coordinator implements McpHandler {
     return this.host.sessions().filter((s) => s.id !== me.id && s.state !== "closed" && !s.reviewOf).sort((a, b) => Number(home(b)) - Number(home(a)));
   }
   private linkOf(a: Session, b: Session) {
-    return this.host.store.listLinks().find((l) => l.from.kind === "maalem" && l.to.kind === "maalem" && ((l.from.id === a.id && l.to.id === b.id) || (l.from.id === b.id && l.to.id === a.id)));
+    return this.host.store.governance.listLinks().find((l) => l.from.kind === "maalem" && l.to.kind === "maalem" && ((l.from.id === a.id && l.to.id === b.id) || (l.from.id === b.id && l.to.id === a.id)));
   }
   private isLinked = (a: Session, b: Session) => !!this.linkOf(a, b);
   /** How `s` relates to the asking session, as text for the agent: same task, and/or the kind of link a human made. */
@@ -225,20 +225,20 @@ export class Coordinator implements McpHandler {
   }
 
   private guardPending(sessionId: string): void {
-    if (this.host.store.pendingHandoffCount(sessionId) >= MAX_PENDING_PER_SESSION) {
+    if (this.host.store.coordination.pendingHandoffCount(sessionId) >= MAX_PENDING_PER_SESSION) {
       throw new ToolError("Too many proposals are already waiting for the human. Wait for a decision before sending more.");
     }
   }
 
   private propose(h: Omit<HandoffInfo, "id" | "status" | "createdAt">): void {
-    this.host.store.insertHandoff({ ...h, id: randomUUID().slice(0, 8), status: "pending", createdAt: Date.now() });
+    this.host.store.coordination.insertHandoff({ ...h, id: randomUUID().slice(0, 8), status: "pending", createdAt: Date.now() });
     this.host.changed({ handoffs: true });
   }
 
   // ---------- human decisions ----------
 
   decide(id: string, decision: "approve" | "reject", editedText?: string, reason?: string, by?: string): void {
-    const h = this.host.store.getHandoff(id);
+    const h = this.host.store.coordination.getHandoff(id);
     if (!h) throw new Error(`unknown handoff ${id}`);
     if (h.status !== "pending") throw new Error("this proposal was already decided");
     const text = editedText?.trim() ? editedText : undefined;
@@ -246,17 +246,17 @@ export class Coordinator implements McpHandler {
     const sender = this.host.session(h.from);
 
     if (decision === "reject") {
-      if (!this.host.store.decideHandoff(id, "rejected", undefined, reason, by)) throw new Error("this proposal was already decided");
+      if (!this.host.store.coordination.decideHandoff(id, "rejected", undefined, reason, by)) throw new Error("this proposal was already decided");
       if (sender) this.tell(sender, `The human rejected your ${h.kind === "contract" ? "contract proposal" : `message to "${this.titleOf(h.to)}"`}${reason ? `: ${reason}` : "."} Nothing was sent.`, "human");
     } else {
-      if (!this.host.store.decideHandoff(id, "approved", text, undefined, by)) throw new Error("this proposal was already decided");
+      if (!this.host.store.coordination.decideHandoff(id, "approved", text, undefined, by)) throw new Error("this proposal was already decided");
       const final = text ?? h.text;
       if (h.kind === "message") {
         const to = h.to && this.host.session(h.to);
         if (to) this.tell(to, `Message from session "${sender ? this.label(sender) : h.from}" (approved by the human):\n\n${final}`, h.from);
       } else {
         if (!h.taskId) throw new Error("a contract proposal needs a task");
-        const v = this.host.store.addContractVersion(h.taskId, final, h.from, h.summary);
+        const v = this.host.store.coordination.addContractVersion(h.taskId, final, h.from, h.summary);
         this.host.changed({ contractOf: h.taskId });
         this.announceContract(h.taskId, v, h.from);
         if (sender) this.tell(sender, `Your contract proposal was approved as version ${v.version}.`, "human");
@@ -267,7 +267,7 @@ export class Coordinator implements McpHandler {
 
   /** The human edits the contract directly: always a new version, never a rewrite. */
   saveContract(taskId: string, content: string, summary: string, notify: boolean, by?: string): ContractVersion {
-    const v = this.host.store.addContractVersion(taskId, content, by ? `user:${by}` : "human", summary);
+    const v = this.host.store.coordination.addContractVersion(taskId, content, by ? `user:${by}` : "human", summary);
     this.host.changed({ contractOf: taskId });
     if (notify) this.announceContract(taskId, v, "human");
     return v;
@@ -289,21 +289,21 @@ export class Coordinator implements McpHandler {
 
   /** Queue text for a session (persisted) and deliver it as soon as the session can take a prompt. */
   private tell(s: Session, text: string, source: string): void {
-    this.host.store.addInbox(randomUUID().slice(0, 8), s.id, text, source);
+    this.host.store.coordination.addInbox(randomUUID().slice(0, 8), s.id, text, source);
     void this.deliver(s);
   }
 
   /** Hand every queued message to the session as one prompt, if it is free. Idle or suspended only (never interrupts a turn). */
   async deliver(s: Session): Promise<void> {
     if (this.delivering.has(s.id) || (s.state !== "idle" && s.state !== "suspended")) return;
-    const items = this.host.store.pendingInbox(s.id);
+    const items = this.host.store.coordination.pendingInbox(s.id);
     if (!items.length) return;
     this.delivering.add(s.id);
     try {
       const text = items.length === 1 ? items[0]!.text : items.map((i, n) => `(${n + 1}/${items.length}) ${i.text}`).join("\n\n---\n\n");
       await s.prompt(text, () => {
         this.delivering.delete(s.id); // the turn is running: later messages wait for the next idle
-        this.host.store.markInboxDelivered(items.map((i) => i.id));
+        this.host.store.coordination.markInboxDelivered(items.map((i) => i.id));
         this.host.changed({ sessions: true });
       });
     } catch (err) {

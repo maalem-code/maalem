@@ -44,7 +44,7 @@ beforeAll(() => {
   git("add", ".");
   git("commit", "-q", "-m", "init");
   store = new Store(dataDir);
-  store.insertRepo({ id: "r1", name: "app", path: repo, createdAt: Date.now() });
+  store.workspaces.insertRepo({ id: "r1", name: "app", path: repo, createdAt: Date.now() });
   services = { dataDir, agentFor: (id) => (id === "scripted" ? { id, label: "Scripted", launch: () => ({ command: "bun", args: [fixture] }) } : undefined) };
 });
 
@@ -129,7 +129,7 @@ describe("Session lifecycle", () => {
     const dir = s.mounts[0]!.dir;
     await s.close(true);
     expect(existsSync(dir)).toBe(false);
-    expect(store.listSessions().some((r) => r.id === s.id)).toBe(false);
+    expect(store.sessions.listSessions().some((r) => r.id === s.id)).toBe(false);
   });
 });
 
@@ -193,7 +193,7 @@ describe("Session recovery", () => {
     void s.prompt("write r.txt x").catch(() => {});
     await waitFor("approval", () => s.state === "waiting-approval");
     // the daemon dies here: another process would read the same database
-    const row = store.listSessions().find((r) => r.id === s.id)!;
+    const row = store.sessions.listSessions().find((r) => r.id === s.id)!;
     const back = Session.restore(row, store, services);
     expect(back.state).toBe("suspended");
     expect(kinds(back)).toEqual(expect.arrayContaining(["permission_resolved", "interrupted"]));
@@ -206,19 +206,19 @@ describe("Session recovery", () => {
 
   test("a failed event write is reported once and does not stop the session", async () => {
     const s = await start();
-    const real = store.insertEvent.bind(store);
+    const real = store.events.insertEvent.bind(store);
     let failures = 0;
-    store.insertEvent = ((id: string, e: never) => {
+    store.events.insertEvent = ((id: string, e: never) => {
       if (failures < 3) {
         failures++;
         throw new Error("disk full");
       }
       return real(id, e);
-    }) as typeof store.insertEvent;
+    }) as typeof store.events.insertEvent;
     try {
       await s.prompt("still working");
     } finally {
-      store.insertEvent = real;
+      store.events.insertEvent = real;
     }
     expect(s.events.filter((e) => e.kind === "error" && String((e.data as { message: string }).message).includes("event log could not be written"))).toHaveLength(1);
   });

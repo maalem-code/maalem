@@ -115,8 +115,8 @@ export class Session {
     this.workspaceId = row.workspace_id ?? undefined;
     this.raceId = row.race_id ?? undefined;
     this.reviewOf = row.review_of ?? undefined;
-    const repoPath = new Map(store.listRepos().map((r) => [r.id, r.path]));
-    this.mounts = store.listMounts(row.id).map((m) => ({
+    const repoPath = new Map(store.workspaces.listRepos().map((r) => [r.id, r.path]));
+    this.mounts = store.sessions.listMounts(row.id).map((m) => ({
       name: m.name, repoId: m.repo_id, repoRoot: repoPath.get(m.repo_id) ?? row.repo_root, dir: m.worktree_dir, branch: m.branch, base: m.base,
     }));
     this.cwd = row.cwd ?? row.worktree_dir;
@@ -180,7 +180,7 @@ export class Session {
       review_of: reviewOf ?? null,
     };
     try {
-      store.createSession(row, made.map((m) => ({ name: m.name, repo_id: m.repoId, worktree_dir: m.dir, branch: m.branch, base: m.base })));
+      store.sessions.createSession(row, made.map((m) => ({ name: m.name, repo_id: m.repoId, worktree_dir: m.dir, branch: m.branch, base: m.base })));
     } catch (err) {
       // nothing was recorded: do not leave the worktrees behind
       for (const m of made) await removeWorktree(m).catch(() => {});
@@ -213,7 +213,7 @@ export class Session {
 
   /** After a daemon restart: rebuild the session from SQLite. No agent is running yet. */
   static restore(row: SessionRow, store: Store, services: SessionServices): Session {
-    const s = new Session(store, services, { row, events: store.loadEvents(row.id) });
+    const s = new Session(store, services, { row, events: store.events.loadEvents(row.id) });
     if (row.state === "closed") return s;
 
     // Approvals that were pending can never be answered now: the agent process is gone.
@@ -258,7 +258,7 @@ export class Session {
     this.queued = applyQueueEvent(this.queued, e);
     if (!this.deleted) {
       try {
-        this.store.insertEvent(this.id, e);
+        this.store.events.insertEvent(this.id, e);
       } catch (err) {
         console.error(`[${this.id}] could not persist event ${e.seq} (${kind}):`, errMsg(err));
         // tell the people watching once: the log on disk now has a hole and this session would not survive a restart intact
@@ -275,7 +275,7 @@ export class Session {
   private setState(s: SessionState): void {
     if (this.state === s) return;
     this.state = s;
-    if (!this.deleted) this.store.updateSession(this.id, { state: s });
+    if (!this.deleted) this.store.sessions.updateSession(this.id, { state: s });
     this.emit("state", { state: s });
     for (const l of this.stateListeners) l();
   }
@@ -296,7 +296,7 @@ export class Session {
       ...(this.createdBy ? { createdBy: this.createdBy } : {}),
       queued: this.queued.length,
       pendingApprovals: this.pending.size,
-      inboxPending: this.store.pendingInbox(this.id).length,
+      inboxPending: this.store.coordination.pendingInbox(this.id).length,
       lastSeq: this.events.length,
       resumable: (this.state === "suspended" || this.state === "failed") && this.mounts.every((m) => existsSync(m.dir)),
     };
@@ -308,17 +308,17 @@ export class Session {
 
   setWorkspace(workspaceId: string): void {
     this.workspaceId = workspaceId;
-    this.store.setSessionWorkspace(this.id, workspaceId);
+    this.store.sessions.setSessionWorkspace(this.id, workspaceId);
   }
   /** The race is decided: this session is no longer one of several. */
   endRace(): void {
     this.raceId = undefined;
-    this.store.clearRace(this.id);
+    this.store.sessions.clearRace(this.id);
   }
 
   setTask(taskId: string | undefined): void {
     this.taskId = taskId;
-    this.store.setSessionTask(this.id, taskId ?? null);
+    this.store.sessions.setSessionTask(this.id, taskId ?? null);
   }
 
   // ---------- ACP client side ----------
@@ -429,7 +429,7 @@ export class Session {
 
     const created = await agent.request(acp.methods.agent.session.new, { cwd, mcpServers: this.mcpServers() });
     this.acpSessionId = created.sessionId;
-    this.store.updateSession(this.id, { acp_session_id: created.sessionId });
+    this.store.sessions.updateSession(this.id, { acp_session_id: created.sessionId });
     this.emit("session_created", { acpSessionId: created.sessionId, modes: created.modes ?? null, configOptions: (created as { configOptions?: unknown }).configOptions ?? null });
     await this.applyMode(created.modes);
   }
@@ -449,7 +449,7 @@ export class Session {
       await this.conn!.agent.request(acp.methods.agent.session.setMode, { sessionId: this.acpSessionId!, modeId: wanted });
       mode = wanted;
     }
-    if (mode) this.store.updateSession(this.id, { mode });
+    if (mode) this.store.sessions.updateSession(this.id, { mode });
     this.emit("mode", { mode });
   }
 
@@ -550,7 +550,7 @@ export class Session {
       for (const m of this.mounts) await removeWorktree(m);
       if (this.cwd !== this.mounts[0]?.dir) await rmdir(this.cwd).catch(() => {}); // multi-repo folder; only if empty
       this.deleted = true;
-      this.store.deleteSession(this.id);
+      this.store.sessions.deleteSession(this.id);
     }
   }
 
@@ -572,7 +572,7 @@ export class Session {
 
   setTitle(title: string): void {
     this.title = title;
-    this.store.updateSession(this.id, { title });
+    this.store.sessions.updateSession(this.id, { title });
   }
 
   /** `onAccepted` runs once the prompt is really on its way (agent ready, turn about to start). */
@@ -605,7 +605,7 @@ export class Session {
     if (!this.conn || !this.acpSessionId) throw new Error("agent not ready");
     if (!this.title) {
       this.title = text.slice(0, 80);
-      this.store.updateSession(this.id, { title: this.title });
+      this.store.sessions.updateSession(this.id, { title: this.title });
     }
     this.emit("user_prompt", by ? { text, by } : { text });
     onAccepted?.();
@@ -713,7 +713,7 @@ export class Session {
     );
     this.emit("update", { sessionUpdate: "config_option_update", configOptions: (res as { configOptions: unknown }).configOptions });
     if (configId === "mode" && typeof value === "string") {
-      this.store.updateSession(this.id, { mode: value });
+      this.store.sessions.updateSession(this.id, { mode: value });
       this.emit("mode", { mode: value });
     }
   }

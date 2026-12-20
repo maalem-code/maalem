@@ -18,7 +18,7 @@ export const historyHandlers: Handlers<"history_list" | "link_add" | "link_delet
     const history = app.extHost.provider(agent)?.history;
     if (!history) return reply({ t: "history", agent, sessions: [], error: `the agent "${agent}" does not keep a history this app can read` });
     try {
-      const adopted = new Map(app.store.listSessions().filter((r) => r.acp_session_id && r.agent === agent).map((r) => [r.acp_session_id!, r.id]));
+      const adopted = new Map(app.store.sessions.listSessions().filter((r) => r.acp_session_id && r.agent === agent).map((r) => [r.acp_session_id!, r.id]));
       const mine = (cwd: string) => cwd.includes("/.maalem-worktrees/") || cwd.startsWith(`${app.store.dataDir}/`);
       const sessions: ExternalSession[] = (await history.list()).slice(0, MAX_LISTED).map((s) => ({
         ...s,
@@ -47,23 +47,23 @@ export const historyHandlers: Handlers<"history_list" | "link_add" | "link_delet
         if (!app.extHost.provider(e.agent)?.history) throw new Error(`the agent "${e.agent}" keeps no history`);
       }
     }
-    const mine = app.store.listLinks().filter((l) => l.workspaceId === m.workspaceId);
+    const mine = app.store.governance.listLinks().filter((l) => l.workspaceId === m.workspaceId);
     if (mine.length >= MAX_LINKS) throw new Error(`too many links in this workspace (${MAX_LINKS})`);
     if (mine.some((l) => l.kind === m.kind && same(l.from, m.from) && same(l.to, m.to))) throw new Error("this link already exists");
-    app.store.addLink({ id: randomUUID().slice(0, 8), workspaceId: m.workspaceId, from: m.from, to: m.to, kind: m.kind, ...(m.note ? { note: m.note } : {}), createdBy: me.id, createdAt: Date.now() });
+    app.store.governance.addLink({ id: randomUUID().slice(0, 8), workspaceId: m.workspaceId, from: m.from, to: m.to, kind: m.kind, ...(m.note ? { note: m.note } : {}), createdBy: me.id, createdAt: Date.now() });
     app.pushLinks();
   },
 
   link_delete(m, { app, me }) {
-    const l = app.store.listLinks().find((x) => x.id === m.id);
+    const l = app.store.governance.listLinks().find((x) => x.id === m.id);
     if (!l) throw new Error("unknown link");
     if (!can.removeSession(me, l.createdBy)) throw new Error("only the person who made a link (or an admin) can remove it");
-    app.store.deleteLink(m.id);
+    app.store.governance.deleteLink(m.id);
     app.pushLinks();
   },
 
   async link_context(m, { app, me, s }) {
-    const l = app.store.listLinks().find((x) => x.id === m.id);
+    const l = app.store.governance.listLinks().find((x) => x.id === m.id);
     if (!l) throw new Error("unknown link");
     const mineEnd = [l.from, l.to].find((e) => e.kind === "maalem" && e.id === s.id);
     if (!mineEnd) throw new Error("this session is not an end of that link");

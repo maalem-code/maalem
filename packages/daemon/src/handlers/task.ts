@@ -8,23 +8,23 @@ export const taskHandlers: Handlers<"task_create" | "task_update" | "task_delete
   task_create(m, { app }) {
     const { store } = app;
     const workspace = m.workspaceId ? app.workspaceById(m.workspaceId) : undefined;
-    const known = new Set(workspace ? workspace.repoIds : store.listRepos().map((r) => r.id));
+    const known = new Set(workspace ? workspace.repoIds : store.workspaces.listRepos().map((r) => r.id));
     if (m.repoIds.some((id) => !known.has(id))) throw new Error(workspace ? "a repository of the task is not in the workspace" : "unknown repository in task scope");
-    store.insertTask({ id: randomUUID().slice(0, 8), title: m.title, description: m.description ?? "", status: "open", repoIds: m.repoIds, createdAt: Date.now(), workspaceId: workspace?.id ?? app.workspaceFor(m.repoIds) });
+    store.tasks.insertTask({ id: randomUUID().slice(0, 8), title: m.title, description: m.description ?? "", status: "open", repoIds: m.repoIds, createdAt: Date.now(), workspaceId: workspace?.id ?? app.workspaceFor(m.repoIds) });
     app.pushTasks();
   },
   task_update(m, { app }) {
     const { store } = app;
-    if (!store.listTasks().some((t) => t.id === m.id)) throw new Error(`unknown task ${m.id}`);
-    const known = new Set(store.listRepos().map((r) => r.id));
+    if (!store.tasks.listTasks().some((t) => t.id === m.id)) throw new Error(`unknown task ${m.id}`);
+    const known = new Set(store.workspaces.listRepos().map((r) => r.id));
     if (m.repoIds?.some((id) => !known.has(id))) throw new Error("unknown repository in task scope");
-    store.updateTask(m.id, { title: m.title, description: m.description, status: m.status, repoIds: m.repoIds });
+    store.tasks.updateTask(m.id, { title: m.title, description: m.description, status: m.status, repoIds: m.repoIds });
     app.pushTasks();
   },
   task_delete(m, { app, me }) {
     if (!can.manageTasks(me)) throw new Error("only an admin can delete a task");
-    const task = app.store.listTasks().find((t) => t.id === m.id);
-    app.store.deleteTask(m.id);
+    const task = app.store.tasks.listTasks().find((t) => t.id === m.id);
+    app.store.tasks.deleteTask(m.id);
     for (const sess of app.sessions.values()) {
       if (sess.taskId !== m.id) continue;
       sess.setTask(undefined);
@@ -35,25 +35,25 @@ export const taskHandlers: Handlers<"task_create" | "task_update" | "task_delete
     app.broadcast({ t: "sessions", list: app.listSessions() });
   },
   handoff_decide(m, { app, me }) {
-    const h = app.store.listHandoffs().find((x) => x.id === m.id);
+    const h = app.store.coordination.listHandoffs().find((x) => x.id === m.id);
     if (h && !can.decideHandoff(me, [app.sessions.get(h.from)?.createdBy, h.to ? app.sessions.get(h.to)?.createdBy : undefined]))
       throw new Error("only an admin, or the person who started one of the two sessions, can decide this proposal");
     app.coordinator.decide(m.id, m.decision, m.text, m.reason, me.id);
     if (h) app.sessions.get(h.from)?.note("handoff_decided", { handoffId: h.id, kind: h.kind, to: h.to, decision: m.decision, summary: h.summary, by: me.id, ...(m.reason ? { reason: m.reason } : {}) });
   },
   contract_save(m, { app, me }) {
-    if (!app.store.listTasks().some((t) => t.id === m.taskId)) throw new Error(`unknown task ${m.taskId}`);
-    if (app.store.contractVersions(m.taskId).at(-1)?.content === m.content) throw new Error("the contract did not change");
+    if (!app.store.tasks.listTasks().some((t) => t.id === m.taskId)) throw new Error(`unknown task ${m.taskId}`);
+    if (app.store.coordination.contractVersions(m.taskId).at(-1)?.content === m.content) throw new Error("the contract did not change");
     app.coordinator.saveContract(m.taskId, m.content, m.summary ?? "", m.notify, me.id);
   },
   async task_order(m, { app, me }) {
     if (!can.manageTasks(me)) throw new Error("only an admin can change the merge order of a task");
-    if (!app.store.listTasks().some((t) => t.id === m.taskId)) throw new Error(`unknown task ${m.taskId}`);
-    app.store.setTaskOrder(m.taskId, m.order);
+    if (!app.store.tasks.listTasks().some((t) => t.id === m.taskId)) throw new Error(`unknown task ${m.taskId}`);
+    app.store.sessions.setTaskOrder(m.taskId, m.order);
     await app.pushDelivery(m.taskId);
   },
   async delivery_inspect(m, { app, ws }) {
-    if (!app.store.listTasks().some((t) => t.id === m.taskId)) throw new Error(`unknown task ${m.taskId}`);
+    if (!app.store.tasks.listTasks().some((t) => t.id === m.taskId)) throw new Error(`unknown task ${m.taskId}`);
     await app.pushDelivery(m.taskId, ws);
   },
   async delivery_commit(m, { app, me }) {
