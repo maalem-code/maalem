@@ -38,6 +38,7 @@ Implicit bounded contexts: Agent runtime/Sessions, Workspaces & repos, Tasks, Re
 
 ### 7. `Session` is a god object on static service-locator hooks (medium, L)
 About fifteen responsibilities (persistence, worktrees, process spawn and confinement, ACP, permission policy, state machine, queue, titles, config, checks, file browsing/search, diff, quota, recovery) and eight mutable static hooks (`mcpServersFor`, `agentFor`, `budgetBlock`, `rulesFor`, …). No `session.test.ts`.
+*Status:* partly done. Static hooks replaced by an injected `SessionServices`; `session.test.ts` added (real sessions on the scripted agent); spawn + confinement (`agent-process.ts`), the permission decision (`permission-policy.ts`, pure) and worktree browsing/paths (`worktree-files.ts`) extracted. Still in `Session`: the ACP wiring, the state machine, the queue and the checks runner; an `AgentConnection` port to test them without a process is not done.
 *Do:* an `AgentConnection` port (spawn, confine, ACP) so the state machine and permission policy can be tested with a fake agent; move browsing/search/diff to a worktree-files module and checks to a runner; inject policies through the constructor.
 
 ### 8. Policies and use cases live in `app.ts` and the handlers (medium, M)

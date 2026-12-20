@@ -11,7 +11,7 @@ import { DeliveryService } from "./delivery.js";
 import { ExtensionHost, readConfig } from "./extensions.js";
 import { repoRootOf } from "./git.js";
 import { type ScopeLookup, scopeMessage } from "./scope.js";
-import { Session } from "./session.js";
+import { Session, type SessionServices } from "./session.js";
 import { Store, repoNameFromPath } from "./store.js";
 import { slimEvent } from "./slim.js";
 
@@ -25,6 +25,8 @@ export interface App {
   port: number;
   defaultRepo: string;
   store: Store;
+  /** What every session needs from the daemon around it (agents, rules, budgets, confinement). */
+  sessionServices: SessionServices;
   team: Team;
   sessions: Map<string, Session>;
   /** Open pages. */
@@ -158,10 +160,6 @@ export async function createApp(opts: { port: number; defaultRepo: string }): Pr
       if (sess) broadcast({ t: "sessions", list: listSessions() });
     },
   });
-  Session.mcpServersFor = (id) => [coordinator.mcpServer(id)];
-  Session.onQuota = (pools) => broadcast({ t: "quota", pools });
-  Session.rulesFor = (w) => (w ? store.listRules().filter((r) => r.workspaceId === w) : []);
-  Session.isOwnTool = (params) => coordinator.isOwnTool(params);
 
   const delivery: DeliveryService = new DeliveryService({
     store,
@@ -189,7 +187,6 @@ export async function createApp(opts: { port: number; defaultRepo: string }): Pr
     log: (m) => console.log(`maalem: ${m}`),
   });
   await extHost.load(BUILTIN, await readConfig(store.dataDir));
-  Session.agentFor = (id) => extHost.provider(id);
 
   // Settings: the registry is the core's plus the extensions'; the user layer is the receiver's own.
   const settingSchema = () => [...CORE_SETTINGS, ...extHost.settings()];
@@ -294,13 +291,20 @@ export async function createApp(opts: { port: number; defaultRepo: string }): Pr
       ],
     };
   };
-  Session.dataDir = store.dataDir;
-  Session.confinementMode = (s) => (workspaceSetting<string>(s.workspaceId, "agents.confinement") === "files" ? "files" : "off");
-  Session.budgetBlock = (s) => {
-    const { views, mode } = budgetsOf(s);
-    if (mode !== "stop") return undefined;
-    const v = views.find((x) => x.state === "reached");
-    return v ? `Budget atteint (${money(v.used, v.currency)} sur ${money(v.limit, v.currency)} ${v.scope === "week" ? "cette semaine pour le workspace" : "pour cette session"}) : un admin peut le relever dans les paramètres du workspace.` : undefined;
+  const sessionServices: SessionServices = {
+    dataDir: store.dataDir,
+    agentFor: (id) => extHost.provider(id),
+    mcpServersFor: (id) => [coordinator.mcpServer(id)],
+    onQuota: (pools) => broadcast({ t: "quota", pools }),
+    rulesFor: (w) => (w ? store.listRules().filter((r) => r.workspaceId === w) : []),
+    isOwnTool: (params) => coordinator.isOwnTool(params),
+    confinementMode: (s) => (workspaceSetting<string>(s.workspaceId, "agents.confinement") === "files" ? "files" : "off"),
+    budgetBlock: (s) => {
+      const { views, mode } = budgetsOf(s);
+      if (mode !== "stop") return undefined;
+      const v = views.find((x) => x.state === "reached");
+      return v ? `Budget atteint (${money(v.used, v.currency)} sur ${money(v.limit, v.currency)} ${v.scope === "week" ? "cette semaine pour le workspace" : "pour cette session"}) : un admin peut le relever dans les paramètres du workspace.` : undefined;
+    },
   };
   /** Says once per budget and level that it is near or used up, and stops a running turn when the mode is « stop ». */
   function checkBudgets(s: Session) {
@@ -338,14 +342,14 @@ export async function createApp(opts: { port: number; defaultRepo: string }): Pr
   }
 
   const app: App = {
-    port: opts.port, defaultRepo: opts.defaultRepo, store, team, sessions, clients, who, coordinator, delivery, extHost, bootstrapToken,
+    port: opts.port, defaultRepo: opts.defaultRepo, store, sessionServices, team, sessions, clients, who, coordinator, delivery, extHost, bootstrapToken,
     send, scopes, syncPage, broadcast, usersNow, pushUsers: () => broadcast({ t: "users", list: usersNow() }), settingSchema, settingsFor, pushSettings, dropUser,
     pushComments, pushHandoffs, pushContract, pushDelivery, pushRepos, pushWorkspaces, pushTasks, pushRules, pushChecks, pushRecipes, pushLinks, workspaceSetting, listSessions, sessionDirs,
     registerRepo, workspaceFor, workspaceById, repoById, track,
   };
 
   // Bring back every session that was persisted: they start `suspended` (no agent process yet).
-  for (const row of store.listSessions()) track(Session.restore(row, store));
+  for (const row of store.listSessions()) track(Session.restore(row, store, sessionServices));
   // The ones that had an agent running when the daemon stopped come back on their own (workspace setting
   // `sessions.resumeOnStart`), a few at a time and at most `RESUME_MAX`: every one starts an agent process.
   const toResume = [...sessions.values()].filter((s) => s.state === "suspended" && s.wasActiveAtShutdown && !s.reviewOf && workspaceSetting<boolean>(s.workspaceId, "sessions.resumeOnStart") !== false);

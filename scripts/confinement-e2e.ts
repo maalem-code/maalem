@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import WebSocket from "ws";
 import { detectEngine } from "../packages/daemon/src/confine.js";
+import { PROTOCOL_VERSION } from "../packages/protocol/src/index.js";
 
 if (detectEngine() === "none") {
   console.log("SKIPPED  no confinement engine on this machine");
@@ -49,6 +50,7 @@ class Page {
       if (m.t === "sessions") this.sessions = m.list;
       if (m.t === "workspaces") this.workspaces = m.list;
       if (m.t === "error") this.errors.push(m.message);
+      if (m.t === "events") this.events[m.session] = m.list; // replay after `hello`: the events written while the session was being created
       if (m.t === "event") {
         (this.events[m.session] ??= []).push(m.ev);
         if (m.ev.kind === "permission") this.send({ t: "permission", session: m.session, id: m.ev.data.id, optionId: m.ev.data.options[0].optionId });
@@ -96,6 +98,9 @@ try {
   const a = await start();
   const b = await start();
   const outside = path.join(root, "outside.txt");
+  // a session's first events (worktree, confinement) are written before any page listens: ask for the replay, as a reloaded page does
+  p.send({ t: "hello", protocol: PROTOCOL_VERSION, cursors: {} });
+  await p.until("replay", () => (p.events[a.id] ?? []).some((e) => e.kind === "confinement"));
   const conf = (p.events[a.id] ?? []).find((e) => e.kind === "confinement");
   check(conf?.data.mode === "files" && conf.data.writable.includes(realpathSync(a.cwd)) && conf.data.denyRead.some((x: string) => x.endsWith(".ssh")) && conf.data.network === "open", "the session records what its agent can reach", JSON.stringify(conf?.data).slice(0, 300));
 

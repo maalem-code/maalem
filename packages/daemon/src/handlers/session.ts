@@ -81,7 +81,7 @@ export const sessionHandlers: Handlers<"hello" | "create" | "race_keep" | "promp
     }
     try {
       for (const r of racers) {
-        const sess = await Session.create(repos, store, task?.id ?? recipeTask, me.id, wsId, r.agent, raceId, undefined, m.adopt);
+        const sess = await Session.create(repos, store, app.sessionServices, task?.id ?? recipeTask, me.id, wsId, r.agent, raceId, undefined, m.adopt);
         started.push(sess);
         app.track(sess);
       }

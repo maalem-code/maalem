@@ -1,17 +1,19 @@
-import { spawn, type ChildProcess } from "node:child_process";
+import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdir, open, readFile, realpath, rmdir, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rmdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { Readable, Writable } from "node:stream";
 import * as acp from "@agentclientprotocol/sdk/unstable";
 import type { AgentProvider } from "@maalem/ext-api";
-import { applyQueueEvent, decide, describeGate, type EventData, type EventKind, type NoteKind, type CheckDef, type GateOutcome, toolCallPaths, type ApprovalRule, foldPromptQueue, MAX_QUEUED_PROMPTS, type MountInfo, type QueuedPrompt, type QuotaPoolInfo, type RepoInfo, type SessionEvent, type SessionState, type SessionSummary } from "@maalem/protocol";
-import { listCheckout, readConfined, type CheckoutFiles } from "./browse.js";
-import { MAX_HITS, searchCheckout, type SearchOpts } from "./search.js";
+import { applyQueueEvent, describeGate, type EventData, type EventKind, type NoteKind, type CheckDef, type GateOutcome, type ApprovalRule, foldPromptQueue, MAX_QUEUED_PROMPTS, type MountInfo, type QueuedPrompt, type QuotaPoolInfo, type RepoInfo, type SessionEvent, type SessionState, type SessionSummary } from "@maalem/protocol";
+import type { CheckoutFiles } from "./browse.js";
+import type { SearchOpts } from "./search.js";
+import { spawnAgent } from "./agent-process.js";
+import { decidePermission } from "./permission-policy.js";
+import { WorktreeFiles, type Mount } from "./worktree-files.js";
 import { runCommand } from "./checks.js";
-import { buildPolicy, confine, detectEngine, summarize } from "./confine.js";
-import { createWorktree, diffAgainstBase, git, removeWorktree, statusShort, type Worktree } from "./git.js";
+import { createWorktree, removeWorktree } from "./git.js";
 import type { SessionRow, Store } from "./store.js";
 
 type McpServerConfig = acp.NewSessionRequest["mcpServers"][number];
@@ -26,11 +28,30 @@ function mergeCaps(a: Record<string, unknown>, b?: Record<string, unknown>): Rec
   return out;
 }
 
-/** A repository checked out for this session. */
-export type Mount = Worktree & { name: string; repoId: string };
+export type { Mount };
 
 interface PendingPermission {
   resolve: (r: acp.RequestPermissionResponse) => void;
+}
+
+/** What a session needs from the daemon around it. The app builds one and hands it to every session; tests hand in a fake. */
+export interface SessionServices {
+  /** Finds the agent provider (an extension's contribution) by id. */
+  agentFor(id: string): AgentProvider | undefined;
+  /** Where the daemon keeps its data, which a confined agent may not read. */
+  dataDir: string;
+  /** The MCP servers (our coordination tools) offered to a session. */
+  mcpServersFor?(sessionId: string): McpServerConfig[];
+  /** Account quota pushed by the agent (`quota/status_update`). */
+  onQuota?(pools: QuotaPoolInfo[]): void;
+  /** Why this session may not get a new prompt right now (a budget is used up), or undefined. */
+  budgetBlock?(s: Session): string | undefined;
+  /** Whether this session's agent must run confined (the workspace's setting). */
+  confinementMode?(s: Session): "off" | "files";
+  /** The approval rules of a workspace. */
+  rulesFor?(workspaceId: string | undefined): ApprovalRule[];
+  /** Whether a permission request is one of our own coordination tools (their real gate is the human handoff approval). */
+  isOwnTool?(params: acp.RequestPermissionRequest): boolean;
 }
 
 /**
@@ -42,23 +63,6 @@ interface PendingPermission {
  * and `resume()` restarts the agent and restores its context with `session/resume`.
  */
 export class Session {
-  /** Supplies the MCP servers (our coordination tools) for a session; set once by the daemon. */
-  static mcpServersFor?: (sessionId: string) => McpServerConfig[];
-  /** Decides whether a permission request is one of our own coordination tools (their real gate is the human handoff approval). */
-  /** Account quota pushed by the agent (`quota/status_update`). */
-  static onQuota?: (pools: QuotaPoolInfo[]) => void;
-  /** Finds the agent provider (an extension's contribution) by id. */
-  static agentFor?: (id: string) => AgentProvider | undefined;
-  /** The approval rules of a workspace (set by the app). */
-  /** Why this session may not get a new prompt right now (a budget is used up), or undefined. Set by the app. */
-  static budgetBlock?: (s: Session) => string | undefined;
-  /** Whether this session's agent must run confined (the workspace's setting). Set by the app. */
-  static confinementMode?: (s: Session) => "off" | "files";
-  /** Where the daemon keeps its data, which a confined agent may not read. */
-  static dataDir = "";
-  static rulesFor?: (workspaceId: string | undefined) => ApprovalRule[];
-  static isOwnTool?: (params: acp.RequestPermissionRequest) => boolean;
-
   readonly id: string;
   readonly createdAt: number;
   readonly createdBy?: string;
@@ -81,7 +85,7 @@ export class Session {
   private listeners = new Set<(e: SessionEvent) => void>();
   private stateListeners = new Set<() => void>();
   private pending = new Map<string, PendingPermission>();
-  private child?: ChildProcess;
+  private child?: ChildProcessWithoutNullStreams;
   private conn?: acp.ClientConnection;
   private acpSessionId?: string;
   private agentCaps?: acp.AgentCapabilities;
@@ -90,8 +94,11 @@ export class Session {
   private deleted = false;
   private resuming?: Promise<void>;
 
+  private readonly files: WorktreeFiles;
+
   private constructor(
     private store: Store,
+    private services: SessionServices,
     init: { row: SessionRow; events: SessionEvent[] },
   ) {
     const { row } = init;
@@ -113,6 +120,7 @@ export class Session {
       name: m.name, repoId: m.repo_id, repoRoot: repoPath.get(m.repo_id) ?? row.repo_root, dir: m.worktree_dir, branch: m.branch, base: m.base,
     }));
     this.cwd = row.cwd ?? row.worktree_dir;
+    this.files = new WorktreeFiles(this.mounts, this.cwd);
   }
 
   /**
@@ -120,7 +128,7 @@ export class Session {
    * One repo: the agent runs inside its worktree. Several: in a folder holding one worktree per repo
    * (`<data>/sessions/<id>/<repoName>`), so paths are `<repoName>/<path>`.
    */
-  static async create(repos: RepoInfo[], store: Store, taskId?: string, createdBy?: string, workspaceId?: string, agentId = "claude-code", raceId?: string, reviewOf?: string, adopt?: string): Promise<Session> {
+  static async create(repos: RepoInfo[], store: Store, services: SessionServices, taskId?: string, createdBy?: string, workspaceId?: string, agentId = "claude-code", raceId?: string, reviewOf?: string, adopt?: string): Promise<Session> {
     if (!repos.length) throw new Error("a session needs at least one repository");
     const id = randomUUID().slice(0, 8);
     const multi = repos.length > 1;
@@ -142,7 +150,7 @@ export class Session {
     if (adopt) {
       // resume a session the agent kept outside Maalem: its provider makes it findable from the new working directory
       try {
-        const history = Session.agentFor?.(agentId)?.history;
+        const history = services.agentFor(agentId)?.history;
         if (!history) throw new Error(`the agent "${agentId}" cannot adopt sessions`);
         acpSessionId = await history.prepare(adopt, multi ? sessionDir : first.dir);
       } catch (err) {
@@ -179,7 +187,7 @@ export class Session {
       await rmdir(sessionDir).catch(() => {});
       throw err;
     }
-    const s = new Session(store, { row, events: [] });
+    const s = new Session(store, services, { row, events: [] });
     if (adopt) s.emit("adopted", { agent: agentId, externalId: adopt });
     s.emit("worktree", { cwd: s.cwd, mounts: s.mounts.map((m) => ({ name: m.name, dir: m.dir, branch: m.branch, base: m.base })) });
     try {
@@ -204,8 +212,8 @@ export class Session {
   }
 
   /** After a daemon restart: rebuild the session from SQLite. No agent is running yet. */
-  static restore(row: SessionRow, store: Store): Session {
-    const s = new Session(store, { row, events: store.loadEvents(row.id) });
+  static restore(row: SessionRow, store: Store, services: SessionServices): Session {
+    const s = new Session(store, services, { row, events: store.loadEvents(row.id) });
     if (row.state === "closed") return s;
 
     // Approvals that were pending can never be answered now: the agent process is gone.
@@ -318,26 +326,10 @@ export class Session {
   /** Spawn the adapter and run `initialize`. */
   private async launch(): Promise<void> {
     this.expectedExit = false;
-    const provider = Session.agentFor?.(this.agentId);
+    const provider = this.services.agentFor(this.agentId);
     if (!provider) throw new Error(`agent "${this.agentId}" is not available (is its extension enabled?)`);
-    let launch = provider.launch({ cwd: this.cwd });
-    if ((Session.confinementMode?.(this) ?? "off") === "files") {
-      const engine = detectEngine();
-      if (engine === "none") throw new Error("le confinement des agents est exigé pour ce workspace, mais cette machine ne sait pas confiner (macOS : sandbox-exec, Linux : bubblewrap) : désactivez le réglage « Confiner les agents » ou changez de machine");
-      const policy = buildPolicy({
-        cwd: this.cwd, dirs: this.mounts.map((m) => m.dir), gitDirs: this.mounts.map((m) => path.join(m.repoRoot, ".git")),
-        dataDir: Session.dataDir, worktreeParents: [...new Set(this.mounts.map((m) => path.join(path.dirname(m.repoRoot), ".maalem-worktrees")))], provider: provider.confinement?.writable,
-      });
-      launch = confine(launch, policy, engine);
-      this.emit("confinement", summarize(policy, engine));
-    } else {
-      this.emit("confinement", { mode: "off" });
-    }
-    const child = spawn(launch.command, launch.args, {
-      cwd: this.cwd,
-      stdio: ["pipe", "pipe", "pipe"],
-      env: { ...process.env, ...launch.env },
-    });
+    const { child, confinement } = spawnAgent({ provider, cwd: this.cwd, mounts: this.mounts, confinement: this.services.confinementMode?.(this) ?? "off", dataDir: this.services.dataDir });
+    this.emit("confinement", confinement);
     this.child = child;
     child.stderr.setEncoding("utf8");
     child.stderr.on("data", (chunk: string) => this.emit("agent_log", { text: chunk }));
@@ -360,13 +352,13 @@ export class Session {
     // agents that push their account quota bring their own (unstable, custom) notification
     if (provider.quota) {
       app = app.onNotification<{ pools?: QuotaPoolInfo[] }>(provider.quota.updateMethod, (raw) => (raw ?? {}) as { pools?: QuotaPoolInfo[] }, ({ params }) => {
-        if (params.pools) Session.onQuota?.(params.pools);
+        if (params.pools) this.services.onQuota?.(params.pools);
       });
     }
     app = app
       .onRequest(acp.methods.client.session.requestPermission, ({ params }) => this.askPermission(params))
       .onRequest(acp.methods.client.fs.readTextFile, async ({ params }) => {
-        const p = this.scoped(params.path);
+        const p = this.files.scoped(params.path);
         let content = await readFile(p, "utf8");
         if (params.line || params.limit) {
           const lines = content.split("\n");
@@ -376,7 +368,7 @@ export class Session {
         return { content };
       })
       .onRequest(acp.methods.client.fs.writeTextFile, async ({ params }) => {
-        const p = this.scoped(params.path);
+        const p = this.files.scoped(params.path);
         await mkdir(path.dirname(p), { recursive: true });
         await writeFile(p, params.content, "utf8");
         this.emit("fs_write", { path: p });
@@ -444,8 +436,8 @@ export class Session {
 
   /** Our coordination tools, offered only when the agent can reach HTTP MCP servers and the session belongs to a task. */
   private mcpServers(): McpServerConfig[] {
-    if (!Session.mcpServersFor || !this.agentCaps?.mcpCapabilities?.http) return [];
-    return Session.mcpServersFor(this.id);
+    if (!this.services.mcpServersFor || !this.agentCaps?.mcpCapabilities?.http) return [];
+    return this.services.mcpServersFor(this.id);
   }
 
   /** The adapter may start permissive (Claude's is "auto"). Maalem is about control: default to manual. */
@@ -461,60 +453,21 @@ export class Session {
     this.emit("mode", { mode });
   }
 
-  /** Reads/writes requested by the agent are confined to this session's worktrees. */
-  private scoped(p: string): string {
-    const abs = path.resolve(this.cwd, p);
-    if (!this.mounts.some((m) => abs === m.dir || abs.startsWith(m.dir + path.sep))) throw new Error(`path outside worktree: ${p}`);
-    return abs;
-  }
-
-  /** `back/src/a.ts` -> the mount `back` and its absolute path. With a single repo, paths are not qualified. */
-  private locate(rel: string): { mount: Mount; abs: string } {
-    if (this.mounts.length === 1) {
-      const mount = this.mounts[0]!;
-      return { mount, abs: this.scopedIn(mount, rel) };
-    }
-    const [first, ...rest] = rel.split("/");
-    const mount = this.mounts.find((m) => m.name === first);
-    if (!mount || !rest.length) throw new Error(`unknown repository in path: ${rel}`);
-    return { mount, abs: this.scopedIn(mount, rest.join("/")) };
-  }
-
-  private scopedIn(mount: Mount, rel: string): string {
-    const abs = path.resolve(mount.dir, rel);
-    if (abs !== mount.dir && !abs.startsWith(mount.dir + path.sep)) throw new Error(`path outside worktree: ${rel}`);
-    return abs;
-  }
-
   private askPermission(params: acp.RequestPermissionRequest): Promise<acp.RequestPermissionResponse> {
+    const decision = decidePermission(params, {
+      isOwnTool: this.services.isOwnTool?.(params) ?? false,
+      rules: this.services.rulesFor?.(this.workspaceId) ?? [],
+      roots: [this.cwd, ...this.mounts.map((m) => m.dir)],
+    });
+    if (decision.kind === "answer") {
+      this.emit(decision.event, { toolCall: params.toolCall, optionId: decision.optionId, ...(decision.rule ? { rule: decision.rule } : {}) });
+      return Promise.resolve({ outcome: { outcome: "selected", optionId: decision.optionId } });
+    }
     const id = randomUUID().slice(0, 8);
-    if (Session.isOwnTool?.(params)) {
-      // Calling our own proposal tools is harmless: nothing happens until a human approves the handoff itself.
-      const allow = params.options.find((o) => o.kind === "allow_once") ?? params.options.find((o) => o.kind === "allow_always");
-      if (allow) {
-        this.emit("auto_approved", { toolCall: params.toolCall, optionId: allow.optionId });
-        return Promise.resolve({ outcome: { outcome: "selected", optionId: allow.optionId } });
-      }
-    }
-    // Workspace rules can take a question away from the human, never invent an answer: no match, or no fitting option, means ask.
-    const rules = Session.rulesFor?.(this.workspaceId) ?? [];
-    let ruleNote: { id: string; tool: string; scope: string; action: string } | undefined;
-    if (rules.length) {
-      const tc = params.toolCall as { kind?: string | null; locations?: { path?: string }[] | null; rawInput?: unknown };
-      const d = decide(rules, { kind: tc.kind, paths: toolCallPaths(tc) }, [this.cwd, ...this.mounts.map((m) => m.dir)]);
-      if (d.rule) {
-        ruleNote = { id: d.rule.id, tool: d.rule.tool, scope: d.rule.scope, action: d.rule.action };
-        const option = d.action === "allow" ? params.options.find((o) => o.kind === "allow_once") : d.action === "deny" ? params.options.find((o) => o.kind === "reject_once") : undefined;
-        if (option) {
-          this.emit(d.action === "allow" ? "auto_approved" : "auto_denied", { toolCall: params.toolCall, optionId: option.optionId, rule: ruleNote });
-          return Promise.resolve({ outcome: { outcome: "selected", optionId: option.optionId } });
-        }
-      }
-    }
     return new Promise((resolve) => {
       this.pending.set(id, { resolve });
       this.setState("waiting-approval");
-      this.emit("permission", { id, toolCall: params.toolCall, options: params.options, ...(ruleNote ? { rule: ruleNote } : {}) });
+      this.emit("permission", { id, toolCall: params.toolCall, options: params.options, ...(decision.rule ? { rule: decision.rule } : {}) });
     });
   }
 
@@ -546,6 +499,8 @@ export class Session {
   private kill(): void {
     this.expectedExit = true;
     this.conn?.close();
+    // forget the connection now: the process exit event comes later, and until then `resume()` would think the agent is still there
+    this.conn = undefined;
     this.child?.kill("SIGTERM");
   }
 
@@ -625,7 +580,7 @@ export class Session {
     // The check and the claim happen in the same tick: resume() below yields, and two callers (the person, the coordinator's inbox,
     // a review being sent) must not both pass the check while the first is still waking the agent.
     if (this.turnClaimed || this.state === "working" || this.state === "waiting-approval") throw new Error("a turn is already running");
-    const blocked = Session.budgetBlock?.(this);
+    const blocked = this.services.budgetBlock?.(this);
     if (blocked) throw new Error(blocked);
     this.turnClaimed = true;
     try {
@@ -693,7 +648,7 @@ export class Session {
   /** Sends the first queued prompt if the agent is idle. Returns whether a turn was started. */
   drainQueue(): boolean {
     const next = this.queued[0];
-    if (!next || this.turnClaimed || this.state !== "idle" || Session.budgetBlock?.(this)) return false; // over budget: the queue waits for a raised budget
+    if (!next || this.turnClaimed || this.state !== "idle" || this.services.budgetBlock?.(this)) return false; // over budget: the queue waits for a raised budget
     this.emit("prompt_dequeued", { id: next.id, reason: "sent" });
     this.prompt(next.text, undefined, next.by).catch((err) => {
       // the turn never started (agent not ready): keep the text, first in line, and say why
@@ -765,7 +720,7 @@ export class Session {
 
   /** The account's usage limits, read through this session's agent. Empty when the agent has none. */
   async quotaStatus(): Promise<QuotaPoolInfo[]> {
-    const q = Session.agentFor?.(this.agentId)?.quota;
+    const q = this.services.agentFor(this.agentId)?.quota;
     if (!q || !this.conn || !this.agentCaps || !q.supported(this.agentCaps)) return [];
     const res = await this.conn.agent.request<{ pools?: QuotaPoolInfo[] }>(q.statusMethod, {});
     return res.pools ?? [];
@@ -778,35 +733,18 @@ export class Session {
   }
 
   /** Tracked + untracked (not ignored) files of every worktree. Qualified `<repo>/<path>` when there are several. */
-  async listFiles(): Promise<CheckoutFiles> {
-    const multi = this.mounts.length > 1;
-    const lists = await Promise.all(this.mounts.map((m) => listCheckout(m.dir, m.base, (f) => (multi ? `${m.name}/${f}` : f))));
-    // working tree vs the commit the session started from: committed and uncommitted edits alike
-    return { files: lists.flatMap((l) => l.files).sort(), changed: Object.assign({}, ...lists.map((l) => l.changed)) };
+  listFiles(): Promise<CheckoutFiles> {
+    return this.files.list();
   }
-
-  /** Text search in the worktree(s); with several repositories the paths are qualified like `listFiles` does. */
-  async searchFiles(o: SearchOpts) {
-    const multi = this.mounts.length > 1;
-    const parts = await Promise.all(this.mounts.map((m) => searchCheckout(m.dir, o, (f) => (multi ? `${m.name}/${f}` : f))));
-    const hits = parts.flatMap((p) => p.hits);
-    return { hits: hits.slice(0, MAX_HITS), truncated: hits.length > MAX_HITS || parts.some((p) => p.truncated), error: parts.find((p) => p.error)?.error };
+  searchFiles(o: SearchOpts) {
+    return this.files.search(o);
   }
-
-  /** Read-only file access for the UI. Refuses anything that resolves outside the worktree (symlinks included). */
-  async readWorktreeFile(rel: string): Promise<{ content: string; truncated: boolean; binary: boolean }> {
-    const { mount } = this.locate(rel);
-    return readConfined(mount.dir, this.mounts.length === 1 ? rel : rel.split("/").slice(1).join("/"));
+  readWorktreeFile(rel: string) {
+    return this.files.read(rel);
   }
-
   /** One diff per repository, each against the commit its branch started from. */
-  async diff(): Promise<{ mount: string; diff: string; status: string }[]> {
-    return Promise.all(
-      this.mounts.map(async (m) => {
-        const [diff, status] = await Promise.all([diffAgainstBase(m), statusShort(m)]);
-        return { mount: m.name, diff, status };
-      }),
-    );
+  diff() {
+    return this.files.diff();
   }
 }
 
