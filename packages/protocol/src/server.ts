@@ -1,4 +1,5 @@
 // Server -> client messages (typed, and listed in SERVER_MESSAGE_TYPES so a new one cannot be forgotten).
+import type { ErrorCode } from "./errors.js";
 import type { RelayLinkStatus } from "./relay.js";
 import type { CheckDef } from "./checks.js";
 import type { ExternalSession, SessionLink } from "./history.js";
@@ -66,4 +67,5 @@ export type ServerMessage =
   | { t: "pong" }
   /** Answer to a `hello` whose protocol version is not the daemon's: nothing else is sent to that page. */
   | { t: "incompatible"; server: number; client: number }
-  | { t: "error"; message: string };
+  /** `code` says why in a form a page can act on (see errors.ts); an error without one is unexpected. */
+  | { t: "error"; message: string; code?: ErrorCode };

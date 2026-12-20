@@ -1,3 +1,4 @@
+import { notFound } from "@maalem/protocol";
 import { randomUUID } from "node:crypto";
 import type { RepoInfo, WorkspaceInfo } from "@maalem/protocol";
 
@@ -29,7 +30,7 @@ export class WorkspaceService {
 
   byId(id: string): WorkspaceInfo {
     const w = this.d.listWorkspaces().find((x) => x.id === id);
-    if (!w) throw new Error(`unknown workspace ${id}`);
+    if (!w) throw notFound(`unknown workspace ${id}`);
     return w;
   }
 

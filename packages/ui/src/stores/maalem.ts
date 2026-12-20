@@ -3,6 +3,7 @@ import type { ExternalSession, LinkEnd, LinkKind, SessionLink, AgentCheckStep, S
 import { mobileDetail } from "@/lib/mobile";
 import { isTyping, judgeBuild, shouldReloadForProtocol } from "@/lib/buildcheck";
 import { Connection } from "@/lib/connection";
+import { errorLevel } from "@/lib/errorlevel";
 import { RelaySocket } from "@/lib/relaysocket";
 import { createBrowse } from "./slices/browse";
 import { createGovernance } from "./slices/governance";
@@ -286,7 +287,7 @@ export const useMaalem = defineStore("maalem", () => {
       case "pong":
         break;
       case "error":
-        toast.error(msg.message);
+        (errorLevel(msg.code) === "warning" ? toast.warning : toast.error)(msg.message);
         break;
     }
   }

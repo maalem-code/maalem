@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { applyRecipe, canUseMode, recipeAsksInput, type ClientMessage, type Recipe, type RepoInfo, type TaskInfo, type UserInfo, type WorkspaceInfo } from "@maalem/protocol";
+import { applyRecipe, canUseMode, forbidden, notFound, recipeAsksInput, type ClientMessage, type Recipe, type RepoInfo, type TaskInfo, type UserInfo, type WorkspaceInfo } from "@maalem/protocol";
 import type { AgentProvider } from "@maalem/ext-api";
 import { can } from "./auth.js";
 import { DEFAULT_AGENT } from "./builtin.js";
@@ -38,12 +38,12 @@ export interface PlanDeps {
 /** All the rules about what may be started, in one place. Throws a readable error when the request is not allowed. */
 export async function planStart(m: StartRequest, me: UserInfo, d: PlanDeps): Promise<StartPlan> {
   const task = m.taskId ? d.tasks().find((t) => t.id === m.taskId) : undefined;
-  if (m.taskId && !task) throw new Error(`unknown task ${m.taskId}`);
+  if (m.taskId && !task) throw notFound(`unknown task ${m.taskId}`);
   const all = d.repos();
   const wsp = m.workspaceId ?? task?.workspaceId;
   const workspace = wsp ? d.workspaceById(wsp) : undefined;
   if (task?.workspaceId && workspace && task.workspaceId !== workspace.id) throw new Error("the task belongs to another workspace");
-  const byId = (id: string) => all.find((r) => r.id === id) ?? (() => { throw new Error(`unknown repository ${id}`); })();
+  const byId = (id: string) => all.find((r) => r.id === id) ?? (() => { throw notFound(`unknown repository ${id}`); })();
   let repos: RepoInfo[];
   if (m.repoIds?.length) {
     repos = m.repoIds.map(byId);
@@ -62,9 +62,9 @@ export async function planStart(m: StartRequest, me: UserInfo, d: PlanDeps): Pro
   if (workspace && repos.some((r) => !workspace.repoIds.includes(r.id))) throw new Error("a repository of the session is not in the workspace");
   // a recipe of this workspace supplies what the request leaves out (agent, model, mode, prompt, task)
   const recipe = m.recipeId ? d.recipes().find((r) => r.id === m.recipeId) : undefined;
-  if (m.recipeId && (!recipe || recipe.workspaceId !== workspace?.id)) throw new Error("unknown recipe for this workspace");
+  if (m.recipeId && (!recipe || recipe.workspaceId !== workspace?.id)) throw notFound("unknown recipe for this workspace");
   if (recipe && recipeAsksInput(recipe) && !m.input?.trim()) throw new Error(`the recipe "${recipe.name}" needs an input (what to do)`);
-  if (recipe?.mode && !canUseMode(recipe.mode, can.manageRepos(me))) throw new Error("only an admin can start a recipe whose agent acts without asking");
+  if (recipe?.mode && !canUseMode(recipe.mode, can.manageRepos(me))) throw forbidden("only an admin can start a recipe whose agent acts without asking");
   const applied = recipe ? applyRecipe(recipe, m.input) : {};
   const prompt = m.prompt?.trim() ? m.prompt : applied.prompt;
   if (m.racers && !prompt?.trim()) throw new Error("a race needs a prompt: every racer gets the same one");
@@ -77,7 +77,7 @@ export async function planStart(m: StartRequest, me: UserInfo, d: PlanDeps): Pro
     if (av && !av.ok) throw new Error(`${provider.label} is not available: ${av.reason}`);
   }
   if (m.adopt) {
-    if (!can.manageRepos(me)) throw new Error("only an admin can adopt a session kept outside Maalem (it carries the context of another project)");
+    if (!can.manageRepos(me)) throw forbidden("only an admin can adopt a session kept outside Maalem (it carries the context of another project)");
     if (m.racers) throw new Error("a race cannot adopt a session");
     if (!d.provider(racers[0]!.agent)?.history) throw new Error(`the agent "${racers[0]!.agent}" cannot adopt sessions`);
   }

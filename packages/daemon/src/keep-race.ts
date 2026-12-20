@@ -1,3 +1,4 @@
+import { forbidden } from "@maalem/protocol";
 import type { UserInfo } from "@maalem/protocol";
 
 /** What `keepRace` needs to know of a session of a race. */
@@ -30,7 +31,7 @@ export async function keepRace<S extends RaceMember & { note(kind: "race_kept", 
 ): Promise<S[]> {
   if (!winner.raceId) throw new Error("this session is not part of a race");
   const losers = [...d.sessions()].filter((x) => x.raceId === winner.raceId && x.id !== winner.id);
-  for (const o of losers) if (!d.canRemove(me, o.createdBy)) throw new Error("only the person who started a session (or an admin) can remove it");
+  for (const o of losers) if (!d.canRemove(me, o.createdBy)) throw forbidden("only the person who started a session (or an admin) can remove it");
   winner.note("race_kept", { by: me.id, discarded: losers.map((o) => ({ id: o.id, agent: o.agentId, title: o.title })) });
   winner.endRace();
   for (const o of losers) await d.discard(o);

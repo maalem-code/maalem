@@ -1,5 +1,5 @@
 import { keepRace } from "../keep-race.js";
-import { canUseMode, PROTOCOL_VERSION, type UserInfo } from "@maalem/protocol";
+import { PROTOCOL_VERSION, canUseMode, forbidden, notFound, type UserInfo } from "@maalem/protocol";
 import { can } from "../auth.js";
 import { Session } from "../session.js";
 import { kickOff, planStart, startSessions } from "../start-sessions.js";
@@ -9,7 +9,7 @@ import type { Handlers } from "./types.js";
 function ownQueued(s: Session, id: string, me: UserInfo): void {
   const q = s.queued.find((x) => x.id === id);
   if (!q) throw new Error("this prompt is no longer queued");
-  if (me.role !== "admin" && q.by !== me.id) throw new Error("only the author of the message or an admin can remove or move it");
+  if (me.role !== "admin" && q.by !== me.id) throw forbidden("only the author of the message or an admin can remove or move it");
 }
 
 /** Starting, driving and closing sessions, and reading what they produced. */
@@ -104,7 +104,7 @@ export const sessionHandlers: Handlers<"hello" | "create" | "race_keep" | "promp
   async session_config(m, { app, me, s }) {
     // Maalem is about control: only an admin may switch the agent to a mode that stops asking or decides for itself.
     if (m.configId === "mode" && !canUseMode(m.value, can.manageRepos(me)))
-      throw new Error("only an admin can let the agent act without asking");
+      throw forbidden("only an admin can let the agent act without asking");
     await s.setConfigOption(m.configId, m.value);
     app.broadcast({ t: "sessions", list: app.listSessions() });
   },
@@ -115,19 +115,19 @@ export const sessionHandlers: Handlers<"hello" | "create" | "race_keep" | "promp
     reply({ t: "pong" });
   },
   session_rename(m, { app, me, s }) {
-    if (!can.removeSession(me, s.createdBy)) throw new Error("only the person who started a session (or an admin) can rename it");
+    if (!can.removeSession(me, s.createdBy)) throw forbidden("only the person who started a session (or an admin) can rename it");
     if (m.title === s.title) return;
     s.rename(m.title, me.id);
     app.broadcast({ t: "sessions", list: app.listSessions() });
   },
   session_task(m, { app, s }) {
-    if (m.taskId && !app.store.tasks.listTasks().some((t) => t.id === m.taskId)) throw new Error(`unknown task ${m.taskId}`);
+    if (m.taskId && !app.store.tasks.listTasks().some((t) => t.id === m.taskId)) throw notFound(`unknown task ${m.taskId}`);
     s.setTask(m.taskId ?? undefined);
     app.broadcast({ t: "sessions", list: app.listSessions() });
     if (m.taskId) void app.pushDelivery(m.taskId);
   },
   async close(m, { app, me, s }) {
-    if (m.remove && !can.removeSession(me, s.createdBy)) throw new Error("only the person who started a session (or an admin) can remove it");
+    if (m.remove && !can.removeSession(me, s.createdBy)) throw forbidden("only the person who started a session (or an admin) can remove it");
     await s.close(Boolean(m.remove));
     if (m.remove) {
       app.sessions.delete(s.id);

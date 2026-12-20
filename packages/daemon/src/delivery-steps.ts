@@ -1,3 +1,4 @@
+import { forbidden } from "@maalem/protocol";
 import type { EventData, GateOutcome, UserInfo } from "@maalem/protocol";
 import { can } from "./auth.js";
 import type { ChecksPolicy, CheckedSession } from "./checks-policy.js";
@@ -30,7 +31,7 @@ export async function mergeBranch(
   o: { me: UserInfo; sess: (CheckedSession & DeliveryLog) | undefined; mount: string; message: string; override?: string | undefined; checks: ChecksPolicy },
   land: () => Promise<unknown>,
 ): Promise<void> {
-  if (!can.merge(o.me)) throw new Error("only an admin can merge into the source repository");
+  if (!can.merge(o.me)) throw forbidden("only an admin can merge into the source repository");
   const { overridden } = o.checks.admitMerge(o.sess, o.mount, o.override);
   await recorded(o.sess, "merge", o.mount, o.me.id, { message: o.message.slice(0, 300) }, async () => {
     await land();
@@ -49,6 +50,6 @@ export async function deliverOwn(
   o: { me: UserInfo; sess: (DeliveryLog & { createdBy?: string | undefined }) | undefined; action: keyof typeof OWN_VERBS; mount: string; extra: Partial<EventData<"delivery">> },
   run: () => Promise<unknown>,
 ): Promise<void> {
-  if (!can.deliver(o.me, o.sess?.createdBy)) throw new Error(`only the person who started a session (or an admin) can ${OWN_VERBS[o.action]}`);
+  if (!can.deliver(o.me, o.sess?.createdBy)) throw forbidden(`only the person who started a session (or an admin) can ${OWN_VERBS[o.action]}`);
   await recorded(o.sess, o.action, o.mount, o.me.id, o.extra, run);
 }

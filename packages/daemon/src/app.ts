@@ -1,3 +1,4 @@
+import { notFound } from "@maalem/protocol";
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import os from "node:os";
@@ -259,8 +260,8 @@ export async function createApp(opts: { port: number; defaultRepo: string }): Pr
   const workspaceById = (id: string) => workspaces.byId(id);
   const repoById = (id: string): RepoInfo => {
     const r = store.workspaces.listRepos().find((x) => x.id === id);
-    if (!r) throw new Error(`unknown repository ${id}`);
-    if (!existsSync(r.path)) throw new Error(`the folder ${r.path} no longer exists`);
+    if (!r) throw notFound(`unknown repository ${id}`);
+    if (!existsSync(r.path)) throw notFound(`the folder ${r.path} no longer exists`);
     return r;
   };
 

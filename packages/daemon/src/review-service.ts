@@ -1,3 +1,4 @@
+import { forbidden, notFound } from "@maalem/protocol";
 import { randomUUID } from "node:crypto";
 import type { ClientMessage, CommentStatus, ReviewComment, UserInfo } from "@maalem/protocol";
 import { can } from "./auth.js";
@@ -63,7 +64,7 @@ export class ReviewService<S extends ReviewTarget, R extends Reviewer> {
   remove(s: S, me: UserInfo, id: string): void {
     const c = this.d.comments.list(s.id).find((x) => x.id === id);
     // an agent's proposal is the human's to discard; a person's comment only its author's (or an admin's)
-    if (c && !c.author?.startsWith("agent:") && !can.deleteComment(me, c.author)) throw new Error("only the author of a comment (or an admin) can delete it");
+    if (c && !c.author?.startsWith("agent:") && !can.deleteComment(me, c.author)) throw forbidden("only the author of a comment (or an admin) can delete it");
     this.d.comments.delete(s.id, id);
     this.d.commentsChanged(s.id);
     s.note("review_comment_deleted", { path: c?.path, line: c?.line, by: me.id });
@@ -71,7 +72,7 @@ export class ReviewService<S extends ReviewTarget, R extends Reviewer> {
 
   setStatus(s: S, me: UserInfo, id: string, status: CommentStatus): void {
     const c = this.d.comments.list(s.id).find((x) => x.id === id);
-    if (!c) throw new Error("unknown comment");
+    if (!c) throw notFound("unknown comment");
     const from = c.status; // before the write: the audit says what it was
     this.d.comments.setStatus(s.id, [id], status);
     this.d.commentsChanged(s.id);

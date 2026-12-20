@@ -1,6 +1,7 @@
 // Contract between the Maalem daemon and any client (web UI, tests, future CLI).
 // Client -> server messages are validated at runtime (zod); server -> client messages are typed.
 export * from "./types.js";
+export * from "./errors.js";
 export * from "./client.js";
 export * from "./server.js";
 export * from "./audit.js";

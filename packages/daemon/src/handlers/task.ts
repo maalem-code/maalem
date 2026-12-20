@@ -1,3 +1,4 @@
+import { forbidden, notFound } from "@maalem/protocol";
 import { randomUUID } from "node:crypto";
 import { can } from "../auth.js";
 import { deliverOwn, mergeBranch } from "../delivery-steps.js";
@@ -15,14 +16,14 @@ export const taskHandlers: Handlers<"task_create" | "task_update" | "task_delete
   },
   task_update(m, { app }) {
     const { store } = app;
-    if (!store.tasks.listTasks().some((t) => t.id === m.id)) throw new Error(`unknown task ${m.id}`);
+    if (!store.tasks.listTasks().some((t) => t.id === m.id)) throw notFound(`unknown task ${m.id}`);
     const known = new Set(store.workspaces.listRepos().map((r) => r.id));
-    if (m.repoIds?.some((id) => !known.has(id))) throw new Error("unknown repository in task scope");
+    if (m.repoIds?.some((id) => !known.has(id))) throw notFound("unknown repository in task scope");
     store.tasks.updateTask(m.id, { title: m.title, description: m.description, status: m.status, repoIds: m.repoIds });
     app.pushTasks();
   },
   task_delete(m, { app, me }) {
-    if (!can.manageTasks(me)) throw new Error("only an admin can delete a task");
+    if (!can.manageTasks(me)) throw forbidden("only an admin can delete a task");
     const task = app.store.tasks.listTasks().find((t) => t.id === m.id);
     app.store.tasks.deleteTask(m.id);
     for (const sess of app.sessions.values()) {
@@ -37,23 +38,23 @@ export const taskHandlers: Handlers<"task_create" | "task_update" | "task_delete
   handoff_decide(m, { app, me }) {
     const h = app.store.coordination.listHandoffs().find((x) => x.id === m.id);
     if (h && !can.decideHandoff(me, [app.sessions.get(h.from)?.createdBy, h.to ? app.sessions.get(h.to)?.createdBy : undefined]))
-      throw new Error("only an admin, or the person who started one of the two sessions, can decide this proposal");
+      throw forbidden("only an admin, or the person who started one of the two sessions, can decide this proposal");
     app.coordinator.decide(m.id, m.decision, m.text, m.reason, me.id);
     if (h) app.sessions.get(h.from)?.note("handoff_decided", { handoffId: h.id, kind: h.kind, to: h.to, decision: m.decision, summary: h.summary, by: me.id, ...(m.reason ? { reason: m.reason } : {}) });
   },
   contract_save(m, { app, me }) {
-    if (!app.store.tasks.listTasks().some((t) => t.id === m.taskId)) throw new Error(`unknown task ${m.taskId}`);
+    if (!app.store.tasks.listTasks().some((t) => t.id === m.taskId)) throw notFound(`unknown task ${m.taskId}`);
     if (app.store.coordination.contractVersions(m.taskId).at(-1)?.content === m.content) throw new Error("the contract did not change");
     app.coordinator.saveContract(m.taskId, m.content, m.summary ?? "", m.notify, me.id);
   },
   async task_order(m, { app, me }) {
-    if (!can.manageTasks(me)) throw new Error("only an admin can change the merge order of a task");
-    if (!app.store.tasks.listTasks().some((t) => t.id === m.taskId)) throw new Error(`unknown task ${m.taskId}`);
+    if (!can.manageTasks(me)) throw forbidden("only an admin can change the merge order of a task");
+    if (!app.store.tasks.listTasks().some((t) => t.id === m.taskId)) throw notFound(`unknown task ${m.taskId}`);
     app.store.sessions.setTaskOrder(m.taskId, m.order);
     await app.pushDelivery(m.taskId);
   },
   async delivery_inspect(m, { app, ws }) {
-    if (!app.store.tasks.listTasks().some((t) => t.id === m.taskId)) throw new Error(`unknown task ${m.taskId}`);
+    if (!app.store.tasks.listTasks().some((t) => t.id === m.taskId)) throw notFound(`unknown task ${m.taskId}`);
     await app.pushDelivery(m.taskId, ws);
   },
   async delivery_commit(m, { app, me }) {

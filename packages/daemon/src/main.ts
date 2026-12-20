@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { ClientMessage, PROTOCOL_VERSION, type UserInfo } from "@maalem/protocol";
+import { ClientMessage, PROTOCOL_VERSION, errorCode, type UserInfo } from "@maalem/protocol";
 import { WebSocketServer, type WebSocket } from "ws";
 import { LoginLimiter, sessionCookie, tokenOf } from "./auth.js";
 import { createApp } from "./app.js";
@@ -152,18 +152,18 @@ function attachSocket(ws: WebSocket, me0: UserInfo) {
     try {
       parsedJson = JSON.parse(String(raw));
     } catch {
-      return send(ws, { t: "error", message: "invalid JSON" });
+      return send(ws, { t: "error", message: "invalid JSON", code: "invalid" });
     }
     const parsed = ClientMessage.safeParse(parsedJson);
-    if (!parsed.success) return send(ws, { t: "error", message: `invalid message: ${parsed.error.issues[0]?.message}` });
+    if (!parsed.success) return send(ws, { t: "error", message: `invalid message: ${parsed.error.issues[0]?.message}`, code: "invalid" });
     const m = parsed.data;
     // Re-read the account on every message: a role change or a revocation applies at once.
     const me = store.users.getUser(who.get(ws)?.id ?? "");
     if (!me || me.revoked) return void ws.close(4401, "revoked");
     who.set(ws, me);
-    const fail = (err: unknown) => send(ws, { t: "error", message: String(err instanceof Error ? err.message : err) });
+    const fail = (err: unknown) => send(ws, { t: "error", message: String(err instanceof Error ? err.message : err), ...(errorCode(err) ? { code: errorCode(err)! } : {}) });
     const s = "session" in m ? app.sessions.get(m.session) : undefined;
-    if ("session" in m && !s) return send(ws, { t: "error", message: `unknown session ${m.session}` });
+    if ("session" in m && !s) return send(ws, { t: "error", message: `unknown session ${m.session}`, code: "not_found" });
     try {
       const call: Call = { app, ws, me, s: s!, fail, reply: (msg) => send(ws, msg) };
       await (handlers[m.t] as (m: unknown, c: Call) => unknown)(m, call);

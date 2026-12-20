@@ -1,4 +1,4 @@
-import { validateSetting } from "@maalem/protocol";
+import { forbidden, notFound, validateSetting } from "@maalem/protocol";
 import { can } from "../auth.js";
 import type { Handlers } from "./types.js";
 
@@ -26,9 +26,9 @@ export const teamHandlers: Handlers<"user_create" | "user_update" | "user_rotate
   },
   setting_set(m, { app, me }) {
     const def = app.settingSchema().find((d) => d.key === m.key);
-    if (!def) throw new Error(`unknown setting ${m.key}`);
+    if (!def) throw notFound(`unknown setting ${m.key}`);
     if (!def.scopes.includes(m.scope)) throw new Error(`${m.key} cannot be set at the ${m.scope} scope`);
-    if (m.scope !== "user" && !can.manageRepos(me)) throw new Error("only an admin can change application and workspace settings");
+    if (m.scope !== "user" && !can.manageRepos(me)) throw forbidden("only an admin can change application and workspace settings");
     let owner = "";
     if (m.scope === "user") owner = me.id;
     if (m.scope === "workspace") owner = app.workspaceById(m.workspaceId ?? "").id;

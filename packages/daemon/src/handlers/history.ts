@@ -1,3 +1,4 @@
+import { conflict, forbidden, limit, notFound } from "@maalem/protocol";
 import { randomUUID } from "node:crypto";
 import type { ExternalSession, LinkEnd } from "@maalem/protocol";
 import { can } from "../auth.js";
@@ -13,7 +14,7 @@ const KIND_PHRASE = { related: "is related to", continues: "continues", "depends
 /** Sessions an agent kept outside Maalem, and links between sessions. */
 export const historyHandlers: Handlers<"history_list" | "link_add" | "link_delete" | "link_context"> = {
   async history_list(m, { app, me, reply }) {
-    if (!can.manageRepos(me)) throw new Error("only an admin can list the sessions kept on this machine (they cover every project)");
+    if (!can.manageRepos(me)) throw forbidden("only an admin can list the sessions kept on this machine (they cover every project)");
     const agent = m.agent ?? DEFAULT_AGENT;
     const history = app.extHost.provider(agent)?.history;
     if (!history) return reply({ t: "history", agent, sessions: [], error: `the agent "${agent}" does not keep a history this app can read` });
@@ -39,32 +40,32 @@ export const historyHandlers: Handlers<"history_list" | "link_add" | "link_delet
     for (const e of ends) {
       if (e.kind === "maalem") {
         const s = app.sessions.get(e.id);
-        if (!s) throw new Error(`unknown session ${e.id}`);
+        if (!s) throw notFound(`unknown session ${e.id}`);
         if (s.workspaceId && s.workspaceId !== m.workspaceId) throw new Error("a session of another workspace cannot be linked here");
       } else {
         // naming a session of another project reveals it exists: same audience as the list
-        if (!can.manageRepos(me)) throw new Error("only an admin can link a session kept outside Maalem");
+        if (!can.manageRepos(me)) throw forbidden("only an admin can link a session kept outside Maalem");
         if (!app.extHost.provider(e.agent)?.history) throw new Error(`the agent "${e.agent}" keeps no history`);
       }
     }
     const mine = app.store.governance.listLinks().filter((l) => l.workspaceId === m.workspaceId);
-    if (mine.length >= MAX_LINKS) throw new Error(`too many links in this workspace (${MAX_LINKS})`);
-    if (mine.some((l) => l.kind === m.kind && same(l.from, m.from) && same(l.to, m.to))) throw new Error("this link already exists");
+    if (mine.length >= MAX_LINKS) throw limit(`too many links in this workspace (${MAX_LINKS})`);
+    if (mine.some((l) => l.kind === m.kind && same(l.from, m.from) && same(l.to, m.to))) throw conflict("this link already exists");
     app.store.governance.addLink({ id: randomUUID().slice(0, 8), workspaceId: m.workspaceId, from: m.from, to: m.to, kind: m.kind, ...(m.note ? { note: m.note } : {}), createdBy: me.id, createdAt: Date.now() });
     app.pushLinks();
   },
 
   link_delete(m, { app, me }) {
     const l = app.store.governance.listLinks().find((x) => x.id === m.id);
-    if (!l) throw new Error("unknown link");
-    if (!can.removeSession(me, l.createdBy)) throw new Error("only the person who made a link (or an admin) can remove it");
+    if (!l) throw notFound("unknown link");
+    if (!can.removeSession(me, l.createdBy)) throw forbidden("only the person who made a link (or an admin) can remove it");
     app.store.governance.deleteLink(m.id);
     app.pushLinks();
   },
 
   async link_context(m, { app, me, s }) {
     const l = app.store.governance.listLinks().find((x) => x.id === m.id);
-    if (!l) throw new Error("unknown link");
+    if (!l) throw notFound("unknown link");
     const mineEnd = [l.from, l.to].find((e) => e.kind === "maalem" && e.id === s.id);
     if (!mineEnd) throw new Error("this session is not an end of that link");
     const other = same(l.from, mineEnd) ? l.to : l.from;
@@ -72,12 +73,12 @@ export const historyHandlers: Handlers<"history_list" | "link_add" | "link_delet
     let what: string;
     if (other.kind === "maalem") {
       const o = app.sessions.get(other.id);
-      if (!o) throw new Error("the linked session no longer exists");
+      if (!o) throw notFound("the linked session no longer exists");
       gist = digestSession(o.title, o.events);
       what = `Maalem session ${o.id}`;
     } else {
       const history = app.extHost.provider(other.agent)?.history;
-      if (!history || !can.manageRepos(me)) throw new Error("only an admin can pass on a session kept outside Maalem");
+      if (!history || !can.manageRepos(me)) throw forbidden("only an admin can pass on a session kept outside Maalem");
       gist = await history.digest(other.id);
       what = `${other.agent} session ${other.id}`;
     }
