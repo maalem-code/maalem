@@ -54,6 +54,7 @@ interface Loaded {
 /** The daemon half of the extension system: loads extensions, keeps what they contribute, and routes messages to them. */
 export class ExtensionHost {
   private loaded = new Map<string, Loaded>();
+  private settingsCache: SettingDef[] | undefined;
   private failed: ExtensionSummary[] = [];
 
   constructor(private opts: { dataDir: string; sessionDirs: (sessionId: string) => string[]; repos: () => { id: string; name: string; path: string }[]; log?: (m: string) => void }) {}
@@ -85,6 +86,7 @@ export class ExtensionHost {
           await this.activate(mod.default, false, config.config[id] ?? {}, dir, ui);
         } else {
           this.loaded.set(id, { info: { ...base, ...(ui ? { ui } : {}) }, contrib: {}, dir });
+          this.settingsCache = undefined;
         }
       } catch (e) {
         this.fail({ id, name: id, version: "?", builtin: false }, e instanceof Error ? e.message : String(e));
@@ -115,6 +117,7 @@ export class ExtensionHost {
         if (this.provider(a.id)) throw new Error(`agent "${a.id}" is already provided by another extension`);
       }
       this.loaded.set(ext.id, { info, contrib, ...(dir ? { dir } : {}) });
+    this.settingsCache = undefined;
     } catch (e) {
       this.fail(info, e instanceof Error ? e.message : String(e));
     }
@@ -126,7 +129,8 @@ export class ExtensionHost {
 
   /** The settings contributed by the loaded extensions. */
   settings(): SettingDef[] {
-    return [...this.loaded.values()].flatMap((l) => l.contrib.settings ?? []);
+    // asked for on every settings message and every setting read: only loading an extension changes it
+    return (this.settingsCache ??= [...this.loaded.values()].flatMap((l) => l.contrib.settings ?? []));
   }
 
   providers(): AgentProvider[] {

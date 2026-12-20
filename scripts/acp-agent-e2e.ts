@@ -389,7 +389,7 @@ try {
   p.errors.length = 0;
   p.send({ t: "prompt", session: bs, text: "turn four" });
   await p.until("refused", () => p.errors.length > 0);
-  check(/Budget atteint/.test(p.errors[0]) && p.turnEnds(bs) === 3, "over budget, a new prompt is refused with a clear message", p.errors[0]);
+  check(/Budget reached/.test(p.errors[0]) && p.turnEnds(bs) === 3, "over budget, a new prompt is refused with a clear message", p.errors[0]);
   p.send({ t: "setting_set", scope: "workspace", workspaceId: ws.id, key: "budget.session.cost", value: 5 });
   await new Promise((r) => setTimeout(r, 300));
   p.send({ t: "prompt", session: bs, text: "turn four" });

@@ -19,7 +19,7 @@ export function spawnAgent(o: { provider: AgentProvider; cwd: string; mounts: re
   let confinement: AgentProcess["confinement"] = { mode: "off" };
   if (o.confinement === "files") {
     const engine = detectEngine();
-    if (engine === "none") throw new Error("le confinement des agents est exigé pour ce workspace, mais cette machine ne sait pas confiner (macOS : sandbox-exec, Linux : bubblewrap) : désactivez le réglage « Confiner les agents » ou changez de machine");
+    if (engine === "none") throw new Error("agent confinement is required for this workspace, but this machine cannot confine (macOS: sandbox-exec, Linux: bubblewrap): turn off the \"Confine agents\" setting or use another machine");
     const policy = buildPolicy({
       cwd: o.cwd, dirs: o.mounts.map((m) => m.dir), gitDirs: o.mounts.map((m) => path.join(m.repoRoot, ".git")),
       dataDir: o.dataDir, worktreeParents: [...new Set(o.mounts.map((m) => path.join(path.dirname(m.repoRoot), ".maalem-worktrees")))], provider: o.provider.confinement?.writable,

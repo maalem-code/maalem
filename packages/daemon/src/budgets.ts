@@ -71,7 +71,7 @@ export class BudgetService {
     const { views, mode } = this.of(s);
     if (mode !== "stop") return undefined;
     const v = views.find((x) => x.state === "reached");
-    return v ? `Budget atteint (${money(v.used, v.currency)} sur ${money(v.limit, v.currency)} ${v.scope === "week" ? "cette semaine pour le workspace" : "pour cette session"}) : un admin peut le relever dans les paramètres du workspace.` : undefined;
+    return v ? `Budget reached (${money(v.used, v.currency)} of ${money(v.limit, v.currency)} ${v.scope === "week" ? "this week for the workspace" : "for this session"}): an admin can raise it in the workspace settings.` : undefined;
   }
 
   /** What to say now (each budget and level once) and whether a running turn must be stopped. */

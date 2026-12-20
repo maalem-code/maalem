@@ -8,7 +8,7 @@ import type { Handlers } from "./types.js";
 function ownQueued(s: Session, id: string, me: UserInfo): void {
   const q = s.queued.find((x) => x.id === id);
   if (!q) throw new Error("this prompt is no longer queued");
-  if (me.role !== "admin" && q.by !== me.id) throw new Error("seul l'auteur du message ou un admin peut le retirer ou le déplacer");
+  if (me.role !== "admin" && q.by !== me.id) throw new Error("only the author of the message or an admin can remove or move it");
 }
 
 /** Starting, driving and closing sessions, and reading what they produced. */

@@ -2,6 +2,11 @@ import type { ContractVersion, HandoffInfo, HandoffStatus } from "@maalem/protoc
 import { Repo, toParams } from "./shared.js";
 
 /** Shared contracts, handoffs between sessions and the inbox of messages waiting for a session. */
+type HandoffRow = {
+  id: string; task_id: string | null; workspace_id: string | null; kind: "message" | "contract"; from_session: string; to_session: string | null; text: string; summary: string;
+  base_version: number | null; status: HandoffStatus; reason: string | null; created_at: number; decided_at: number | null; decided_by: string | null;
+};
+
 export class CoordinationRepo extends Repo {
   // ---- coordination
   contractVersions(taskId: string): ContractVersion[] {
@@ -32,7 +37,20 @@ export class CoordinationRepo extends Repo {
   }
 
   getHandoff(id: string): HandoffInfo | undefined {
-    return this.listHandoffs().find((h) => h.id === id);
+    const r = this.db.query("SELECT * FROM handoffs WHERE id = $id").get({ $id: id }) as HandoffRow | null;
+    return r ? this.toHandoff(r) : undefined;
+  }
+
+  private toHandoff(r: HandoffRow): HandoffInfo {
+    return {
+      id: r.id, kind: r.kind, from: r.from_session,
+      ...(r.task_id ? { taskId: r.task_id } : {}), ...(r.workspace_id ? { workspaceId: r.workspace_id } : {}), text: r.text, summary: r.summary, status: r.status, createdAt: r.created_at,
+      ...(r.to_session ? { to: r.to_session } : {}),
+      ...(r.base_version != null ? { baseVersion: r.base_version } : {}),
+      ...(r.reason ? { reason: r.reason } : {}),
+      ...(r.decided_at != null ? { decidedAt: r.decided_at } : {}),
+      ...(r.decided_by ? { decidedBy: r.decided_by } : {}),
+    };
   }
 
   /** Pending ones, plus the most recent decided ones (the UI shows a short history). */
@@ -43,19 +61,8 @@ export class CoordinationRepo extends Repo {
          UNION ALL SELECT * FROM (SELECT * FROM handoffs WHERE status != 'pending' ORDER BY decided_at DESC LIMIT 100)
          ORDER BY created_at`,
       )
-      .all() as {
-        id: string; task_id: string | null; workspace_id: string | null; kind: "message" | "contract"; from_session: string; to_session: string | null; text: string; summary: string;
-        base_version: number | null; status: HandoffStatus; reason: string | null; created_at: number; decided_at: number | null; decided_by: string | null;
-      }[];
-    return rows.map((r) => ({
-      id: r.id, kind: r.kind, from: r.from_session,
-      ...(r.task_id ? { taskId: r.task_id } : {}), ...(r.workspace_id ? { workspaceId: r.workspace_id } : {}), text: r.text, summary: r.summary, status: r.status, createdAt: r.created_at,
-      ...(r.to_session ? { to: r.to_session } : {}),
-      ...(r.base_version != null ? { baseVersion: r.base_version } : {}),
-      ...(r.reason ? { reason: r.reason } : {}),
-      ...(r.decided_at != null ? { decidedAt: r.decided_at } : {}),
-      ...(r.decided_by ? { decidedBy: r.decided_by } : {}),
-    }));
+      .all() as HandoffRow[];
+    return rows.map((r) => this.toHandoff(r));
   }
 
   pendingHandoffCount(fromSession: string): number {

@@ -21,8 +21,8 @@ describe("BudgetService", () => {
   test("reaching the session limit in stop mode blocks new prompts, with the amounts", () => {
     const s = session("a", [cost(10), turn()]);
     const msg = service([s], { "budget.session.cost": 10 }).block(s);
-    expect(msg).toContain("Budget atteint");
-    expect(msg).toContain("pour cette session");
+    expect(msg).toContain("Budget reached");
+    expect(msg).toContain("for this session");
   });
   test("warn mode never blocks", () => {
     const s = session("a", [cost(10), turn()]);
@@ -37,7 +37,7 @@ describe("BudgetService", () => {
     const week = b.of(mine).views.find((v) => v.scope === "week")!;
     expect(week.used).toBe(8);
     expect(week.state).not.toBe("reached");
-    expect(service([mine, mate], { "budget.weekly.cost": 8 }).block(mine)).toContain("cette semaine");
+    expect(service([mine, mate], { "budget.weekly.cost": 8 }).block(mine)).toContain("this week");
   });
   test("a warning and a reached notice are each said once", () => {
     const s = session("a", [cost(8.5), turn()]);

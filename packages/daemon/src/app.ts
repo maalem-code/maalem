@@ -94,7 +94,7 @@ export async function createApp(opts: { port: number; defaultRepo: string }): Pr
   const scopes = new Map<WebSocket, string | undefined>();
   const look: ScopeLookup = {
     sessionWorkspace: (id) => sessions.get(id)?.workspaceId,
-    taskWorkspace: (id) => store.tasks.listTasks().find((t) => t.id === id)?.workspaceId,
+    taskWorkspace: (id) => store.tasks.workspaceOf(id),
   };
   const send = (ws: WebSocket, msg: ServerMessage) => {
     if (ws.readyState !== ws.OPEN) return;
@@ -194,7 +194,12 @@ export async function createApp(opts: { port: number; defaultRepo: string }): Pr
   await extHost.load(BUILTIN, await readConfig(store.dataDir));
 
   // Settings: the registry is the core's plus the extensions'; the user layer is the receiver's own.
-  const settingSchema = () => [...CORE_SETTINGS, ...extHost.settings()];
+  let schemaOf: { ext: SettingDef[]; all: SettingDef[] } | undefined;
+  const settingSchema = (): SettingDef[] => {
+    const ext = extHost.settings();
+    if (schemaOf?.ext !== ext) schemaOf = { ext, all: [...CORE_SETTINGS, ...ext] };
+    return schemaOf.all;
+  };
   const workspaceSetting = <T extends boolean | number | string>(workspaceId: string | undefined, key: string): T | undefined => {
     const def = settingSchema().find((d) => d.key === key);
     if (!def) return undefined;

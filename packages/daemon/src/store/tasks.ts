@@ -35,6 +35,12 @@ export class TaskRepo extends Repo {
     this.db.query("DELETE FROM tasks WHERE id = $id").run({ $id: id }); // sessions keep existing (task_id -> NULL)
   }
 
+  /** The workspace a task belongs to (one indexed lookup: the scope filter asks it for every message about a task). */
+  workspaceOf(taskId: string): string | undefined {
+    const r = this.db.query("SELECT workspace_id FROM tasks WHERE id = $id").get({ $id: taskId }) as { workspace_id: string | null } | null;
+    return r?.workspace_id ?? undefined;
+  }
+
   listTasks(): TaskInfo[] {
     const rows = this.db.query("SELECT id, title, description, status, created_at, workspace_id FROM tasks ORDER BY created_at DESC").all() as {
       id: string; title: string; description: string; status: "open" | "done"; created_at: number; workspace_id: string | null;
