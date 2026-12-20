@@ -3,6 +3,8 @@ import type { ExternalSession, LinkEnd, LinkKind, SessionLink, AgentCheckStep, S
 import { mobileDetail } from "@/lib/mobile";
 import { isTyping, judgeBuild, shouldReloadForProtocol } from "@/lib/buildcheck";
 import { Connection } from "@/lib/connection";
+import { createSessionLog } from "@/lib/sessionlog";
+import { createSeen } from "@/lib/seen";
 import { defineStore } from "pinia";
 import { computed, ref, watch } from "vue";
 import { toast } from "vue-sonner";
@@ -16,7 +18,9 @@ export const useMaalem = defineStore("maalem", () => {
   const connected = ref(false);
   const sessions = ref<SessionSummary[]>([]);
   const selectedId = ref<string | null>(null);
-  const events = ref<Record<string, SessionEvent[]>>({});
+  // each session's event log, its replay cursor and when its last turn ended (lib/sessionlog.ts)
+  const log = createSessionLog();
+  const { events, lastTurnEnd, cursors } = log;
   const diffs = ref<Record<string, { mount: string; diff: string; status: string }[]>>({});
   const repos = ref<RepoInfo[]>([]);
   const handoffs = ref<HandoffInfo[]>([]);
@@ -96,41 +100,23 @@ export const useMaalem = defineStore("maalem", () => {
   // Review comments live in the daemon (SQLite): shared by every client and kept across restarts.
   const comments = ref<Record<string, ReviewComment[]>>({});
 
-  const cursors: Record<string, number> = {}; // last seq seen per session, for replay after reconnect
   let conn: Connection | undefined;
 
   const selected = computed(() => sessions.value.find((s) => s.id === selectedId.value) ?? null);
-  const meta = computed(() => sessionMeta(events.value[selectedId.value ?? ""] ?? []));
+  const meta = computed(() => sessionMeta(events[selectedId.value ?? ""] ?? []));
   /** The account's usage limits, as last read from (or pushed by) the agent. */
   const quota = ref<QuotaPoolInfo[] | null>(null);
   const fetchQuota = () => selectedId.value && send({ t: "quota_status", session: selectedId.value });
   const setConfig = (configId: string, value: string | boolean) => selectedId.value && send({ t: "session_config", session: selectedId.value, configId, value });
-  const transcript = computed(() => buildTranscript(events.value[selectedId.value ?? ""] ?? []));
+  const transcript = computed(() => buildTranscript(events[selectedId.value ?? ""] ?? []));
   // Attention inbox: a view of session state (lib/attention.ts). What the human has looked at is remembered per browser.
-  const lastTurnEnd = ref<Record<string, number>>({});
-  const loadJson = <T>(key: string, fallback: T): T => {
-    try {
-      return JSON.parse(localStorage.getItem(key) ?? "") as T;
-    } catch {
-      return fallback;
-    }
-  };
-  const seenAt = ref<Record<string, number>>(loadJson("maalem.seenAt", {}));
-  const lastVisit = ref<number>(loadJson("maalem.lastVisit", Date.now()));
-  const touchVisit = () => {
-    lastVisit.value = Date.now();
-    localStorage.setItem("maalem.lastVisit", String(lastVisit.value));
-  };
-  function markSeen(id: string) {
-    seenAt.value[id] = Date.now();
-    localStorage.setItem("maalem.seenAt", JSON.stringify(seenAt.value));
-  }
+  const { seenAt, lastVisit, touchVisit, markSeen } = createSeen(localStorage);
   addEventListener("blur", touchVisit);
   addEventListener("pagehide", touchVisit);
   setInterval(() => document.hasFocus() && touchVisit(), 30_000);
-  const attention = computed(() => attentionItems({ sessions: wsSessions.value, handoffs: handoffs.value.filter((h) => !h.taskId || tasks.value.some((t) => t.id === h.taskId)), lastTurnEnd: lastTurnEnd.value, seenAt: seenAt.value, lastVisit: lastVisit.value }));
+  const attention = computed(() => attentionItems({ sessions: wsSessions.value, handoffs: handoffs.value.filter((h) => !h.taskId || tasks.value.some((t) => t.id === h.taskId)), lastTurnEnd, seenAt: seenAt.value, lastVisit: lastVisit.value }));
   // looking at the session that just finished is looking at it
-  watch([() => lastTurnEnd.value[selectedId.value ?? ""], view], () => {
+  watch([() => lastTurnEnd[selectedId.value ?? ""], view], () => {
     if (selectedId.value && view.value.kind === "session" && document.hasFocus()) markSeen(selectedId.value);
   });
   watch(attention, (items) => {
@@ -154,7 +140,7 @@ export const useMaalem = defineStore("maalem", () => {
     }
   });
   /** Prompts of the selected session waiting for the agent (see `foldPromptQueue`). */
-  const queue = computed(() => foldPromptQueue(events.value[selectedId.value ?? ""] ?? []));
+  const queue = computed(() => foldPromptQueue(events[selectedId.value ?? ""] ?? []));
   const cancelQueued = (id: string) => selectedId.value && send({ t: "prompt_cancel", session: selectedId.value, id });
   const moveQueued = (id: string, to: number) => selectedId.value && send({ t: "prompt_move", session: selectedId.value, id, to });
   const wsRules = computed(() => rules.value.filter((r) => r.workspaceId === workspace.value?.id));
@@ -166,10 +152,10 @@ export const useMaalem = defineStore("maalem", () => {
   const addRecipe = (r: Omit<Extract<ClientMessage, { t: "recipe_add" }>, "t" | "workspaceId">) => workspace.value && send({ t: "recipe_add", workspaceId: workspace.value.id, ...r });
   const deleteRecipe = (id: string) => send({ t: "recipe_delete", id });
   const wsChecks = computed(() => checks.value.filter((c) => c.workspaceId === workspace.value?.id));
-  const checkResults = computed(() => foldChecks(events.value[selectedId.value ?? ""] ?? []));
+  const checkResults = computed(() => foldChecks(events[selectedId.value ?? ""] ?? []));
   const requireChecks = computed(() => setting<boolean>("checks.requireForMerge") === true);
   /** Would the merge of this session's mount be allowed by the checks (only meaningful when `requireChecks`)? */
-  const gateFor = (sessionId: string, mount: string) => checksGate(checks.value.filter((c) => c.workspaceId === sessions.value.find((s) => s.id === sessionId)?.workspaceId), foldChecks(events.value[sessionId] ?? []), mount);
+  const gateFor = (sessionId: string, mount: string) => checksGate(checks.value.filter((c) => c.workspaceId === sessions.value.find((s) => s.id === sessionId)?.workspaceId), foldChecks(events[sessionId] ?? []), mount);
   const runChecks = (checkId?: string) => selectedId.value && send({ t: "check_run", session: selectedId.value, ...(checkId ? { checkId } : {}) });
   const addCheck = (name: string, command: string) => workspace.value && send({ t: "check_add", workspaceId: workspace.value.id, name, command });
   const deleteCheck = (id: string) => send({ t: "check_delete", id });
@@ -196,26 +182,12 @@ export const useMaalem = defineStore("maalem", () => {
       case "sessions":
         sessions.value = msg.list;
         break;
-      case "event": {
-        const list = (events.value[msg.session] ??= []);
-        if (msg.ev.seq > (cursors[msg.session] ?? 0)) {
-          list.push(msg.ev);
-          cursors[msg.session] = msg.ev.seq;
-          if (msg.ev.kind === "turn_end") lastTurnEnd.value[msg.session] = msg.ev.ts;
-        }
+      case "event":
+        log.add(msg.session, msg.ev);
         break;
-      }
-      case "events": {
-        // a whole replay at once: one reactive update instead of one per event
-        const fresh = msg.list.filter((e) => e.seq > (cursors[msg.session] ?? 0));
-        if (!fresh.length) break;
-        const list = (events.value[msg.session] ??= []);
-        list.push(...fresh);
-        cursors[msg.session] = fresh[fresh.length - 1]!.seq;
-        const end = [...fresh].reverse().find((e) => e.kind === "turn_end");
-        if (end) lastTurnEnd.value[msg.session] = end.ts;
+      case "events":
+        log.replay(msg.session, msg.list);
         break;
-      }
       case "diff": {
         diffs.value[msg.session] = msg.parts;
         // The agent just changed files: keep an open Code view current.
