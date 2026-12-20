@@ -14,24 +14,26 @@ peer to peer between the person's page and their daemon.
 | Sign-in | GitHub OAuth web flow, identity only (`read:user`, no repository access). A signed, HttpOnly cookie carries the session. |
 | Pairing | Device-flow style: the daemon asks for a code (`ABCD-EFGH`), a signed-in person approves it on the website, the daemon collects its token (shown once; only its SHA-256 is stored). |
 | Presence | Each daemon keeps a WebSocket (`/daemon/ws`, bearer token) and pushes its session summaries. Pages (`/app/ws`, cookie) get the list of their daemons live. |
-| Signalling | The service forwards signalling messages (offers, answers, ICE candidates) between a page and its daemon (accounts only reach their own daemons). Nothing uses them yet. |
+| Signalling | The service forwards the WebRTC offer, answer and ICE candidates between a page and its daemon (accounts only reach their own daemons). It is the only thing it carries once the connection is made. |
 | STUN | Built-in UDP server (RFC 5389 Binding), so the two ends learn their public address and port. |
-| Relay | Frames of the daemon's own protocol go through the service (`RELAY_FALLBACK=off` forbids it, which today means no remote access). Not end-to-end encrypted: whoever runs the service could read them. |
+| TURN (optional) | With `RELAY_TURN_URLS` and `RELAY_TURN_SECRET` the service hands out short-lived TURN credentials (coturn's REST scheme, HMAC-SHA1) so that peers behind symmetric NATs can still connect. A TURN server only sees DTLS-encrypted traffic. You run `coturn` yourself with the same `static-auth-secret`. |
+| Relayed frames (off by default) | `RELAY_FALLBACK=on` lets the service carry the plaintext frames when no direct path opens. The service can then read everything; leave it off unless you trust its operator. |
 
 ## Using it
 
 1. On the daemon (admin): Settings → Application → *Hosted service*, enter the service address, *Attach*. A code appears with a link.
 2. Open the link, sign in with GitHub, approve the code. The daemon connects (outbound only) and shows *online*.
 3. From the phone, open the service's address, sign in with GitHub, pick the daemon: the page is the same Maalem UI, served by the
-   service (`RELAY_UI`, the repository's `packages/ui/dist` by default), talking to the daemon through relayed frames.
+   service (`RELAY_UI`, the repository's `packages/ui/dist` by default), talking to the daemon over a direct WebRTC data channel (the service only introduces them).
 
 The daemon serves such a page as the account that paired it. Detach from the same settings section (or remove the daemon on the service).
 
 ## Status of the pieces
 
-- Page ⇄ daemon traffic currently always goes through the service's relay (frames over WebSocket). The signalling messages and the STUN
-  server are in place for a direct WebRTC connection, but no WebRTC stack is wired in the daemon yet, so there is no direct path.
-- That means the service can read the traffic (it is TLS to the service on both sides, not end-to-end). Host it yourself, or do not use it for work you would not show its operator.
+- Page ⇄ daemon traffic is a WebRTC data channel (ICE with the built-in STUN, DTLS encryption between the two ends). The page offers, the daemon
+  (`werift`, a pure TypeScript stack, in `rtc-peer.ts`) answers; messages are cut into 16 KiB pieces (`protocol/src/rtc.ts`). Once the channel is open the page closes its connection to the service.
+- The service carries no traffic: with the default settings it refuses frames. Where no direct path exists (both sides behind symmetric NATs, a firewall that blocks UDP) and no TURN server is configured, the page cannot connect and says so after 20 s.
+- Verified: real WebRTC on loopback (unit tests, `bun run e2e:relay` with werift as the page) and no frame reaching the service. Not verified: real NATs, TURN with a real coturn, the daemon's werift against real browsers over the internet.
 
 ## Running it
 
@@ -45,7 +47,7 @@ bun run relay
 ```
 
 Optional: `RELAY_UI` (folder of the UI build to serve), `PORT` (8080), `RELAY_STUN_PORT` (3478, `0` turns the built-in STUN server off), `RELAY_STUN_URLS` (comma-separated, replaces the
-built-in one in what peers are told, for example `stun:stun.example.com:3478`), `RELAY_FALLBACK=off`, `MONGODB_DB`.
+built-in one in what peers are told, for example `stun:stun.example.com:3478`), `RELAY_FALLBACK=on` (allow relayed plaintext frames), `RELAY_TURN_URLS` (comma-separated `turn:`/`turns:` URLs) with `RELAY_TURN_SECRET` and `RELAY_TURN_TTL` (seconds, 3600), `MONGODB_DB`.
 Without `MONGODB_URI` everything is kept in memory (tries it out, forgets it all at restart).
 
 The UDP port of STUN must be reachable from the internet. The HTTP port must sit behind TLS (the cookie is `Secure` when the public URL is `https://`).

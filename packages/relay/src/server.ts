@@ -5,6 +5,7 @@ import type { RelayConfig } from "./config.js";
 import { parseCookies, safeEqual, sha256, sign, verify } from "./crypto.js";
 import type { GithubOAuth } from "./github.js";
 import { Hub, type Conn } from "./hub.js";
+import { iceFor } from "./turn.js";
 import { page } from "./pages.js";
 import { UiFiles } from "./ui.js";
 import { Pairing } from "./pairing.js";
@@ -45,7 +46,7 @@ export interface RelayServer {
 export function startRelayServer(o: { config: RelayConfig; store: RelayStore; github: GithubOAuth; now?: () => number }): RelayServer {
   const { config, store, github } = o;
   const now = o.now ?? Date.now;
-  const hub = new Hub(store, config.ice, now);
+  const hub = new Hub(store, (who) => iceFor(config.ice, config.turn, who, now()), now);
   const pairing = new Pairing(store, config.publicUrl, now);
   const secure = config.publicUrl.startsWith("https://");
   const tooMany = limiter(30, 60_000, now);
@@ -142,7 +143,7 @@ export function startRelayServer(o: { config: RelayConfig; store: RelayStore; gi
         // --- API for the signed-in person --------------------------------------------------
         if (p === "/api/me" && req.method === "GET") {
           const u = await userOf(req);
-          return u ? json({ relay: true, user: { id: u.id, login: u.login, name: u.name, avatarUrl: u.avatarUrl }, ice: config.ice }) : json({ error: "not signed in" }, 401);
+          return u ? json({ relay: true, user: { id: u.id, login: u.login, name: u.name, avatarUrl: u.avatarUrl }, ice: iceFor(config.ice, config.turn, u.id, now()) }) : json({ error: "not signed in" }, 401);
         }
         if (p === "/api/daemons" && req.method === "GET") {
           const u = await userOf(req);

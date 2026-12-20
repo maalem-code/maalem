@@ -3,7 +3,8 @@ import { existsSync, mkdtempSync, readFileSync, statSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { SessionBrief, UserInfo } from "@maalem/protocol";
-import { PeerSocket, RelayClient, type RelayStatus, type RelayWs } from "./relay-client.js";
+import { PeerSocket, RelayClient, type RelayStatus, type RelayWs, type RtcLike } from "./relay-client.js";
+import type { RtcPeerDeps } from "./rtc-peer.js";
 
 class FakeWs implements RelayWs {
   sent: Record<string, unknown>[] = [];
@@ -26,6 +27,7 @@ beforeEach(() => void (dir = mkdtempSync(path.join(os.tmpdir(), "maalem-relay-cl
 afterEach(() => void 0);
 
 function make(o: { briefs?: () => SessionBrief[]; account?: UserInfo | undefined; poll?: () => unknown } = {}) {
+  const rtcs: { deps: RtcPeerDeps; signals: unknown[]; ended: boolean; connected: boolean }[] = [];
   const sockets: FakeWs[] = [];
   const statuses: RelayStatus[] = [];
   const attached: { sock: PeerSocket; user: UserInfo }[] = [];
@@ -43,9 +45,10 @@ function make(o: { briefs?: () => SessionBrief[]; account?: UserInfo | undefined
       return Response.json(o.poll ? o.poll() : { status: "pending" });
     }) as unknown as typeof fetch,
     makeSocket: (url, headers) => { const w = new FakeWs(url, headers); sockets.push(w); return w; },
+    makeRtc: (deps): RtcLike => { const r = { deps, signals: [] as unknown[], ended: false, connected: false, signal: async (x: unknown) => void r.signals.push(x), end() { r.ended = true; } }; rtcs.push(r); return r; },
     pollMs: 5, retryMinMs: 5, retryMaxMs: 20, briefsMs: 10_000,
   });
-  return { client, sockets, statuses, attached, calls, setBriefs: (b: SessionBrief[]) => void (briefs = b) };
+  return { client, sockets, statuses, attached, calls, rtcs, setBriefs: (b: SessionBrief[]) => void (briefs = b) };
 }
 const until = async (pred: () => boolean, ms = 2000) => { const end = Date.now() + ms; while (!pred()) { if (Date.now() > end) throw new Error("timeout"); await new Promise((r) => setTimeout(r, 5)); } };
 
@@ -151,6 +154,7 @@ describe("RelayClient connection", () => {
   test("disconnect closes the socket and the pages, and forgets by default", async () => {
     const { client, ws, attached } = await online();
     ws.deliver({ t: "peer", peer: "p1", user: { id: "x", login: "ana" } });
+    ws.deliver({ t: "frame", peer: "p1", data: "{}" });
     const closed = new Promise<void>((r) => attached[0]!.sock.on("close", () => r()));
     await client.disconnect();
     await closed;
@@ -173,6 +177,7 @@ describe("RelayClient pages", () => {
   test("a page that arrives gets a socket acting as the account that paired the daemon", async () => {
     const { client, ws, attached } = await online();
     ws.deliver({ t: "peer", peer: "p1", user: { id: "gh", login: "ana" } });
+    ws.deliver({ t: "frame", peer: "p1", data: "{}" });
     expect(attached).toHaveLength(1);
     expect(attached[0]!.user.id).toBe("u1");
     await client.disconnect(false);
@@ -180,6 +185,7 @@ describe("RelayClient pages", () => {
   test("what the daemon sends goes out as frames to that page; what the page sends comes in as messages", async () => {
     const { client, ws, attached } = await online();
     ws.deliver({ t: "peer", peer: "p1", user: { id: "gh", login: "ana" } });
+    ws.deliver({ t: "frame", peer: "p1", data: "{}" });
     const sock = attached[0]!.sock;
     sock.send('{"t":"me"}');
     expect(ws.sent.at(-1)).toEqual({ t: "frame", peer: "p1", data: '{"t":"me"}' });
@@ -193,7 +199,9 @@ describe("RelayClient pages", () => {
   test("two pages are two sockets; one leaving closes only its own", async () => {
     const { client, ws, attached } = await online();
     ws.deliver({ t: "peer", peer: "p1", user: { id: "gh", login: "ana" } });
+    ws.deliver({ t: "frame", peer: "p1", data: "{}" });
     ws.deliver({ t: "peer", peer: "p2", user: { id: "gh", login: "ana" } });
+    ws.deliver({ t: "frame", peer: "p2", data: "{}" });
     ws.deliver({ t: "peer_gone", peer: "p1" });
     expect(attached[0]!.sock.readyState).toBe(3);
     expect(attached[1]!.sock.readyState).toBe(1);
@@ -204,6 +212,7 @@ describe("RelayClient pages", () => {
   test("the daemon closing a page's socket tells that page why", async () => {
     const { client, ws, attached } = await online();
     ws.deliver({ t: "peer", peer: "p1", user: { id: "gh", login: "ana" } });
+    ws.deliver({ t: "frame", peer: "p1", data: "{}" });
     attached[0]!.sock.close(4401, "revoked");
     expect(ws.sent.at(-1)).toEqual({ t: "peer_close", peer: "p1", reason: "revoked" });
     attached[0]!.sock.send("after close"); // nothing goes out any more
@@ -219,6 +228,7 @@ describe("RelayClient pages", () => {
       return { ...w, ws: w.sockets[0]! };
     })();
     ws.deliver({ t: "peer", peer: "p1", user: { id: "gh", login: "ana" } });
+    ws.deliver({ t: "frame", peer: "p1", data: "{}" });
     expect(attached).toHaveLength(0);
     expect(ws.sent.at(-1)).toMatchObject({ t: "peer_close", peer: "p1" });
     await client.disconnect(false);
@@ -226,8 +236,72 @@ describe("RelayClient pages", () => {
   test("when the relay connection drops, every page's socket closes", async () => {
     const { client, ws, attached } = await online();
     ws.deliver({ t: "peer", peer: "p1", user: { id: "gh", login: "ana" } });
+    ws.deliver({ t: "frame", peer: "p1", data: "{}" });
     ws.drop(1006);
     expect(attached[0]!.sock.readyState).toBe(3);
     await client.disconnect(false);
+  });
+});
+
+describe("RelayClient WebRTC", () => {
+  async function online(relayFallback: boolean) {
+    const w = make({ poll: () => ({ status: "approved", daemonId: "d1", daemonToken: "mld_tok" }) });
+    await w.client.pair("http://relay.test", "u1");
+    await until(() => w.sockets.length === 1);
+    const ws = w.sockets[0]!;
+    ws.deliver({ t: "ready", daemonId: "d1", ice: { stun: ["stun:s:1"], relayFallback } });
+    return { ...w, ws };
+  }
+  test("an arriving page gets nothing until it sends an offer; the offer creates a WebRTC peer with the service's ICE settings", async () => {
+    const { client, ws, attached, rtcs } = await online(false);
+    ws.deliver({ t: "peer", peer: "p1", user: { id: "gh", login: "ana" } });
+    expect(attached).toHaveLength(0);
+    expect(rtcs).toHaveLength(0);
+    ws.deliver({ t: "signal", peer: "p1", data: { kind: "offer", sdp: "x" } });
+    expect(rtcs).toHaveLength(1);
+    expect(rtcs[0]!.deps.ice.stun).toEqual(["stun:s:1"]);
+    expect(rtcs[0]!.signals).toEqual([{ kind: "offer", sdp: "x" }]);
+    ws.deliver({ t: "signal", peer: "p1", data: { kind: "candidate", candidate: null } });
+    expect(rtcs).toHaveLength(1);
+    expect(rtcs[0]!.signals).toHaveLength(2);
+    await client.disconnect(false);
+  });
+  test("what the peer signals goes back to that page; when its channel opens the socket is attached as the paired account", async () => {
+    const { client, ws, attached, rtcs } = await online(false);
+    ws.deliver({ t: "peer", peer: "p1", user: { id: "gh", login: "ana" } });
+    ws.deliver({ t: "signal", peer: "p1", data: { kind: "offer", sdp: "x" } });
+    rtcs[0]!.deps.signal({ kind: "answer", sdp: "y" });
+    expect(ws.sent.at(-1)).toEqual({ t: "signal", peer: "p1", data: { kind: "answer", sdp: "y" } });
+    rtcs[0]!.deps.attach(new PeerSocket(() => {}, () => {}));
+    expect(attached).toHaveLength(1);
+    expect(attached[0]!.user.id).toBe("u1");
+    await client.disconnect(false);
+  });
+  test("no traffic passes through the service for a page on WebRTC, nor when the service does not relay", async () => {
+    const off = await online(false);
+    off.ws.deliver({ t: "peer", peer: "p1", user: { id: "gh", login: "ana" } });
+    off.ws.deliver({ t: "frame", peer: "p1", data: "{}" });
+    expect(off.attached).toHaveLength(0);
+    await off.client.disconnect(false);
+    const on = await online(true);
+    on.ws.deliver({ t: "peer", peer: "p1", user: { id: "gh", login: "ana" } });
+    on.ws.deliver({ t: "signal", peer: "p1", data: { kind: "offer", sdp: "x" } });
+    on.ws.deliver({ t: "frame", peer: "p1", data: "{}" });
+    expect(on.attached).toHaveLength(0); // it chose WebRTC: frames are not accepted for it
+    await on.client.disconnect(false);
+  });
+  test("the page closing its signalling connection does not end an open channel, but ends one still being set up", async () => {
+    const { client, ws, rtcs } = await online(false);
+    ws.deliver({ t: "peer", peer: "p1", user: { id: "gh", login: "ana" } });
+    ws.deliver({ t: "signal", peer: "p1", data: { kind: "offer", sdp: "x" } });
+    rtcs[0]!.connected = true;
+    ws.deliver({ t: "peer_gone", peer: "p1" });
+    expect(rtcs[0]!.ended).toBe(false);
+    ws.deliver({ t: "peer", peer: "p2", user: { id: "gh", login: "ana" } });
+    ws.deliver({ t: "signal", peer: "p2", data: { kind: "offer", sdp: "x" } });
+    ws.deliver({ t: "peer_gone", peer: "p2" });
+    expect(rtcs[1]!.ended).toBe(true);
+    await client.disconnect(false);
+    expect(rtcs[0]!.ended).toBe(true); // disconnecting the daemon ends every connection
   });
 });

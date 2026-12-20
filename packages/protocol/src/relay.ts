@@ -36,8 +36,16 @@ export interface RelayUserInfo {
 /** Where a peer can reach a STUN server, and the relay fallback policy. */
 export interface IceConfig {
   stun: string[];
-  /** Whether the service may carry the frames itself when no direct connection can be made. */
+  /** TURN servers (a relay of encrypted traffic, the standard fallback of WebRTC) with credentials made for this connection. */
+  turn?: TurnServer[];
+  /** Whether the service may carry the plaintext frames itself when no direct connection can be made (off by default: it then sees everything). */
   relayFallback: boolean;
+}
+
+export interface TurnServer {
+  urls: string[];
+  username: string;
+  credential: string;
 }
 
 const peerId = z.string().min(1).max(100);

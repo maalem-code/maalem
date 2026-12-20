@@ -1,4 +1,4 @@
-import type { SocketLike } from "./connection";
+import type { SocketLike } from "./connection.js";
 
 /** The members of a browser WebSocket this module uses (tests hand in a fake). */
 export interface RawSocket {

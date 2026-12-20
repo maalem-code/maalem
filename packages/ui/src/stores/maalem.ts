@@ -4,7 +4,7 @@ import { mobileDetail } from "@/lib/mobile";
 import { isTyping, judgeBuild, shouldReloadForProtocol } from "@/lib/buildcheck";
 import { Connection } from "@/lib/connection";
 import { errorLevel } from "@/lib/errorlevel";
-import { RelaySocket } from "@/lib/relaysocket";
+import { RtcSocket } from "@/lib/rtcsocket";
 import { createBrowse } from "./slices/browse";
 import { createGovernance } from "./slices/governance";
 import { createSettings } from "./slices/settings";
@@ -313,7 +313,7 @@ export const useMaalem = defineStore("maalem", () => {
     const viaDaemon = relayDaemon;
     conn ??= new Connection({
       url: () => `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}${viaDaemon ? "/app/ws" : "/ws"}`,
-      ...(viaDaemon ? { makeSocket: (u: string) => new RelaySocket(u, viaDaemon) } : {}),
+      ...(viaDaemon ? { makeSocket: (u: string) => new RtcSocket(u, viaDaemon) } : {}),
       onConnected: (v) => (connected.value = v),
       onOpen: () => {
         void reloadIfNewBuild();

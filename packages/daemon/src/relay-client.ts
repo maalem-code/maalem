@@ -1,8 +1,10 @@
-import { EventEmitter } from "node:events";
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import type { PairPolled, PairStarted, RelayLinkStatus, RelayToDaemon, SessionBrief, UserInfo } from "@maalem/protocol";
+import { PeerSocket } from "./peer-socket.js";
+import { DaemonRtcPeer, type RtcPeerDeps } from "./rtc-peer.js";
+import type { IceConfig, PairPolled, PairStarted, RelayLinkStatus, RelayToDaemon, RtcSignal, SessionBrief, UserInfo } from "@maalem/protocol";
 
+export { PeerSocket } from "./peer-socket.js";
 export type RelayStatus = RelayLinkStatus;
 
 interface Saved {
@@ -23,37 +25,6 @@ export interface RelayWs {
   onerror: ((e: unknown) => void) | null;
 }
 
-/**
- * What the daemon's connection handler sees of a page that arrived through the service: the surface of a `ws` socket that it uses.
- * Bytes go to the page as relay frames and come back the same way.
- */
-export class PeerSocket extends EventEmitter {
-  readonly OPEN = 1;
-  readyState = 1;
-  constructor(private readonly out: (data: string) => void, private readonly onClose: (code: number, reason: string) => void) {
-    super();
-  }
-  send(data: string | Buffer): void {
-    if (this.readyState === 1) this.out(String(data));
-  }
-  close(code = 1000, reason = ""): void {
-    if (this.readyState !== 1) return;
-    this.readyState = 3;
-    this.onClose(code, reason);
-    this.emit("close", code, Buffer.from(reason));
-  }
-  /** The page went away (it left, or the service dropped it). */
-  gone(): void {
-    if (this.readyState !== 1) return;
-    this.readyState = 3;
-    this.emit("close", 1001, Buffer.from("peer gone"));
-  }
-  ping(): void {}
-  terminate(): void {
-    this.gone();
-  }
-}
-
 export interface RelayClientDeps {
   dataDir: string;
   /** Shown to the person in their list of daemons. */
@@ -67,6 +38,8 @@ export interface RelayClientDeps {
   onStatus(s: RelayStatus): void;
   fetch?: typeof fetch;
   makeSocket?(url: string, headers: Record<string, string>): RelayWs;
+  /** Makes the WebRTC end for a page (the daemon's own by default; tests hand in a fake). */
+  makeRtc?(d: RtcPeerDeps): RtcLike;
   /** Time constants; tests make them small. */
   pollMs?: number;
   retryMinMs?: number;
@@ -76,6 +49,19 @@ export interface RelayClientDeps {
 
 const FILE = "relay.json";
 
+/** What the client needs from a WebRTC peer. */
+export interface RtcLike {
+  signal(raw: unknown): Promise<void>;
+  end(): void;
+  readonly connected: boolean;
+}
+interface Link {
+  user: UserInfo;
+  rtc?: RtcLike;
+  /** The socket the daemon serves this page on: over the data channel, or relayed frames. */
+  sock?: PeerSocket;
+}
+
 /**
  * The daemon's side of the hosted service: attaches the daemon to an account (device pairing), keeps an outbound connection open
  * (no port to open on this machine), publishes the sessions' summaries, and gives the daemon a socket for each page that connects.
@@ -84,7 +70,9 @@ const FILE = "relay.json";
 export class RelayClient {
   private saved: Saved | undefined;
   private ws: RelayWs | undefined;
-  private peers = new Map<string, PeerSocket>();
+  /** Each page that asked to connect: how it is served (a WebRTC peer, or relayed frames when the service allows them). */
+  private peers = new Map<string, Link>();
+  private ice: IceConfig = { stun: [], relayFallback: false };
   private retry = 0;
   private stopped = true;
   private timers = new Set<ReturnType<typeof setTimeout>>();
@@ -176,8 +164,7 @@ export class RelayClient {
     this.timers.clear();
     if (this.briefTimer) clearInterval(this.briefTimer);
     this.briefTimer = undefined;
-    for (const p of this.peers.values()) p.gone();
-    this.peers.clear();
+    this.dropAll();
     const ws = this.ws;
     this.ws = undefined;
     ws?.close(1000, "disconnected");
@@ -223,8 +210,7 @@ export class RelayClient {
       this.ws = undefined;
       if (this.briefTimer) clearInterval(this.briefTimer);
       this.briefTimer = undefined;
-      for (const p of this.peers.values()) p.gone();
-      this.peers.clear();
+      this.dropAll();
       if (this.stopped) return;
       if (e.code === 4001 || e.code === 4003) {
         // removed from the account on the service: nothing to reconnect to
@@ -252,6 +238,7 @@ export class RelayClient {
     switch (m.t) {
       case "ready":
         this.retry = 0;
+        this.ice = m.ice;
         this.lastBriefs = JSON.stringify(this.d.briefs());
         this.send({ t: "hello", name: this.d.name, version: this.d.version, sessions: this.d.briefs() });
         this.set({ state: "online", url: this.saved?.url ?? "" });
@@ -263,29 +250,66 @@ export class RelayClient {
       case "peer": {
         const user = this.saved && this.d.accountFor(this.saved.asUserId);
         if (!user) return void this.send({ t: "peer_close", peer: m.peer, reason: "the account this daemon acts as no longer exists" });
-        this.peers.get(m.peer)?.gone();
-        const sock = new PeerSocket(
-          (data) => this.send({ t: "frame", peer: m.peer, data }),
-          (_code, reason) => {
-            this.peers.delete(m.peer);
-            this.send({ t: "peer_close", peer: m.peer, reason: reason || "closed by the daemon" });
-          },
-        );
-        this.peers.set(m.peer, sock);
-        this.d.attach(sock, user);
+        this.drop(m.peer);
+        // nothing is attached yet: the page either sends an offer (WebRTC, the normal way) or, if the service allows it, relayed frames
+        this.peers.set(m.peer, { user });
         break;
       }
-      case "frame":
-        this.peers.get(m.peer)?.emit("message", Buffer.from(m.data));
+      case "signal": {
+        const link = this.peers.get(m.peer);
+        if (!link) break;
+        link.rtc ??= (this.d.makeRtc ?? ((d) => new DaemonRtcPeer(d)))({
+          ice: this.ice,
+          signal: (data: RtcSignal) => this.send({ t: "signal", peer: m.peer, data }),
+          attach: (sock) => {
+            link.sock = sock;
+            this.d.attach(sock, link.user);
+          },
+          closed: () => {
+            if (this.peers.get(m.peer) === link) this.peers.delete(m.peer);
+            this.send({ t: "peer_close", peer: m.peer, reason: "closed by the daemon" });
+          },
+        });
+        void link.rtc.signal(m.data);
         break;
-      case "peer_gone":
-        this.peers.get(m.peer)?.gone();
-        this.peers.delete(m.peer);
+      }
+      case "frame": {
+        const link = this.peers.get(m.peer);
+        if (!link) break;
+        if (!link.sock && !link.rtc && this.ice.relayFallback) {
+          // the page could not connect directly and the service allows relaying: serve it over frames
+          link.sock = new PeerSocket(
+            (data) => this.send({ t: "frame", peer: m.peer, data }),
+            (_code, reason) => {
+              this.peers.delete(m.peer);
+              this.send({ t: "peer_close", peer: m.peer, reason: reason || "closed by the daemon" });
+            },
+          );
+          this.d.attach(link.sock, link.user);
+        }
+        // frames of a page served over WebRTC are not accepted: its traffic must not come through the service
+        if (link.sock && !link.rtc) link.sock.emit("message", Buffer.from(m.data));
         break;
-      case "signal":
-        // WebRTC offers are answered by the transport layer when one is available; without it the page uses relayed frames
+      }
+      case "peer_gone": {
+        const link = this.peers.get(m.peer);
+        // a page that already has its channel closed the signalling connection on purpose: the channel goes on
+        if (link?.rtc?.connected) break;
+        this.drop(m.peer);
         break;
+      }
     }
     void ws;
+  }
+
+  private drop(peer: string): void {
+    const l = this.peers.get(peer);
+    if (!l) return;
+    this.peers.delete(peer);
+    l.rtc?.end();
+    l.sock?.gone();
+  }
+  private dropAll(): void {
+    for (const id of [...this.peers.keys()]) this.drop(id);
   }
 }

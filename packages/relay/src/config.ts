@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { IceConfig } from "@maalem/protocol";
+import type { TurnConfig } from "./turn.js";
 
 export interface RelayConfig {
   port: number;
@@ -16,6 +17,8 @@ export interface RelayConfig {
   ice: IceConfig;
   /** UDP port of the built-in STUN server; 0 turns it off (when a STUN server is run elsewhere and listed in `ice.stun`). */
   stunPort: number;
+  /** A TURN server whose credentials the service hands out (`RELAY_TURN_URLS` + `RELAY_TURN_SECRET`). */
+  turn?: TurnConfig;
   /** The built UI to serve to signed-in people (`RELAY_UI`; the repository's own build when it exists). Without it, a plain landing page. */
   uiDir?: string;
 }
@@ -42,6 +45,10 @@ export function configFromEnv(env: Record<string, string | undefined> = process.
   const stun = (env.RELAY_STUN_URLS ?? (stunPort ? `stun:${host}:${stunPort}` : "")).split(",").map((s) => s.trim()).filter(Boolean);
   const secret = env.RELAY_SESSION_SECRET?.trim();
   if (!secret && publicUrl.startsWith("https://")) throw new Error("RELAY_SESSION_SECRET is required behind https (a random secret would sign out everybody at each restart)");
+  const turnUrls = (env.RELAY_TURN_URLS ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+  const turnSecret = env.RELAY_TURN_SECRET?.trim();
+  if (turnUrls.length && !turnSecret) throw new Error("RELAY_TURN_SECRET is required with RELAY_TURN_URLS");
+  const turn: TurnConfig | undefined = turnUrls.length && turnSecret ? { urls: turnUrls, secret: turnSecret, ttlSeconds: Number(env.RELAY_TURN_TTL ?? 3600) } : undefined;
   const uiDir = env.RELAY_UI?.trim() ? path.resolve(env.RELAY_UI.trim()) : defaultUi();
   return {
     port: Number(env.PORT ?? 8080),
@@ -50,8 +57,9 @@ export function configFromEnv(env: Record<string, string | undefined> = process.
     sessionSecret: secret ?? randomBytes(32).toString("base64url"),
     mongoUri: env.MONGODB_URI?.trim() || undefined,
     mongoDb: env.MONGODB_DB?.trim() || undefined,
-    ice: { stun, relayFallback: env.RELAY_FALLBACK !== "off" },
+    ice: { stun, relayFallback: env.RELAY_FALLBACK === "on" },
     stunPort,
     ...(uiDir ? { uiDir } : {}),
+    ...(turn ? { turn } : {}),
   };
 }

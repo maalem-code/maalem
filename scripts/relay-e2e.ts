@@ -10,6 +10,8 @@ import WebSocket from "ws";
 import { GithubOAuth } from "../packages/relay/src/github.js";
 import { startRelayServer } from "../packages/relay/src/server.js";
 import { MemoryStore } from "../packages/relay/src/store.js";
+import { RtcSocket, type PeerConnectionLike } from "../packages/ui/src/lib/rtcsocket.js";
+import { RTCPeerConnection } from "werift";
 import { discoverReflexive, startStunServer } from "../packages/relay/src/stun.js";
 
 const DAEMON_PORT = 4396;
@@ -33,6 +35,32 @@ const until = async <T>(f: () => T | undefined | Promise<T | undefined>, what: s
   }
 };
 
+/** werift behind the browser's RTCPeerConnection shape (what `RtcSocket` uses). */
+function weriftPc(cfg: { iceServers: { urls: string[]; username?: string; credential?: string }[] }): PeerConnectionLike {
+  const pc = new RTCPeerConnection({ iceServers: cfg.iceServers });
+  const shim: any = {
+    connectionState: "new",
+    onicecandidate: null,
+    onconnectionstatechange: null,
+    get localDescription() { return pc.localDescription; },
+    createDataChannel(label: string) {
+      const dc = pc.createDataChannel(label);
+      const wrap: any = { get readyState() { return dc.readyState; }, onopen: null, onclose: null, onmessage: null, send: (d: string) => dc.send(d), close: () => dc.close() };
+      dc.stateChanged.subscribe((st) => { if (st === "open") wrap.onopen?.(); if (st === "closed") wrap.onclose?.(); });
+      dc.onMessage.subscribe((d) => wrap.onmessage?.({ data: typeof d === "string" ? d : Buffer.from(d) }));
+      return wrap;
+    },
+    createOffer: () => pc.createOffer(),
+    setLocalDescription: (d: any) => pc.setLocalDescription(d),
+    setRemoteDescription: (d: any) => pc.setRemoteDescription(d),
+    addIceCandidate: (c: any) => pc.addIceCandidate(c),
+    close: () => void pc.close(),
+  };
+  pc.onIceCandidate.subscribe((c) => shim.onicecandidate?.({ candidate: c ? { candidate: c.candidate, sdpMid: c.sdpMid ?? null, sdpMLineIndex: c.sdpMLineIndex ?? null } : null }));
+  pc.connectionStateChange.subscribe((st) => { shim.connectionState = st; shim.onconnectionstatechange?.(); });
+  return shim as PeerConnectionLike;
+}
+
 // --- fake GitHub -------------------------------------------------------------------------
 let ghUser = { id: 7, login: "ana", name: "Ana", avatar_url: "" };
 const gh = Bun.serve({ port: 0, async fetch(req) {
@@ -48,7 +76,7 @@ const store = new MemoryStore();
 const stun = await startStunServer(0, "127.0.0.1");
 let relayBase = "";
 const relay = startRelayServer({
-  config: { port: RELAY_PORT, publicUrl: `http://127.0.0.1:${RELAY_PORT}`, uiDir: path.resolve("packages/ui/dist"), github: { clientId: "c", clientSecret: "s" }, sessionSecret: "e2e-secret", mongoUri: undefined, mongoDb: undefined, ice: { stun: [`stun:127.0.0.1:${stun.port}`], relayFallback: true }, stunPort: 0 },
+  config: { port: RELAY_PORT, publicUrl: `http://127.0.0.1:${RELAY_PORT}`, uiDir: path.resolve("packages/ui/dist"), github: { clientId: "c", clientSecret: "s" }, sessionSecret: "e2e-secret", mongoUri: undefined, mongoDb: undefined, ice: { stun: [`stun:127.0.0.1:${stun.port}`], relayFallback: false }, stunPort: 0 },
   store,
   github: new GithubOAuth({ clientId: "c", clientSecret: "s", authorizeUrl: `http://127.0.0.1:${gh.port}/authorize`, tokenUrl: `http://127.0.0.1:${gh.port}/token`, apiUrl: `http://127.0.0.1:${gh.port}` }),
 });
@@ -109,26 +137,49 @@ try {
   const mine = await until(async () => (await daemons())[0], "daemon in the account list");
   check(mine.online === true && typeof mine.name === "string", "the account sees its daemon, online", mine.name);
 
-  log("== a page arrives through the service");
-  const page = open(`ws://127.0.0.1:${relay.port}/app/ws`, { cookie });
-  await page.ready;
-  const me = await until(() => page.got.find((m) => m.t === "me"), "relay me");
-  check(me.user.login === "ana" && me.ice.stun.length === 1, "the page learns who it is and where STUN is");
-  page.send({ t: "connect", daemon: mine.id });
-  await until(() => page.got.find((m) => m.t === "connected"), "connected");
-  const frames: any[] = [];
-  const seen = () => page.got.filter((m) => m.t === "frame").map((m) => JSON.parse(m.data));
-  const first = await until(() => seen().find((m) => m.t === "me"), "the daemon's `me` through relayed frames");
+  log("== a page arrives through the service and connects directly (WebRTC)");
+  // the real page code (RtcSocket) with werift standing in for the browser's WebRTC, so the whole chain is exercised
+  const pageSock = new RtcSocket(`ws://127.0.0.1:${relay.port}/app/ws`, mine.id, {
+    makeRaw: (u) => new WebSocket(u, { headers: { cookie } }) as never,
+    makePc: (cfg) => weriftPc(cfg),
+  });
+  const received: any[] = [];
+  let sockOpen = false;
+  pageSock.onopen = () => (sockOpen = true);
+  pageSock.onmessage = (m) => received.push(JSON.parse(String(m.data)));
+  let closedWith: number | undefined;
+  pageSock.onclose = (e) => (closedWith = e.code);
+  await until(() => sockOpen || undefined, "the data channel to open", 30_000);
+  check(true, "the direct data channel opened between the page and the daemon");
+  const first = await until(() => received.find((m) => m.t === "me"), "the daemon's `me` over the channel");
   check(first.user.name === "Lionel" && first.user.role === "admin", "the page acts as the account that paired the daemon", first.user.name);
-  check(!!seen().find((m) => m.t === "workspaces") && !!seen().find((m) => m.t === "repos"), "the usual initial messages arrive");
-  page.send({ t: "frame", daemon: mine.id, data: JSON.stringify({ t: "ping" }) });
-  await until(() => seen().find((m) => m.t === "pong"), "pong through the relay");
+  check(!!received.find((m) => m.t === "workspaces") && !!received.find((m) => m.t === "repos"), "the usual initial messages arrive");
+  pageSock.send(JSON.stringify({ t: "ping" }));
+  await until(() => received.find((m) => m.t === "pong"), "pong over the channel");
   check(true, "a request sent by the page is answered by the daemon");
-  frames.length = 0;
-  page.send({ t: "frame", daemon: mine.id, data: JSON.stringify({ t: "relay_disconnect" }) });
-  // a member-level check is covered by unit tests; here the paired admin may detach, which is also the cleanup
+  const big = "x".repeat(200_000);
+  pageSock.send(JSON.stringify({ t: "ping", pad: big }));
+  await until(() => received.filter((m) => m.t === "pong").length >= 2, "pong for a big message");
+  check(true, "a message of 200 KB goes through (cut and put together)");
+
+  log("== the service carries no traffic");
+  const probe = open(`ws://127.0.0.1:${relay.port}/app/ws`, { cookie });
+  await probe.ready;
+  await until(() => probe.got.find((m) => m.t === "me"), "probe me");
+  probe.send({ t: "connect", daemon: mine.id });
+  await until(() => probe.got.find((m) => m.t === "connected"), "probe connected");
+  probe.send({ t: "frame", daemon: mine.id, data: JSON.stringify({ t: "ping" }) });
+  await until(() => probe.got.find((m) => m.t === "error"), "frames refused");
+  check(true, "the service refuses to relay frames", String(probe.got.find((m) => m.t === "error")?.message));
+  await new Promise((r) => setTimeout(r, 500));
+  check(!probe.got.some((m) => m.t === "frame"), "and nothing came back through it");
+  probe.ws.close();
+
+  pageSock.send(JSON.stringify({ t: "relay_disconnect" }));
   await until(() => admin.got.filter((m) => m.t === "relay_status").at(-1)?.status.state === "off", "detached by the page", 10_000);
-  check(true, "an admin reaching the daemon through the service can detach it");
+  check(true, "an admin reaching the daemon over the channel can detach it");
+  await until(() => closedWith !== undefined || undefined, "the page's socket to close", 10_000);
+  check(true, "the page's socket closes when the daemon detaches", String(closedWith));
 
   log("== another GitHub account cannot reach the daemon");
   ghUser = { id: 8, login: "bob", name: "Bob", avatar_url: "" };
@@ -141,7 +192,6 @@ try {
   check(true, "another account is told the daemon is not there");
   check((await (await fetch(`${relayBase}/api/daemons`, { headers: { cookie: bobCookie } })).json()).daemons.length === 0, "and does not see it in its list");
   bob.ws.close();
-  page.ws.close();
   admin.ws.close();
   if (HOLD) {
     // pair again so a browser has a daemon to open

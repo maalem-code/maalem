@@ -33,7 +33,15 @@ export class Hub {
   private apps = new Map<string, OnlineApp>();
   private seq = 0;
 
-  constructor(private readonly store: RelayStore, private readonly ice: IceConfig, private readonly now: () => number = Date.now) {}
+  /** The settings that do not depend on who asks (the relay policy). */
+  private get base(): IceConfig {
+    return typeof this.iceSource === "function" ? this.iceSource("") : this.iceSource;
+  }
+  private iceFor(who: string): IceConfig {
+    return typeof this.iceSource === "function" ? this.iceSource(who) : this.iceSource;
+  }
+
+  constructor(private readonly store: RelayStore, private readonly iceSource: IceConfig | ((who: string) => IceConfig), private readonly now: () => number = Date.now) {}
 
   // --- daemons -------------------------------------------------------------------------------
 
@@ -42,7 +50,7 @@ export class Hub {
     const before = this.daemons.get(doc.id);
     this.daemons.set(doc.id, { doc, conn, name: doc.name, sessions: doc.sessions });
     if (before && before.conn !== conn) before.conn.close(4000, "replaced by a newer connection");
-    conn.send({ t: "ready", daemonId: doc.id, ice: this.ice });
+    conn.send({ t: "ready", daemonId: doc.id, ice: this.iceFor(doc.id) });
     await this.store.updateDaemon(doc.id, { lastSeen: this.now() });
     await this.pushDaemons(doc.ownerId);
   }
@@ -69,7 +77,7 @@ export class Hub {
       }
       case "frame": {
         const app = this.apps.get(msg.peer);
-        if (app?.peers.has(daemonId) && this.ice.relayFallback) app.conn.send({ t: "frame", daemon: daemonId, data: msg.data });
+        if (app?.peers.has(daemonId) && this.base.relayFallback) app.conn.send({ t: "frame", daemon: daemonId, data: msg.data });
         break;
       }
       case "peer_close": {
@@ -99,7 +107,7 @@ export class Hub {
   async appOnline(user: UserDoc, conn: Conn<RelayToApp>): Promise<string> {
     const id = `p${++this.seq}`;
     this.apps.set(id, { id, user, conn, peers: new Set() });
-    conn.send({ t: "me", user: userInfo(user), ice: this.ice });
+    conn.send({ t: "me", user: userInfo(user), ice: this.iceFor(user.id) });
     conn.send({ t: "daemons", list: await this.listFor(user.id) });
     return id;
   }
@@ -126,7 +134,7 @@ export class Hub {
         break;
       case "frame":
         if (!app.peers.has(msg.daemon)) return void app.conn.send({ t: "error", message: "connect first" });
-        if (!this.ice.relayFallback) return void app.conn.send({ t: "error", message: "this service does not relay traffic: a direct connection is needed" });
+        if (!this.base.relayFallback) return void app.conn.send({ t: "error", message: "this service does not relay traffic: a direct connection is needed" });
         d.conn.send({ t: "frame", peer: appId, data: msg.data });
         break;
       case "leave":

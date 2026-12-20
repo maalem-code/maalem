@@ -123,7 +123,13 @@ export async function startStunServer(port: number, hostname = "0.0.0.0"): Promi
     socket: {
       data(sock, data, rport, raddr) {
         const answer = answerBinding(Buffer.from(data), { address: raddr, port: rport });
-        if (answer) sock.send(answer, rport, raddr);
+        if (answer) {
+          try {
+            sock.send(answer, rport, raddr);
+          } catch {
+            /* a source address we cannot answer (an unroutable one): nothing to do */
+          }
+        }
       },
     },
   });
