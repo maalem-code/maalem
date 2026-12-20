@@ -12,6 +12,7 @@ import { ExtensionHost, readConfig } from "./extensions.js";
 import { repoRootOf } from "./git.js";
 import { type ScopeLookup, scopeMessage } from "./scope.js";
 import { BudgetService } from "./budgets.js";
+import { WorkspaceService } from "./workspaces.js";
 import { ChecksPolicy } from "./checks-policy.js";
 import { reactionsTo } from "./reactions.js";
 import { Session, type SessionServices } from "./session.js";
@@ -73,6 +74,8 @@ export interface App {
   listSessions(): ReturnType<Session["summary"]>[];
   sessionDirs(s: Session): string[];
   registerRepo(p: string): Promise<RepoInfo>;
+  /** Workspace rules: create, rename, delete, compose, and the workspace a legacy caller lands in. */
+  workspaces: WorkspaceService;
   workspaceFor(repoIds: string[], fallbackName?: string): string;
   workspaceById(id: string): WorkspaceInfo;
   repoById(id: string): RepoInfo;
@@ -230,28 +233,22 @@ export async function createApp(opts: { port: number; defaultRepo: string }): Pr
     pushRepos();
     return repo;
   }
-  /**
-   * The workspace holding all of these repositories (the tightest one), or a new one named after them.
-   * Keeps callers that predate workspaces (scripts, `--repo`) working, and adopts old data.
-   */
-  function workspaceFor(repoIds: string[], fallbackName = "Espace par défaut"): string {
-    const all = store.workspaces.listWorkspaces();
-    const fits = all.filter((w) => repoIds.every((id) => w.repoIds.includes(id))).sort((a, b) => a.repoIds.length - b.repoIds.length);
-    if (fits[0]) return fits[0].id;
-    const names = repoIds.map((id) => store.workspaces.listRepos().find((r) => r.id === id)?.name).filter(Boolean);
-    let name = names.join(" + ") || fallbackName;
-    for (let i = 2; all.some((w) => w.name === name); i++) name = `${names.join(" + ") || fallbackName} (${i})`;
-    const id = randomUUID().slice(0, 8);
-    store.workspaces.insertWorkspace({ id, name, createdAt: Date.now() });
-    for (const r of repoIds) store.workspaces.addWorkspaceRepo(id, r);
-    pushWorkspaces();
-    return id;
-  }
-  const workspaceById = (id: string) => {
-    const w = store.workspaces.listWorkspaces().find((x) => x.id === id);
-    if (!w) throw new Error(`unknown workspace ${id}`);
-    return w;
-  };
+  const workspaces = new WorkspaceService({
+    listWorkspaces: () => store.workspaces.listWorkspaces(),
+    listRepos: () => store.workspaces.listRepos(),
+    insertWorkspace: (w) => store.workspaces.insertWorkspace(w),
+    addWorkspaceRepo: (id, r) => store.workspaces.addWorkspaceRepo(id, r),
+    renameWorkspace: (id, name) => store.workspaces.renameWorkspace(id, name),
+    removeWorkspaceRepo: (id, r) => store.workspaces.removeWorkspaceRepo(id, r),
+    deleteWorkspace: (id) => store.workspaces.deleteWorkspace(id),
+    usage: (id) => ({
+      sessions: [...sessions.values()].filter((x) => x.workspaceId === id).map((x) => ({ repoIds: x.mounts.map((m) => m.repoId) })),
+      tasks: store.tasks.listTasks().filter((t) => t.workspaceId === id).length,
+    }),
+    changed: pushWorkspaces,
+  });
+  const workspaceFor = (repoIds: string[], fallbackName?: string) => workspaces.forRepos(repoIds, fallbackName);
+  const workspaceById = (id: string) => workspaces.byId(id);
   const repoById = (id: string): RepoInfo => {
     const r = store.workspaces.listRepos().find((x) => x.id === id);
     if (!r) throw new Error(`unknown repository ${id}`);
@@ -323,7 +320,7 @@ export async function createApp(opts: { port: number; defaultRepo: string }): Pr
     port: opts.port, defaultRepo: opts.defaultRepo, store, sessionServices, checksPolicy, team, sessions, clients, who, coordinator, delivery, extHost, bootstrapToken,
     send, scopes, syncPage, broadcast, usersNow, pushUsers: () => broadcast({ t: "users", list: usersNow() }), settingSchema, settingsFor, pushSettings, dropUser,
     pushComments, pushHandoffs, pushContract, pushDelivery, pushRepos, pushWorkspaces, pushTasks, pushRules, pushChecks, pushRecipes, pushLinks, workspaceSetting, listSessions, sessionDirs,
-    registerRepo, workspaceFor, workspaceById, repoById, track,
+    registerRepo, workspaces, workspaceFor, workspaceById, repoById, track,
   };
 
   // Bring back every session that was persisted: they start `suspended` (no agent process yet).

@@ -23,8 +23,7 @@ export const workspaceHandlers: Handlers<"dir_list" | "agent_check" | "repo_clon
     if (m.workspaceId) app.workspaceById(m.workspaceId);
     try {
       const repo = await app.registerRepo(await cloneRepo(app.store.dataDir, m.url));
-      if (m.workspaceId) app.store.workspaces.addWorkspaceRepo(m.workspaceId, repo.id);
-      app.pushWorkspaces();
+      if (m.workspaceId) app.workspaces.addRepo(m.workspaceId, repo.id);
       reply({ t: "clone_result", url: m.url, repoId: repo.id });
     } catch (e) {
       reply({ t: "clone_result", url: m.url, error: e instanceof Error ? e.message : String(e) });
@@ -59,16 +58,11 @@ export const workspaceHandlers: Handlers<"dir_list" | "agent_check" | "repo_clon
   },
   workspace_create(m, { app, me }) {
     if (!can.manageRepos(me)) throw new Error("only an admin can create workspaces");
-    if (app.store.workspaces.listWorkspaces().some((w) => w.name === m.name)) throw new Error(`a workspace named "${m.name}" already exists`);
-    app.store.workspaces.insertWorkspace({ id: randomUUID().slice(0, 8), name: m.name, createdAt: Date.now() });
-    app.pushWorkspaces();
+    app.workspaces.create(m.name);
   },
   workspace_rename(m, { app, me }) {
     if (!can.manageRepos(me)) throw new Error("only an admin can rename workspaces");
-    app.workspaceById(m.id);
-    if (app.store.workspaces.listWorkspaces().some((w) => w.name === m.name && w.id !== m.id)) throw new Error(`a workspace named "${m.name}" already exists`);
-    app.store.workspaces.renameWorkspace(m.id, m.name);
-    app.pushWorkspaces();
+    app.workspaces.rename(m.id, m.name);
   },
   rule_add(m, { app, me }) {
     if (!can.manageRepos(me)) throw new Error("only an admin can set approval rules");
@@ -123,26 +117,17 @@ export const workspaceHandlers: Handlers<"dir_list" | "agent_check" | "repo_clon
   },
   workspace_delete(m, { app, me }) {
     if (!can.manageRepos(me)) throw new Error("only an admin can delete workspaces");
-    app.workspaceById(m.id);
-    if ([...app.sessions.values()].some((x) => x.workspaceId === m.id) || app.store.tasks.listTasks().some((t) => t.workspaceId === m.id))
-      throw new Error("this workspace still has sessions or tasks: remove them first");
-    app.store.workspaces.deleteWorkspace(m.id);
-    app.pushWorkspaces();
+    app.workspaces.delete(m.id);
   },
   async workspace_add_repo(m, { app, me }) {
     if (!can.manageRepos(me)) throw new Error("only an admin can change a workspace's repositories");
-    app.workspaceById(m.id);
+    app.workspaces.byId(m.id);
     const repo = m.path ? await app.registerRepo(m.path) : app.store.workspaces.listRepos().find((r) => r.id === m.repoId);
     if (!repo) throw new Error("give a repository id or a folder path");
-    app.store.workspaces.addWorkspaceRepo(m.id, repo.id);
-    app.pushWorkspaces();
+    app.workspaces.addRepo(m.id, repo.id);
   },
   workspace_remove_repo(m, { app, me }) {
     if (!can.manageRepos(me)) throw new Error("only an admin can change a workspace's repositories");
-    app.workspaceById(m.id);
-    if ([...app.sessions.values()].some((x) => x.workspaceId === m.id && x.mounts.some((mt) => mt.repoId === m.repoId)))
-      throw new Error("a session of this workspace uses this repository: remove the session first");
-    app.store.workspaces.removeWorkspaceRepo(m.id, m.repoId);
-    app.pushWorkspaces();
+    app.workspaces.removeRepo(m.id, m.repoId);
   },
 };
