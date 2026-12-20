@@ -1,0 +1,21 @@
+{
+  "name": "@maalem/relay",
+  "private": true,
+  "type": "module",
+  "version": "0.0.0",
+  "description": "Maalem hosted service: GitHub sign-in, daemon registration, signalling, STUN and a relay fallback, on MongoDB",
+  "scripts": {
+    "start": "bun src/main.ts"
+  },
+  "dependencies": {
+    "@maalem/protocol": "workspace:*",
+    "mongodb": "^6.20.0",
+    "zod": "^4.6.7"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/maalem-code/maalem.git",
+    "directory": "packages/relay"
+  }
+}

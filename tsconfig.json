@@ -16,6 +16,7 @@
   "include": [
     "packages/daemon/src/**/*.ts",
     "packages/protocol/src/**/*.ts",
+    "packages/relay/src/**/*.ts",
     "extensions/*/src/**/*.ts",
     "scripts/**/*.ts",
     "packages/desktop/src/updatecheck.ts",
