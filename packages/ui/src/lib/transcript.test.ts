@@ -12,3 +12,65 @@ describe("interruptedNote", () => {
     expect(b.action).toBeUndefined();
   });
 });
+
+import type { SessionEvent } from "@maalem/protocol";
+import { buildTranscript } from "./transcript";
+
+let n = 0;
+const ev = (kind: string, data: unknown, ts = 1000 + n): SessionEvent => ({ seq: ++n, ts, kind, data } as SessionEvent);
+const upd = (data: Record<string, unknown>, ts?: number) => ev("update", data, ts);
+const chunk = (text: string, kind = "agent_message_chunk") => upd({ sessionUpdate: kind, content: { text } });
+
+describe("buildTranscript", () => {
+  test("a prompt then streamed chunks become one user item and one agent item", () => {
+    const items = buildTranscript([ev("user_prompt", { text: "hi", by: "ana" }), chunk("Hel"), chunk("lo")]);
+    expect(items.map((i) => i.kind)).toEqual(["user", "agent"]);
+    expect(items[0]).toMatchObject({ text: "hi", by: "ana" });
+    expect(items[1]).toMatchObject({ text: "Hello" });
+  });
+  test("thoughts and answers do not merge, and a tool call splits the stream", () => {
+    const items = buildTranscript([chunk("think", "agent_thought_chunk"), chunk("A"), upd({ sessionUpdate: "tool_call", toolCallId: "t1", title: "Read" }), chunk("B")]);
+    expect(items.map((i) => i.kind)).toEqual(["thought", "agent", "tool", "agent"]);
+  });
+  test("tool updates merge into the row, keep diffs by path, strip code fences and stamp the end", () => {
+    const items = buildTranscript([
+      upd({ sessionUpdate: "tool_call", toolCallId: "t1", title: "Edit", kind: "edit", rawInput: { file: "a" } }, 10),
+      upd({ sessionUpdate: "tool_call_update", toolCallId: "t1", status: "completed", content: [{ type: "diff", path: "a.ts", oldText: null, newText: "x" }, { type: "content", content: { text: "```\nok\n```" } }] }, 20),
+      upd({ sessionUpdate: "tool_call_update", toolCallId: "t1", content: [{ type: "diff", path: "a.ts", oldText: "x", newText: "y" }] }, 30),
+      upd({ sessionUpdate: "tool_call_update", toolCallId: "unknown", status: "completed" }),
+    ]);
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({ kind: "tool", title: "Edit", toolKind: "edit", status: "completed", output: "ok", startedAt: 10, endedAt: 20, input: { file: "a" } });
+    expect((items[0] as { diffs: unknown[] }).diffs).toEqual([{ path: "a.ts", oldText: "x", newText: "y" }]);
+  });
+  test("a subagent's calls nest under its parent, and its own prose is hidden", () => {
+    const items = buildTranscript([
+      upd({ sessionUpdate: "tool_call", toolCallId: "p", title: "Task", toolName: "Task" }),
+      upd({ sessionUpdate: "tool_call", toolCallId: "c", title: "Grep", parentToolCallId: "p" }),
+      upd({ sessionUpdate: "agent_message_chunk", content: { text: "inner" }, parentToolCallId: "p" }),
+    ]);
+    expect(items).toHaveLength(1);
+    expect((items[0] as { children: { id: string }[] }).children.map((c) => c.id)).toEqual(["c"]);
+  });
+  test("permissions are resolved by their later event", () => {
+    const items = buildTranscript([
+      ev("permission", { id: "q", toolCall: { title: "Run rm", kind: "execute" }, options: [{ optionId: "allow", name: "Allow", kind: "allow_once" }] }),
+      ev("permission_resolved", { id: "q", optionId: "allow", reason: "rule" }),
+    ]);
+    expect(items[0]).toMatchObject({ kind: "permission", title: "Run rm", resolved: true, chosen: "allow", reason: "rule" });
+  });
+  test("a normal end of turn is silent, another stop reason is a note, errors are red", () => {
+    const items = buildTranscript([ev("turn_end", { stopReason: "end_turn" }), ev("turn_end", { stopReason: "max_tokens" }), ev("error", { message: "boom" })]);
+    expect(items).toHaveLength(2);
+    expect(items[1]).toMatchObject({ kind: "note", text: "boom", tone: "error" });
+  });
+  test("the Remote Control banner becomes a notice with its link; plans are kept", () => {
+    const items = buildTranscript([chunk("Remote Control connected: https://example.com/x"), upd({ sessionUpdate: "plan", entries: [{ content: "a", status: "pending" }] })]);
+    expect(items[0]).toMatchObject({ kind: "notice", url: "https://example.com/x" });
+    expect(items[1]).toMatchObject({ kind: "plan" });
+  });
+  test("unknown kinds and empty logs are harmless", () => {
+    expect(buildTranscript([])).toEqual([]);
+    expect(buildTranscript([ev("something_new", { a: 1 })])).toEqual([]);
+  });
+});
