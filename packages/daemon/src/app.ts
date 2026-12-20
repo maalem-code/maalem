@@ -5,7 +5,7 @@ import type { RepoInfo, ServerMessage, SettingDef, UserInfo, WorkspaceInfo } fro
 import { CORE_SETTINGS, resolveSetting } from "@maalem/protocol";
 import type { WebSocket } from "ws";
 import { Team } from "./auth.js";
-import { BUILTIN } from "./builtin.js";
+import { BUILTIN, DEFAULT_AGENT } from "./builtin.js";
 import { Coordinator } from "./coordination.js";
 import { DeliveryService } from "./delivery.js";
 import { ExtensionHost, readConfig } from "./extensions.js";
@@ -13,6 +13,7 @@ import { repoRootOf } from "./git.js";
 import { type ScopeLookup, scopeMessage } from "./scope.js";
 import { BudgetService } from "./budgets.js";
 import { WorkspaceService } from "./workspaces.js";
+import { ReviewService } from "./review-service.js";
 import { ChecksPolicy } from "./checks-policy.js";
 import { reactionsTo } from "./reactions.js";
 import { Session, type SessionServices } from "./session.js";
@@ -33,6 +34,8 @@ export interface App {
   sessionServices: SessionServices;
   /** The workspace's rules about checks (run on turn end, gate before landing a branch). */
   checksPolicy: ChecksPolicy;
+  /** Review comments, sending them to the agent, and asking an agent to review. */
+  review: ReviewService<Session, Session>;
   team: Team;
   sessions: Map<string, Session>;
   /** Open pages. */
@@ -273,6 +276,21 @@ export async function createApp(opts: { port: number; defaultRepo: string }): Pr
   }
   // ---- budgets (see budgets.ts): cost per session and per workspace week
   const checksPolicy = new ChecksPolicy({ defs: (w) => store.governance.listChecks().filter((c) => c.workspaceId === w), setting: (w, k) => workspaceSetting<boolean>(w, k) });
+  const review = new ReviewService<Session, Session>({
+    comments: { list: (id) => store.comments.listComments(id), insert: (c) => store.comments.insertComment(c), delete: (id, c) => store.comments.deleteComment(id, c), setStatus: (id, ids, st) => store.comments.setCommentStatus(id, ids, st) },
+    commentsChanged: pushComments,
+    provider: (id) => extHost.provider(id),
+    defaultAgent: DEFAULT_AGENT,
+    startReviewer: async (target, agent, me, title) => {
+      const repos = store.workspaces.listRepos().filter((r) => target.mounts.some((x) => x.repoId === r.id));
+      const reviewer = await Session.create(repos, store, sessionServices, target.taskId, me.id, target.workspaceId, agent, undefined, target.id);
+      reviewer.setTitle(title, "review");
+      track(reviewer);
+      broadcast({ t: "sessions", list: listSessions() });
+      broadcast({ t: "events", session: reviewer.id, list: [...reviewer.events], replay: true });
+      return reviewer;
+    },
+  });
   const budgets = new BudgetService({ sessions: () => sessions.values(), setting: workspaceSetting });
   const sessionServices: SessionServices = {
     dataDir: store.dataDir,
@@ -317,7 +335,7 @@ export async function createApp(opts: { port: number; defaultRepo: string }): Pr
   }
 
   const app: App = {
-    port: opts.port, defaultRepo: opts.defaultRepo, store, sessionServices, checksPolicy, team, sessions, clients, who, coordinator, delivery, extHost, bootstrapToken,
+    port: opts.port, defaultRepo: opts.defaultRepo, store, sessionServices, checksPolicy, review, team, sessions, clients, who, coordinator, delivery, extHost, bootstrapToken,
     send, scopes, syncPage, broadcast, usersNow, pushUsers: () => broadcast({ t: "users", list: usersNow() }), settingSchema, settingsFor, pushSettings, dropUser,
     pushComments, pushHandoffs, pushContract, pushDelivery, pushRepos, pushWorkspaces, pushTasks, pushRules, pushChecks, pushRecipes, pushLinks, workspaceSetting, listSessions, sessionDirs,
     registerRepo, workspaces, workspaceFor, workspaceById, repoById, track,
