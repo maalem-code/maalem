@@ -13,6 +13,7 @@ import { repoRootOf } from "./git.js";
 import { type ScopeLookup, scopeMessage } from "./scope.js";
 import { BudgetService } from "./budgets.js";
 import { ChecksPolicy } from "./checks-policy.js";
+import { reactionsTo } from "./reactions.js";
 import { Session, type SessionServices } from "./session.js";
 import { Store, repoNameFromPath } from "./store.js";
 import { slimEvent } from "./slim.js";
@@ -293,16 +294,18 @@ export async function createApp(opts: { port: number; defaultRepo: string }): Pr
     s.onTitle = () => broadcast({ t: "sessions", list: listSessions() });
     s.onEvent((ev) => {
       broadcast({ t: "event", session: s.id, ev });
-      if (ev.kind.startsWith("prompt_")) broadcast({ t: "sessions", list: listSessions() }); // the queue length is part of the summary
-      if (ev.kind === "fs_write" || ev.kind === "turn_end") scheduleDiff(s);
-      if (ev.kind === "turn_end" || (ev.kind === "update" && (ev.data as { sessionUpdate?: string }).sessionUpdate === "usage_update")) checkBudgets(s);
-      if (ev.kind === "turn_end") {
-        const defs = checksPolicy.runOnTurnEnd(s);
-        if (defs.length) s.runChecks(defs).catch((e) => console.warn(`maalem: checks of ${s.id}: ${e instanceof Error ? e.message : e}`));
-      }
-      if (ev.kind === "update") {
-        const u = ev.data as { sessionUpdate?: string; status?: string };
-        if (u.sessionUpdate === "tool_call_update" && u.status === "completed") scheduleDiff(s, 800);
+      for (const r of reactionsTo(ev)) {
+        switch (r.do) {
+          case "refresh_sessions": broadcast({ t: "sessions", list: listSessions() }); break;
+          case "refresh_diff": scheduleDiff(s, r.delay); break;
+          case "check_budgets": checkBudgets(s); break;
+          case "run_checks": {
+            const defs = checksPolicy.runOnTurnEnd(s);
+            if (defs.length) s.runChecks(defs).catch((e) => console.warn(`maalem: checks of ${s.id}: ${e instanceof Error ? e.message : e}`));
+            break;
+          }
+          default: r satisfies never;
+        }
       }
     });
     s.onState(() => {

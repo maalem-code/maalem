@@ -44,7 +44,7 @@ export interface EventPayloads {
   agent_exit: { code: number | null; signal: string | null };
   fs_write: { path: string };
   /** An ACP `session/update` notification, as received. */
-  update: { sessionUpdate: string; kind?: string | null; configOptions?: unknown };
+  update: { sessionUpdate: string; kind?: string | null; status?: string | null; configOptions?: unknown };
   error: { message: string };
   renamed: { from: string; to: string; by: string };
   suspended: { reason: string; active: boolean };
