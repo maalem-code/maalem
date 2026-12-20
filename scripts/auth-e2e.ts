@@ -4,7 +4,7 @@ import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import WebSocket from "ws";
+import { Wire } from "./lib/wire.js";
 
 const PORT = 4399;
 const root = mkdtempSync(path.join(os.tmpdir(), "maalem-auth-"));
@@ -43,50 +43,9 @@ const base = `http://127.0.0.1:${PORT}`;
 const post = (p: string, body: unknown, headers: Record<string, string> = {}) =>
   fetch(base + p, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body) });
 
-class Client {
-  ws: WebSocket;
-  me: any;
-  users: any[] = [];
-  sessions: any[] = [];
-  comments: Record<string, any[]> = {};
-  handoffs: any[] = [];
-  tokens: any[] = [];
-  errors: string[] = [];
-  closeCode?: number;
+class Client extends Wire {
   constructor(auth: { token?: string; cookie?: string; origin?: string }) {
-    const headers: Record<string, string> = {};
-    if (auth.token) headers.authorization = `Bearer ${auth.token}`;
-    if (auth.cookie) headers.cookie = auth.cookie;
-    if (auth.origin) headers.origin = auth.origin;
-    this.ws = new WebSocket(`ws://127.0.0.1:${PORT}/ws`, { headers });
-    this.ws.on("message", (raw) => {
-      const m = JSON.parse(String(raw));
-      if (m.t === "me") this.me = m.user;
-      else if (m.t === "users") this.users = m.list;
-      else if (m.t === "sessions") this.sessions = m.list;
-      else if (m.t === "comments") this.comments[m.session] = m.list;
-      else if (m.t === "user_token") this.tokens.push(m);
-      else if (m.t === "error") this.errors.push(m.message);
-    });
-    this.ws.on("close", (code) => (this.closeCode = code));
-  }
-  opened() {
-    return new Promise<boolean>((r) => {
-      this.ws.once("open", () => r(true));
-      this.ws.once("unexpected-response", () => r(false));
-      this.ws.once("error", () => r(false));
-    });
-  }
-  send(o: unknown) {
-    this.ws.send(JSON.stringify(o));
-  }
-  async waitFor(what: string, pred: () => boolean, ms = 30_000) {
-    const end = Date.now() + ms;
-    while (Date.now() < end) {
-      if (pred()) return;
-      await new Promise((r) => setTimeout(r, 50));
-    }
-    throw new Error(`timeout waiting for: ${what}`);
+    super({ port: PORT, ...auth });
   }
   async expectError(what: string, action: () => void, needle: string) {
     this.errors.length = 0;
@@ -128,8 +87,8 @@ try {
   check((await cross.opened()) === false, "cross-site WebSocket refused even with a valid cookie");
   const lionel = new Client({ cookie, origin: base });
   check(await lionel.opened(), "browser-style connection (cookie + same origin) accepted");
-  await lionel.waitFor("me", () => !!lionel.me);
-  check(lionel.me.role === "admin" && lionel.me.name === "Lionel", "server tells the page who it is");
+  await lionel.waitFor("me", () => !!lionel.me!);
+  check(lionel.me!.role === "admin" && lionel.me!.name === "Lionel", "server tells the page who it is");
 
   // ---- 4. team management
   lionel.send({ t: "user_create", name: "Bob", email: "bob@team.io", role: "member" });
@@ -139,15 +98,15 @@ try {
   await lionel.expectError("duplicate name refused", () => lionel.send({ t: "user_create", name: "bob", role: "member" }), "already taken");
   const bob = new Client({ token: bobToken });
   check(await bob.opened(), "Bob connects with his token");
-  await bob.waitFor("bob me", () => !!bob.me);
+  await bob.waitFor("bob me", () => !!bob.me!);
   await lionel.waitFor("bob online", () => lionel.users.find((u) => u.name === "Bob")?.online === true);
   check(true, "presence: Bob shows as online");
-  check(bob.me.role === "member" && bob.me.email === "bob@team.io", "Bob is a member");
+  check(bob.me!.role === "member" && bob.me!.email === "bob@team.io", "Bob is a member");
   await bob.expectError("a member cannot create users", () => bob.send({ t: "user_create", name: "Eve", role: "member" }), "only an admin");
   await bob.expectError("a member cannot register repositories", () => bob.send({ t: "repo_add", path: repoRoot }), "only an admin");
-  const bobId = bob.me.id as string;
+  const bobId = bob.me!.id as string;
   await bob.expectError("a member cannot promote himself", () => bob.send({ t: "user_update", id: bobId, role: "admin" }), "only an admin");
-  await lionel.expectError("the last admin cannot be revoked", () => lionel.send({ t: "user_revoke", id: lionel.me.id }), "at least one admin");
+  await lionel.expectError("the last admin cannot be revoked", () => lionel.send({ t: "user_revoke", id: lionel.me!.id }), "at least one admin");
 
   // ---- 5. authorship
   lionel.send({ t: "repo_add", path: repoRoot });
@@ -168,7 +127,7 @@ try {
   await lionel.waitFor("carol token", () => lionel.tokens.length === 2);
   const carol = new Client({ token: lionel.tokens[1].token });
   await carol.opened();
-  await carol.waitFor("carol me", () => !!carol.me);
+  await carol.waitFor("carol me", () => !!carol.me!);
   carol.send({ t: "hello", cursors: {} });
   await carol.waitFor("carol sees session", () => carol.sessions.length === 1);
   await carol.expectError("another member cannot delete Bob's comment", () => carol.send({ t: "comment_delete", session: S, id: cid }), "only the author");
@@ -191,7 +150,7 @@ try {
   check((await fetch(`${base}/api/me`, { headers: { authorization: `Bearer ${bobToken}` } })).status === 401, "the old token is dead");
   const bob2 = new Client({ token: lionel.tokens[2].token });
   check(await bob2.opened(), "the new token works");
-  await bob2.waitFor("bob2 me", () => !!bob2.me);
+  await bob2.waitFor("bob2 me", () => !!bob2.me!);
   lionel.send({ t: "user_revoke", id: bobId });
   await bob2.waitFor("bob2 dropped", () => bob2.closeCode !== undefined, 5000);
   check((await new Client({ token: lionel.tokens[2].token }).opened()) === false, "a revoked user can never come back");
@@ -216,8 +175,8 @@ try {
   check(!(daemon as any).out.includes("first start"), "no second bootstrap");
   const l2 = new Client({ token: ownerToken });
   await l2.opened();
-  await l2.waitFor("me", () => !!l2.me);
-  l2.send({ t: "user_rotate", id: l2.me.id });
+  await l2.waitFor("me", () => !!l2.me!);
+  l2.send({ t: "user_rotate", id: l2.me!.id });
   await l2.waitFor("rotated", () => l2.tokens.length === 1);
   check(!existsSync(tokenFile), "owner.token is removed when its token is rotated");
   for (const c of [none, cross, lionel, carol, l2]) c.ws.close();

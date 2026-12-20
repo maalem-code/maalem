@@ -6,7 +6,7 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync, mkdirSync } from 
 import os from "node:os";
 import path from "node:path";
 import { auditMarkdown, buildPrBody, foldAudit, foldUsage } from "../packages/protocol/src/index.js";
-import WebSocket from "ws";
+import { Wire } from "./lib/wire.js";
 
 const PORT = 4380 + Math.floor(Math.random() * 8);
 const root = mkdtempSync(path.join(os.tmpdir(), "maalem-acp-"));
@@ -39,59 +39,19 @@ function startDaemon(): Promise<ChildProcess> {
 }
 const stop = (c: ChildProcess) => new Promise<void>((r) => (c.once("exit", () => r()), c.kill("SIGINT")));
 
-class Page {
-  ws: WebSocket;
-  events: Record<string, { seq: number; ts: number; kind: string; data: any }[]> = {};
-  sessions: any[] = [];
-  comments: Record<string, any[]> = {};
-  recipes: any[] = [];
-  tasks: any[] = [];
-  extensions: any;
-  workspaces: any[] = [];
-  rules: any[] = [];
-  repos: any[] = [];
-  diffs: Record<string, string> = {};
-  errors: string[] = [];
+class Page extends Wire {
   autoAnswer: "allow" | "deny" = "allow";
-  issued = "";
-  checks: any[] = [];
   constructor(token = readFileSync(path.join(dataDir, "owner.token"), "utf8").trim()) {
-    this.ws = new WebSocket(`ws://127.0.0.1:${PORT}/ws`, { headers: { authorization: `Bearer ${token}` } });
-    this.ws.on("message", (raw) => {
-      const m = JSON.parse(String(raw));
-      if (m.t === "sessions") this.sessions = m.list;
-      if (m.t === "comments") this.comments[m.session] = m.list;
-      if (m.t === "recipes") this.recipes = m.list;
-      if (m.t === "tasks") this.tasks = m.list;
-      else if (m.t === "extensions") this.extensions = m;
-      else if (m.t === "workspaces") this.workspaces = m.list;
-      else if (m.t === "rules") this.rules = m.list;
-      else if (m.t === "checks") this.checks = m.list;
-      else if (m.t === "user_token") this.issued = m.token;
-      else if (m.t === "repos") this.repos = m.list;
-      else if (m.t === "diff") this.diffs[m.session] = m.parts.map((p: any) => p.diff).join("");
-      else if (m.t === "error") this.errors.push(m.message);
-      else if (m.t === "event") {
-        (this.events[m.session] ??= []).push(m.ev);
-        if (m.ev.kind === "permission") {
-          const opt = m.ev.data.options.find((o: any) => (this.autoAnswer === "allow" ? o.kind === "allow_once" : o.kind === "reject_once"));
-          this.send({ t: "permission", session: m.session, id: m.ev.data.id, optionId: opt.optionId });
-        }
+    super({ port: PORT, token });
+    this.onMessage = (m) => {
+      if (m.t === "event" && m.ev.kind === "permission") {
+        const d = m.ev.data as { id: string; options: { optionId: string; kind: string }[] };
+        const opt = d.options.find((o) => (this.autoAnswer === "allow" ? o.kind === "allow_once" : o.kind === "reject_once"));
+        this.send({ t: "permission", session: m.session, id: d.id, optionId: opt!.optionId });
       }
-    });
+    };
   }
-  opened = () => new Promise<void>((r) => this.ws.once("open", () => r()));
-  send = (o: unknown) => this.ws.send(JSON.stringify(o));
-  async until(what: string, pred: () => boolean, ms = 20_000) {
-    const end = Date.now() + ms;
-    while (Date.now() < end) {
-      if (pred()) return;
-      await wait(100);
-    }
-    throw new Error(`timeout waiting for: ${what}`);
-  }
-  turnEnds = (sid: string) => (this.events[sid] ?? []).filter((e) => e.kind === "turn_end").length;
-  said = (sid: string) => (this.events[sid] ?? []).filter((e) => e.kind === "update" && e.data.sessionUpdate === "agent_message_chunk").map((e) => e.data.content.text).join("");
+  said = (sid: string) => this.eventsOf(sid).filter((e) => e.kind === "update" && (e.data as { sessionUpdate?: string }).sessionUpdate === "agent_message_chunk").map((e) => (e.data as { content: { text: string } }).content.text).join("");
 }
 
 let daemon = await startDaemon();
@@ -103,9 +63,9 @@ try {
   const ws = p.workspaces[0];
   p.send({ t: "workspace_add_repo", id: ws.id, path: repo });
   p.send({ t: "hello", workspaceId: ws.id, cursors: {} });
-  await p.until("agents list", () => p.extensions?.agents?.some((a: any) => a.id === "scripted"));
-  check(p.extensions.agents.some((a: any) => a.id === "scripted" && a.available !== false), "the declared agent is listed next to Claude Code");
-  await p.until("repo registered", () => p.workspaces[0].repoIds.length === 1);
+  await p.until("agents list", () => p.extensions?.agents.some((a) => a.id === "scripted") ?? false);
+  check(p.extensions!.agents.some((a) => a.id === "scripted" && a.available !== false), "the declared agent is listed next to Claude Code");
+  await p.until("repo registered", () => p.workspaces[0]!.repoIds.length === 1);
 
   p.send({ t: "create", workspaceId: ws.id, agent: "scripted" });
   await p.until("session", () => p.sessions.length === 1 && p.sessions[0].state === "idle");
@@ -139,10 +99,10 @@ try {
   p = new Page();
   await p.opened();
   p.send({ t: "hello", workspaceId: ws.id, cursors: {} });
-  await p.until("restored", () => p.sessions.some((s: any) => s.id === sid));
-  check(p.sessions.find((s: any) => s.id === sid).agent === "scripted", "after a restart the session is restored with its agent");
+  await p.until("restored", () => p.sessions.some((s) => s.id === sid));
+  check(p.sessions.find((s) => s.id === sid)!.agent === "scripted", "after a restart the session is restored with its agent");
   // it was active when the daemon stopped, so the daemon brings its agent back on its own
-  await p.until("resumed idle without being asked", () => p.sessions.find((s: any) => s.id === sid)?.state === "idle", 20_000);
+  await p.until("resumed idle without being asked", () => p.sessions.find((s) => s.id === sid)?.state === "idle", 20_000);
   check(true, "a session that was active comes back by itself after a restart");
   p.send({ t: "prompt", session: sid, text: "again" });
   await p.until("answer after restart", () => p.turnEnds(sid) >= 1 && p.said(sid).endsWith("echo: again"), 20_000);
@@ -162,12 +122,12 @@ try {
   check(p.turnEnds(sid) === t0 + 2, "no extra or overlapping turn");
   const turnsBefore = p.turnEnds(sid);
   p.send({ t: "prompt", session: sid, text: "slow 1500 first" });
-  await p.until("busy", () => p.sessions.find((x: any) => x.id === sid)?.state === "working");
+  await p.until("busy", () => p.sessions.find((x) => x.id === sid)?.state === "working");
   p.send({ t: "prompt", session: sid, text: "second" });
   p.send({ t: "prompt", session: sid, text: "third" });
   p.send({ t: "prompt", session: sid, text: "fourth" });
   await p.until("queued", () => queued(p).length === 3);
-  check(p.sessions.find((x: any) => x.id === sid).queued === 3, "the session summary counts the queued prompts");
+  check(p.sessions.find((x) => x.id === sid)!.queued === 3, "the session summary counts the queued prompts");
   const idOf = (text: string) => queued(p).find((x) => x.data.text === text)!.data.id as string;
   p.send({ t: "prompt_cancel", session: sid, id: idOf("third") });
   p.send({ t: "prompt_move", session: sid, id: idOf("fourth"), to: 0 });
@@ -175,14 +135,14 @@ try {
   await p.until("all sent", () => p.turnEnds(sid) === turnsBefore + 3, 30_000);
   const sent = users(p).slice(-3);
   check(sent.join("|") === "slow 1500 first|fourth|second", "queued prompts ran in order after a cancel and a move", sent.join("|"));
-  check(p.sessions.find((x: any) => x.id === sid).queued === 0, "the queue is empty afterwards");
+  check(p.sessions.find((x) => x.id === sid)!.queued === 0, "the queue is empty afterwards");
 
   // restart while a turn runs with prompts waiting: they are still queued, and run once the session is resumed
   p.send({ t: "prompt", session: sid, text: "slow 5000 long" });
-  await p.until("busy again", () => p.sessions.find((x: any) => x.id === sid)?.state === "working");
+  await p.until("busy again", () => p.sessions.find((x) => x.id === sid)?.state === "working");
   p.send({ t: "prompt", session: sid, text: "after restart A" });
   p.send({ t: "prompt", session: sid, text: "after restart B" });
-  await p.until("queued before restart", () => p.sessions.find((x: any) => x.id === sid)?.queued === 2);
+  await p.until("queued before restart", () => p.sessions.find((x) => x.id === sid)?.queued === 2);
   p.ws.close();
   await stop(daemon);
   // punch holes in the stored log (as old failures did): new events must still be stored and shown
@@ -196,9 +156,9 @@ try {
   await p.opened();
   p.send({ t: "hello", workspaceId: ws.id, cursors: {} });
   // the session was active, so the daemon resumes it by itself and the queue starts draining at once
-  await p.until("restored", () => p.sessions.some((x: any) => x.id === sid));
+  await p.until("restored", () => p.sessions.some((x) => x.id === sid));
   check(true, "the queue survives a daemon restart (it drains by itself once the session is back)");
-  await p.until("queue drained", () => p.sessions.find((x: any) => x.id === sid)?.queued === 0 && p.sessions.find((x: any) => x.id === sid)?.state === "idle", 30_000);
+  await p.until("queue drained", () => p.sessions.find((x) => x.id === sid)?.queued === 0 && p.sessions.find((x) => x.id === sid)?.state === "idle", 30_000);
   const tail = users(p).slice(-2);
   check(tail.join("|") === "after restart A|after restart B", "after the restart, queued prompts ran in order", tail.join("|"));
   {
@@ -294,10 +254,10 @@ try {
   const nSessions = p.sessions.length;
   p.send({ t: "create", workspaceId: ws.id, prompt: "echo for the race", racers: [{ agent: "scripted" }, { agent: "scripted" }] });
   await p.until("two racers", () => p.sessions.length === nSessions + 2);
-  const racers = p.sessions.filter((x: any) => x.raceId);
+  const racers = p.sessions.filter((x) => x.raceId);
   check(racers.length === 2 && racers[0].raceId === racers[1].raceId && racers[0].id !== racers[1].id && racers[0].cwd !== racers[1].cwd, "a race starts two sessions with their own worktree and a shared race id");
-  await p.until("both racers answered", () => racers.every((r: any) => (p.events[r.id] ?? []).some((e: any) => e.kind === "turn_end")));
-  check(racers.every((r: any) => (p.events[r.id] ?? []).some((e: any) => e.kind === "user_prompt" && e.data.text === "echo for the race")), "both racers received the same prompt");
+  await p.until("both racers answered", () => racers.every((r) => (p.events[r.id] ?? []).some((e) => e.kind === "turn_end")));
+  check(racers.every((r) => (p.events[r.id] ?? []).some((e) => e.kind === "user_prompt" && e.data.text === "echo for the race")), "both racers received the same prompt");
   p.errors.length = 0;
   p.send({ t: "create", workspaceId: ws.id, racers: [{ agent: "scripted" }, { agent: "scripted" }] });
   await p.until("race without prompt refused", () => p.errors.length > 0);
@@ -305,7 +265,7 @@ try {
   const [keep, drop] = racers as any[];
   p.send({ t: "race_keep", session: keep.id });
   await p.until("race decided", () => p.sessions.length === nSessions + 1);
-  check(!p.sessions.some((x: any) => x.id === drop.id) && p.sessions.find((x: any) => x.id === keep.id)?.raceId === undefined && gone(drop.cwd), "keeping one removes the other and its worktree", JSON.stringify({ dropGone: !p.sessions.some((x: any) => x.id === drop.id), race: p.sessions.find((x: any) => x.id === keep.id)?.raceId, dir: gone(drop.cwd) }));
+  check(!p.sessions.some((x) => x.id === drop.id) && p.sessions.find((x) => x.id === keep.id)?.raceId === undefined && gone(drop.cwd), "keeping one removes the other and its worktree", JSON.stringify({ dropGone: !p.sessions.some((x) => x.id === drop.id), race: p.sessions.find((x) => x.id === keep.id)?.raceId, dir: gone(drop.cwd) }));
   check(foldAudit(p.events[keep.id] ?? [], () => "Tester").some((x) => x.code.startsWith("race.kept")), "the audit says who kept which session");
   p.errors.length = 0;
   p.send({ t: "race_keep", session: keep.id });
@@ -313,23 +273,23 @@ try {
   check(true, "keeping a session that is not in a race is refused", p.errors[0]);
 
   // ---- reviewer agent: another session reads the diff and proposes comments; only a human decision makes them real
-  const knownIds = new Set(p.sessions.map((x: any) => x.id));
+  const knownIds = new Set(p.sessions.map((x) => x.id));
   const nBefore = knownIds.size;
   p.send({ t: "create", workspaceId: ws.id, agent: "scripted", prompt: "write rv/z.txt review me please" });
   await p.until("author session", () => p.sessions.length === nBefore + 1);
-  const author = p.sessions.find((x: any) => !knownIds.has(x.id)).id;
+  const author = p.sessions.find((x) => !knownIds.has(x.id))!.id;
   await p.until("author wrote", () => p.turnEnds(author) === 1);
   p.errors.length = 0;
-  await p.until("author idle", () => p.sessions.find((x: any) => x.id === author)?.state === "idle");
+  await p.until("author idle", () => p.sessions.find((x) => x.id === author)?.state === "idle");
   p.send({ t: "review_start", session: author, agent: "scripted" });
-  await p.until("reviewer session", () => p.sessions.some((x: any) => x.reviewOf === author) || (p.errors.length > 0 && (console.log("review_start error:", p.errors[0]), true)));
-  const reviewer = p.sessions.find((x: any) => x.reviewOf === author).id;
+  await p.until("reviewer session", () => p.sessions.some((x) => x.reviewOf === author) || (p.errors.length > 0 && (console.log("review_start error:", p.errors[0]), true)));
+  const reviewer = p.sessions.find((x) => x.reviewOf === author)!.id;
   await p.until("reviewer done", () => p.turnEnds(reviewer) === 1);
   await p.until("comments", () => (p.comments?.[author] ?? []).length > 0);
   const proposed = p.comments[author] as any[];
   check(proposed.length === 1 && proposed[0].status === "proposed" && proposed[0].author === `agent:${reviewer}` && proposed[0].path === "rv/z.txt" && proposed[0].lineText === "review me please", "the reviewer's comment is stored as proposed, authored by the agent, anchored on the diff", JSON.stringify(proposed));
   check(p.said(reviewer).includes("ok: Recorded") && p.said(reviewer).includes("error: ") && p.said(reviewer).includes("not a file of the diff"), "a comment outside the diff is refused to the reviewer", p.said(reviewer));
-  check(!!p.sessions.find((x: any) => x.id === reviewer)?.reviewOf, "the reviewer is a session of its own, marked as a reviewer");
+  check(!!p.sessions.find((x) => x.id === reviewer)?.reviewOf, "the reviewer is a session of its own, marked as a reviewer");
   p.errors.length = 0;
   p.send({ t: "review_send", session: author, general: "" });
   await p.until("nothing to send", () => p.errors.length > 0);
@@ -338,7 +298,7 @@ try {
   await p.until("accepted", () => p.comments[author][0].status === "open");
   p.send({ t: "review_send", session: author, general: "" });
   await p.until("author got the review", () => p.turnEnds(author) === 2);
-  check((p.events[author] ?? []).some((e: any) => e.kind === "user_prompt" && String(e.data.text).includes("Please add a test for this line.")), "once accepted, the comment reaches the author agent through the normal review");
+  check((p.events[author] ?? []).some((e) => e.kind === "user_prompt" && String(e.data.text).includes("Please add a test for this line.")), "once accepted, the comment reaches the author agent through the normal review");
   const story = foldAudit(p.events[author] ?? [], () => "Tester");
   check(story.some((x) => x.code === "review.requestedAgent") && story.some((x) => x.code === "review.proposed" && x.actor.kind === "agent" && String(x.params.where).startsWith("rv/z.txt")), "the audit shows who asked for the review and that the comment came from an agent", story.map((x) => x.code).join(" | "));
 
@@ -363,28 +323,28 @@ try {
   const nSess = p.sessions.length;
   p.send({ t: "create", workspaceId: ws.id, recipeId: recipe.id, input: "alpha" });
   await p.until("recipe session", () => p.sessions.length === nSess + 1);
-  const fromRecipe = p.sessions.find((x: any) => x.title.includes("rc/alpha.txt")) ?? p.sessions.at(-1);
+  const fromRecipe = p.sessions.find((x) => x.title.includes("rc/alpha.txt")) ?? p.sessions.at(-1)!;
   await p.until("recipe turn", () => p.turnEnds(fromRecipe.id) === 1);
-  const task = p.tasks.find((t: any) => t.title === "Note alpha");
+  const task = p.tasks.find((t) => t.title === "Note alpha");
   check(fromRecipe.agent === "scripted" && p.tasks.length === nTasks + 1 && !!task && fromRecipe.taskId === task.id, "a recipe starts the session with its agent and opens its task, attached to it", JSON.stringify(fromRecipe));
-  check((p.events[fromRecipe.id] ?? []).some((e: any) => e.kind === "user_prompt" && e.data.text === "write rc/alpha.txt made from a recipe") && p.said(fromRecipe.id).includes("Wrote rc/alpha.txt"), "the recipe's prompt, with the input in place, ran");
+  check((p.events[fromRecipe.id] ?? []).some((e) => e.kind === "user_prompt" && e.data.text === "write rc/alpha.txt made from a recipe") && p.said(fromRecipe.id).includes("Wrote rc/alpha.txt"), "the recipe's prompt, with the input in place, ran");
   p.send({ t: "recipe_delete", id: recipe.id });
   await p.until("recipe deleted", () => p.recipes.length === 0);
-  check(p.sessions.some((x: any) => x.id === fromRecipe.id), "deleting a recipe leaves the sessions it started");
+  check(p.sessions.some((x) => x.id === fromRecipe.id), "deleting a recipe leaves the sessions it started");
 
   // ---- budgets: cost reported by the agent is counted; the session warns, then stops when its budget is used up
   const nB = p.sessions.length;
   p.send({ t: "setting_set", scope: "workspace", workspaceId: ws.id, key: "budget.session.cost", value: 1 });
   p.send({ t: "create", workspaceId: ws.id, agent: "scripted", prompt: "turn one" });
   await p.until("budget session", () => p.sessions.length === nB + 1);
-  const bs = p.sessions.find((x: any) => x.title === "turn one").id;
-  await p.until("turn 1", () => p.turnEnds(bs) === 1 && p.sessions.find((x: any) => x.id === bs)?.state === "idle");
+  const bs = p.sessions.find((x) => x.title === "turn one")!.id;
+  await p.until("turn 1", () => p.turnEnds(bs) === 1 && p.sessions.find((x) => x.id === bs)?.state === "idle");
   p.send({ t: "prompt", session: bs, text: "turn two" });
-  await p.until("turn 2", () => p.turnEnds(bs) === 2 && p.sessions.find((x: any) => x.id === bs)?.state === "idle");
-  const ev = (k: string) => (p.events[bs] ?? []).filter((e: any) => e.kind === k);
+  await p.until("turn 2", () => p.turnEnds(bs) === 2 && p.sessions.find((x) => x.id === bs)?.state === "idle");
+  const ev = (k: string) => (p.events[bs] ?? []).filter((e) => e.kind === k);
   check(ev("budget_warning").length === 1 && ev("budget_reached").length === 0, "at 80 % of its budget the session warns once, and keeps going", `${ev("budget_warning").length}/${ev("budget_reached").length}`);
   p.send({ t: "prompt", session: bs, text: "turn three" });
-  await p.until("turn 3", () => p.turnEnds(bs) === 3 && p.sessions.find((x: any) => x.id === bs)?.state === "idle");
+  await p.until("turn 3", () => p.turnEnds(bs) === 3 && p.sessions.find((x) => x.id === bs)?.state === "idle");
   check(ev("budget_reached").length === 1, "at its budget the session says so once");
   p.errors.length = 0;
   p.send({ t: "prompt", session: bs, text: "turn four" });
@@ -398,7 +358,7 @@ try {
   p.send({ t: "setting_set", scope: "workspace", workspaceId: ws.id, key: "budget.session.cost", value: 1 });
   p.send({ t: "setting_set", scope: "workspace", workspaceId: ws.id, key: "budget.mode", value: "warn" });
   await new Promise((r) => setTimeout(r, 300));
-  await p.until("idle again", () => p.sessions.find((x: any) => x.id === bs)?.state === "idle");
+  await p.until("idle again", () => p.sessions.find((x) => x.id === bs)?.state === "idle");
   p.send({ t: "prompt", session: bs, text: "turn five" });
   await p.until("turn 5 in warn mode", () => p.turnEnds(bs) === 5);
   check(true, "in « warn » mode nothing is blocked even over budget");
