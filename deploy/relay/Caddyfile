@@ -1,0 +1,5 @@
+# TLS in front of the service (certificates from Let's Encrypt, WebSockets pass through as they are).
+{$RELAY_DOMAIN} {
+	encode zstd gzip
+	reverse_proxy relay:8080
+}

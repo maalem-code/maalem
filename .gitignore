@@ -9,3 +9,4 @@ owner.token
 .env
 .env.*
 *.tsbuildinfo
+deploy/relay/.env

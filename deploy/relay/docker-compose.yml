@@ -1,0 +1,93 @@
+# Maalem hosted service: sign-in with GitHub, pairing of daemons, WebRTC signalling, STUN/TURN.
+#
+#   cp .env.example .env   # fill it in
+#   docker compose up -d --build
+#
+# Ports to open on the machine: 80/tcp, 443/tcp (web), 3478/udp+tcp (STUN/TURN), 49160-49200/udp (TURN relayed traffic).
+# The service never carries the traffic of a session when a direct WebRTC path opens; TURN, when needed, only sees encrypted packets.
+
+services:
+  relay:
+    build:
+      context: ../..
+      dockerfile: deploy/relay/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      mongo:
+        condition: service_healthy
+    environment:
+      RELAY_PUBLIC_URL: https://${RELAY_DOMAIN:?set RELAY_DOMAIN in .env}
+      GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:?set GITHUB_CLIENT_ID in .env}
+      GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:?set GITHUB_CLIENT_SECRET in .env}
+      RELAY_SESSION_SECRET: ${RELAY_SESSION_SECRET:?set RELAY_SESSION_SECRET in .env}
+      MONGODB_URI: mongodb://mongo:27017/maalem_relay
+      # coturn answers STUN on 3478, so the built-in STUN server is off and peers are pointed at coturn.
+      RELAY_STUN_PORT: "0"
+      RELAY_STUN_URLS: stun:${RELAY_DOMAIN}:3478
+      RELAY_TURN_URLS: turn:${RELAY_DOMAIN}:3478?transport=udp,turn:${RELAY_DOMAIN}:3478?transport=tcp
+      RELAY_TURN_SECRET: ${TURN_SECRET:?set TURN_SECRET in .env}
+      RELAY_FALLBACK: ${RELAY_FALLBACK:-off}
+    expose:
+      - "8080"
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on:
+      - relay
+    environment:
+      RELAY_DOMAIN: ${RELAY_DOMAIN}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
+  coturn:
+    image: coturn/coturn:latest
+    restart: unless-stopped
+    # Host networking: TURN needs a whole range of UDP ports and the real source addresses of peers (Linux hosts).
+    network_mode: host
+    command:
+      - -n
+      - --log-file=stdout
+      - --use-auth-secret
+      - --static-auth-secret=${TURN_SECRET:?set TURN_SECRET in .env}
+      - --realm=${RELAY_DOMAIN}
+      - --listening-port=3478
+      - --min-port=49160
+      - --max-port=49200
+      - --external-ip=${PUBLIC_IP:?set PUBLIC_IP in .env}
+      - --fingerprint
+      - --no-tls
+      - --no-multicast-peers
+      - --no-software-attribute
+      # a TURN server must not be a way into the machine's own network
+      - --denied-peer-ip=0.0.0.0-0.255.255.255
+      - --denied-peer-ip=10.0.0.0-10.255.255.255
+      - --denied-peer-ip=100.64.0.0-100.127.255.255
+      - --denied-peer-ip=127.0.0.0-127.255.255.255
+      - --denied-peer-ip=169.254.0.0-169.254.255.255
+      - --denied-peer-ip=172.16.0.0-172.31.255.255
+      - --denied-peer-ip=192.168.0.0-192.168.255.255
+      - --denied-peer-ip=::1
+      - --total-quota=200
+      - --user-quota=10
+
+  mongo:
+    image: mongo:8.0
+    restart: unless-stopped
+    volumes:
+      - mongo-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  mongo-data:
+  caddy-data:
+  caddy-config:

@@ -57,7 +57,22 @@ The UDP port of STUN must be reachable from the internet. The HTTP port must sit
 Collections: `users` (unique `githubId`), `daemons` (unique `tokenHash`, index `ownerId`), `pairings` (TTL index: removed a day after they expire).
 Documents never hold a secret in clear: tokens and pairing secrets are stored as SHA-256 hashes.
 
+## Deploying with Docker Compose
+
+`deploy/relay/` runs the whole thing: the service (with the web UI it serves), MongoDB, coturn (STUN + TURN) and Caddy (HTTPS).
+
+```bash
+cd deploy/relay
+cp .env.example .env     # domain, public IP, GitHub OAuth App, two random secrets
+docker compose up -d --build
+```
+
+Open on the machine: 80/tcp and 443/tcp (web), 3478/udp+tcp (STUN/TURN), 49160-49200/udp (TURN relayed traffic). coturn uses host
+networking (Linux host); it refuses peers in private ranges, so it cannot be used to reach the machine's own network. The built-in STUN
+server is turned off there (coturn answers STUN). Secrets live in `.env` only (git-ignored).
+
 ## Not verified yet
 
-Run against a real MongoDB server (the Mongo store has the same contract tests as the memory store, enabled with
-`MAALEM_TEST_MONGO_URL`, but none was available when it was written) and against real GitHub.
+Verified: the image builds, the stack's `relay` and `mongo` services start and the service answers behind a real MongoDB 8 (the store's contract
+tests also pass against it, `MAALEM_TEST_MONGO_URL`). Not verified: real GitHub sign-in, Caddy's certificates, and coturn in the compose
+file on a Linux host with a public IP (the `e2e:turn` test used a throwaway coturn on loopback).
