@@ -5,6 +5,8 @@ import { PeerSocket } from "./peer-socket.js";
 /** The daemon's end of the direct connection with one page: answers its offer, then serves the page over the data channel. */
 export interface RtcPeerDeps {
   ice: IceConfig;
+  /** `relay` only uses TURN candidates (tests that must prove the TURN path); the default tries every path. */
+  policy?: "all" | "relay";
   /** Send a signalling message to the page (through the service, which only forwards it). */
   signal(data: RtcSignal): void;
   /** The channel is open: hand the page's socket to the daemon's connection handler. */
@@ -31,7 +33,7 @@ export class DaemonRtcPeer {
   private seq = 0;
 
   constructor(private readonly d: RtcPeerDeps) {
-    this.pc = new RTCPeerConnection({ iceServers: iceServers(d.ice) });
+    this.pc = new RTCPeerConnection({ iceServers: iceServers(d.ice), ...(d.policy ? { iceTransportPolicy: d.policy } : {}) });
     this.pc.onIceCandidate.subscribe((c) => d.signal({ kind: "candidate", candidate: c ? { candidate: c.candidate, sdpMid: c.sdpMid ?? null, sdpMLineIndex: c.sdpMLineIndex ?? null } : null }));
     this.pc.onDataChannel.subscribe((ch) => (ch.label === RTC_CHANNEL ? this.serve(ch) : ch.close()));
     this.pc.connectionStateChange.subscribe((s) => (s === "failed" || s === "closed" || s === "disconnected") && this.end());

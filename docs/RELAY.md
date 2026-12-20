@@ -33,7 +33,7 @@ The daemon serves such a page as the account that paired it. Detach from the sam
 - Page ⇄ daemon traffic is a WebRTC data channel (ICE with the built-in STUN, DTLS encryption between the two ends). The page offers, the daemon
   (`werift`, a pure TypeScript stack, in `rtc-peer.ts`) answers; messages are cut into 16 KiB pieces (`protocol/src/rtc.ts`). Once the channel is open the page closes its connection to the service.
 - The service carries no traffic: with the default settings it refuses frames. Where no direct path exists (both sides behind symmetric NATs, a firewall that blocks UDP) and no TURN server is configured, the page cannot connect and says so after 20 s.
-- Verified: real WebRTC on loopback (unit tests, `bun run e2e:relay` with werift as the page) and no frame reaching the service. Not verified: real NATs, TURN with a real coturn, the daemon's werift against real browsers over the internet.
+- Verified: real WebRTC on loopback (unit tests, `bun run e2e:relay` with werift as the page) and no frame reaching the service. Also verified: a real `coturn` (Docker, `bun run e2e:turn`) accepts the credentials the service hands out and carries the data channel with both ends restricted to TURN candidates (100 KB each way). Not verified: real NATs, the daemon's werift against real browsers over the internet.
 
 ## Running it
 

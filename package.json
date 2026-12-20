@@ -18,6 +18,7 @@
     "e2e:preview": "bun scripts/preview-e2e.ts",
     "e2e:auth": "bun scripts/auth-e2e.ts",
     "e2e:relay": "bun scripts/relay-e2e.ts",
+    "e2e:turn": "bun scripts/turn-e2e.ts",
     "e2e:scope": "bun scripts/scope-e2e.ts",
     "e2e:forge-live": "bun scripts/forge-live-e2e.ts",
     "e2e:gitlab-live": "bun scripts/gitlab-live-e2e.ts",
