@@ -4,6 +4,9 @@ import { mobileDetail } from "@/lib/mobile";
 import { isTyping, judgeBuild, shouldReloadForProtocol } from "@/lib/buildcheck";
 import { Connection } from "@/lib/connection";
 import { RelaySocket } from "@/lib/relaysocket";
+import { createBrowse } from "./slices/browse";
+import { createGovernance } from "./slices/governance";
+import { createSettings } from "./slices/settings";
 import type { RelayDaemonInfo, RelayLinkStatus, RelayUserInfo } from "@maalem/protocol";
 import { createSessionLog } from "@/lib/sessionlog";
 import { createSeen } from "@/lib/seen";
@@ -30,10 +33,6 @@ export const useMaalem = defineStore("maalem", () => {
   const diffs = ref<Record<string, { mount: string; diff: string; status: string }[]>>({});
   const repos = ref<RepoInfo[]>([]);
   const handoffs = ref<HandoffInfo[]>([]);
-  const rules = ref<ApprovalRule[]>([]);
-  const checks = ref<CheckDef[]>([]);
-  const recipes = ref<Recipe[]>([]);
-  const links = ref<SessionLink[]>([]);
   /** The daemon has told us its workspaces at least once (an empty list before that does not mean "none"). */
   const workspacesLoaded = ref(false);
   /** Sessions an agent kept on the daemon's machine, by agent id (admin only). */
@@ -79,36 +78,13 @@ export const useMaalem = defineStore("maalem", () => {
   // Read-only code browsing (per session): file list, which file is open, and its last known content.
   const files = ref<Record<string, string[]>>({});
   // preview: what the session produced
-  // settings: the registry and what is set at each scope (see @maalem/protocol settings.ts)
-  const settingSchema = ref<SettingDef[]>([]);
-  const settingsApp = ref<SettingValues>({});
-  const settingsUser = ref<SettingValues>({});
-  const settingsWs = ref<Record<string, SettingValues>>({});
-  /** The value in force for the current user and workspace; undefined for an unknown key. */
-  function setting<T extends SettingValue>(key: string): T | undefined {
-    const def = settingSchema.value.find((d) => d.key === key);
-    if (!def) return undefined;
-    return resolveSetting(def, { application: settingsApp.value, user: settingsUser.value, workspace: workspace.value ? settingsWs.value[workspace.value.id] : undefined }).value as T;
-  }
-  /** `value: null` resets. */
-  const setSetting = (scope: SettingScope, key: string, value: SettingValue | null) =>
-    send({ t: "setting_set", scope, key, value, ...(scope === "workspace" && workspace.value ? { workspaceId: workspace.value.id } : {}) });
+  const { settingSchema, settingsApp, settingsUser, settingsWs, setting, setSetting } = createSettings({ send, workspace });
 
   // extensions loaded by the daemon, and the agents they provide
   const extensions = ref<ExtensionSummary[]>([]);
   const agents = ref<AgentSummary[]>([]);
   extensionHost.connect({ send: (ext, type, data) => send({ t: "ext", ext, type, data }), selectedSessionId: () => selectedId.value, setting: (key) => setting(key), workspaceRepos: () => wsRepos.value.map((r) => ({ id: r.id, name: r.name })), showView: (key) => { view.value = { kind: "ext", key }; } });
-  const previews = ref<Record<string, Extract<ServerMessage, { t: "preview" }>>>({});
-  const containerLogs = ref<Record<string, string>>({});
-  const apiSpecs = ref<Record<string, { source: string; spec: ApiSpec }>>({});
-  // browsing a registered repository (no session needed)
-  const dirListing = ref<Extract<ServerMessage, { t: "dir_list" }> | null>(null);
-  const repoFiles = ref<Record<string, { files: string[]; changed: Record<string, "A" | "M"> }>>({});
-  const repoContent = ref<Record<string, { content: string; truncated: boolean; binary: boolean }>>({});
-  const changedFiles = ref<Record<string, Record<string, "A" | "M">>>({});
-  const openPath = ref<Record<string, string | null>>({});
-  const fileContent = ref<Record<string, { content: string; truncated: boolean; binary: boolean }>>({});
-  const fileKey = (sid: string, p: string) => `${sid}\0${p}`;
+  const { previews, containerLogs, apiSpecs, dirListing, repoFiles, repoContent, changedFiles, openPath, fileContent, fileKey, refreshRepo, loadRepoFile, repoFile, loadSessionFile, sessionFile, scanPreview, dockerLogs, dockerAction, loadApi, apiRequest } = createBrowse({ send, selectedId, rpc });
 
   // Review comments live in the daemon (SQLite): shared by every client and kept across restarts.
   const comments = ref<Record<string, ReviewComment[]>>({});
@@ -149,22 +125,8 @@ export const useMaalem = defineStore("maalem", () => {
   const queue = computed(() => foldPromptQueue(events[selectedId.value ?? ""] ?? []));
   const cancelQueued = (id: string) => selectedId.value && send({ t: "prompt_cancel", session: selectedId.value, id });
   const moveQueued = (id: string, to: number) => selectedId.value && send({ t: "prompt_move", session: selectedId.value, id, to });
-  const wsRules = computed(() => rules.value.filter((r) => r.workspaceId === workspace.value?.id));
-  const addRule = (r: Pick<ApprovalRule, "tool" | "scope" | "action" | "note">) => workspace.value && send({ t: "rule_add", workspaceId: workspace.value.id, ...r });
-  const deleteRule = (id: string) => send({ t: "rule_delete", id });
-  // Checks: commands the workspace runs in a session's worktree; results are events folded per session.
   const showUsage = () => { view.value = { kind: "usage" }; };
-  const wsRecipes = computed(() => recipes.value.filter((r) => r.workspaceId === workspace.value?.id));
-  const addRecipe = (r: Omit<Extract<ClientMessage, { t: "recipe_add" }>, "t" | "workspaceId">) => workspace.value && send({ t: "recipe_add", workspaceId: workspace.value.id, ...r });
-  const deleteRecipe = (id: string) => send({ t: "recipe_delete", id });
-  const wsChecks = computed(() => checks.value.filter((c) => c.workspaceId === workspace.value?.id));
-  const checkResults = computed(() => foldChecks(events[selectedId.value ?? ""] ?? []));
-  const requireChecks = computed(() => setting<boolean>("checks.requireForMerge") === true);
-  /** Would the merge of this session's mount be allowed by the checks (only meaningful when `requireChecks`)? */
-  const gateFor = (sessionId: string, mount: string) => checksGate(checks.value.filter((c) => c.workspaceId === sessions.value.find((s) => s.id === sessionId)?.workspaceId), foldChecks(events[sessionId] ?? []), mount);
-  const runChecks = (checkId?: string) => selectedId.value && send({ t: "check_run", session: selectedId.value, ...(checkId ? { checkId } : {}) });
-  const addCheck = (name: string, command: string) => workspace.value && send({ t: "check_add", workspaceId: workspace.value.id, name, command });
-  const deleteCheck = (id: string) => send({ t: "check_delete", id });
+  const { rules, checks, recipes, links, wsRules, addRule, deleteRule, wsRecipes, addRecipe, deleteRecipe, wsChecks, checkResults, requireChecks, gateFor, runChecks, addCheck, deleteCheck, wsLinks, linksOf, addLink, deleteLink, linkContext } = createGovernance({ send, workspace, sessions, events, selectedId, setting });
   const pendingTotal = computed(() => wsSessions.value.reduce((n, s) => n + s.pendingApprovals, 0));
 
   function send(msg: ClientMessage) {
@@ -554,15 +516,10 @@ export const useMaalem = defineStore("maalem", () => {
     const s = sessions.value.find((x) => x.id === id);
     return s ? `${s.title} [${s.mounts.map((m) => m.name).join("+")}]` : (id ?? "?");
   };
-  const wsLinks = computed(() => links.value.filter((l) => l.workspaceId === workspace.value?.id));
-  const linksOf = (sessionId: string) => wsLinks.value.filter((l) => (l.from.kind === "maalem" && l.from.id === sessionId) || (l.to.kind === "maalem" && l.to.id === sessionId));
   function loadHistory(agent: string = DEFAULT_AGENT) {
     externalSessions.value = { ...externalSessions.value, [agent]: { sessions: externalSessions.value[agent]?.sessions ?? [], loading: true } };
     send({ t: "history_list", agent });
   }
-  const addLink = (from: LinkEnd, to: LinkEnd, kind: LinkKind, note?: string) => workspace.value && send({ t: "link_add", workspaceId: workspace.value.id, from, to, kind, ...(note?.trim() ? { note: note.trim() } : {}) });
-  const deleteLink = (id: string) => send({ t: "link_delete", id });
-  const linkContext = (id: string, session: string) => send({ t: "link_context", id, session });
   /** Try an agent on the daemon's machine; `withReply` also sends it one short message. Admin only. */
   type AgentCheckOut = { ok: boolean; steps: AgentCheckStep[]; reply?: string; error?: string };
   function checkAgent(agent: string, withReply: boolean) {
@@ -581,23 +538,6 @@ export const useMaalem = defineStore("maalem", () => {
     return rpc.expect<{ hits: SearchHit[]; truncated: boolean; error?: string }>(id, 20_000, { hits: [], truncated: false, error: t("store.searchExpired") }, () =>
       send("session" in scope ? { t: "search", session: scope.session, id, ...o } : { t: "repo_search", repo: scope.repo, id, ...o }),
     );
-  }
-  const refreshRepo = (id: string) => send({ t: "repo_files", repo: id });
-  // file contents are read on demand by the editor tabs that show them
-  const loadRepoFile = (id: string, path: string) => send({ t: "repo_file", repo: id, path });
-  const repoFile = (id: string, path: string) => repoContent.value[`${id}\0${path}`] ?? null;
-  const loadSessionFile = (sid: string, path: string) => send({ t: "file", session: sid, path });
-  const sessionFile = (sid: string, path: string) => fileContent.value[fileKey(sid, path)] ?? null;
-  const scanPreview = () => selectedId.value && send({ t: "preview_scan", session: selectedId.value });
-  const dockerLogs = (container: string) => selectedId.value && send({ t: "docker_logs", session: selectedId.value, container });
-  const dockerAction = (container: string, action: "start" | "stop" | "restart") => selectedId.value && send({ t: "docker_action", session: selectedId.value, container, action });
-  const loadApi = (source: string) => selectedId.value && send({ t: "api_load", session: selectedId.value, source });
-  /** Send one HTTP request through the daemon; resolves with its answer. */
-  function apiRequest(call: { method: string; url: string; headers: { name: string; value: string }[]; body?: string }): Promise<{ result?: ApiResult; error?: string }> {
-    const session = selectedId.value;
-    if (!session) return Promise.resolve({ error: "no session" });
-    const id = rpc.id("q");
-    return rpc.expect<{ result?: ApiResult; error?: string }>(id, 30_000, { error: "no answer from the daemon" }, () => send({ t: "api_request", session, id, ...call }));
   }
   const inspectDelivery = (taskId: string) => send({ t: "delivery_inspect", taskId });
   const setTaskOrder = (taskId: string, order: string[]) => send({ t: "task_order", taskId, order });
