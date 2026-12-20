@@ -1,5 +1,5 @@
 import type { DeliveryState } from "@maalem/protocol";
-import { Repo, toParams, type SessionRow, type MountRow } from "./shared.js";
+import { Repo, toParams, type SessionRow, type MountRow, type SessionRowPatch } from "./shared.js";
 
 /** A session, its worktrees (mounts), its place in a task and its delivery state. */
 export class SessionRepo extends Repo {
@@ -25,7 +25,7 @@ export class SessionRepo extends Repo {
     this.db.query("UPDATE sessions SET race_id = NULL WHERE id = ?").run(id);
   }
 
-  updateSession(id: string, patch: Partial<Pick<SessionRow, "title" | "state" | "acp_session_id" | "mode">>): void {
+  updateSession(id: string, patch: SessionRowPatch): void {
     const keys = Object.keys(patch) as (keyof typeof patch)[];
     if (!keys.length) return;
     const sets = keys.map((k) => `${k} = $${k}`).join(", ");

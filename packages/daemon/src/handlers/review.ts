@@ -41,7 +41,7 @@ export const reviewHandlers: Handlers<"comment_add" | "comment_delete" | "commen
     if (!parts.some((p) => p.diff.trim())) throw new Error("there is nothing to review yet: the session has no change");
     const repos = app.store.workspaces.listRepos().filter((r) => s.mounts.some((x) => x.repoId === r.id));
     const reviewer = await Session.create(repos, app.store, app.sessionServices, s.taskId, me.id, s.workspaceId, agent, undefined, s.id);
-    reviewer.setTitle(`Relecture : ${s.title}`.slice(0, 80));
+    reviewer.setTitle(`Relecture : ${s.title}`.slice(0, 80), "review");
     app.track(reviewer);
     s.note("review_requested", { by: me.id, reviewer: reviewer.id, agent });
     app.broadcast({ t: "sessions", list: app.listSessions() });

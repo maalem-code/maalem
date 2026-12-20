@@ -53,6 +53,7 @@ Migrations, sessions, events, comments, tasks, handoffs, deliveries, repos, work
 
 ### 10. State duplicated between the log and mutable tables (medium, M)
 `sessions.state/title/mode` are written to the row and emitted as events non-atomically; restore reads the row. Deliveries and handoffs are tables with separately written audit events.
+*Status:* partly done for sessions. State, title, mode and agent session id are written with their event in one transaction (`Session.emit(kind, data, row)`), titles became events (`titled`), and `restore` repairs a row that disagrees with the log (`foldSessionFacts`, `repairRow`; a dry run on a copy of the real database found nothing to repair). Not done: deliveries and handoffs are still tables with separately written audit events, and the row is still read for listing rather than derived.
 *Do:* treat the row as a projection written in the same transaction as the event, or rebuild from the log.
 
 ### 11. The event log is untyped (medium, L)

@@ -16,7 +16,7 @@ import { WorkspaceRepo } from "./store/workspaces.js";
 export { hashToken } from "./hash.js";
 export { MIGRATIONS } from "./store/migrations.js";
 export { repoNameFromPath } from "./store/shared.js";
-export type { MountRow, SessionRow } from "./store/shared.js";
+export type { MountRow, SessionRow, SessionRowPatch } from "./store/shared.js";
 
 export function defaultDataDir(): string {
   return process.env.MAALEM_DATA ?? path.join(os.homedir(), ".maalem");

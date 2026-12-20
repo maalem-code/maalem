@@ -117,9 +117,7 @@ export const sessionHandlers: Handlers<"hello" | "create" | "race_keep" | "promp
   session_rename(m, { app, me, s }) {
     if (!can.removeSession(me, s.createdBy)) throw new Error("only the person who started a session (or an admin) can rename it");
     if (m.title === s.title) return;
-    const from = s.title;
-    s.setTitle(m.title);
-    s.note("renamed", { from, to: m.title, by: me.id });
+    s.rename(m.title, me.id);
     app.broadcast({ t: "sessions", list: app.listSessions() });
   },
   session_task(m, { app, s }) {

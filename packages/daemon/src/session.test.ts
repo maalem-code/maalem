@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import os from "node:os";
 import path from "node:path";
 import type { ApprovalRule } from "@maalem/protocol";
-import { Session, type SessionServices } from "./session.js";
+import { repairRow, Session, type SessionServices } from "./session.js";
 import { Store } from "./store.js";
 
 // Sessions run against the scripted ACP agent (fixtures/scripted-agent.ts): a real process, a real git worktree, no model.
@@ -221,5 +221,80 @@ describe("Session recovery", () => {
       store.events.insertEvent = real;
     }
     expect(s.events.filter((e) => e.kind === "error" && String((e.data as { message: string }).message).includes("event log could not be written"))).toHaveLength(1);
+  });
+});
+
+describe("Session row and log agree", () => {
+  const rowOf = (s: Session) => store.sessions.listSessions().find((r) => r.id === s.id)!;
+
+  test("title, mode, agent session id and state are on the row and in the log from the same events", async () => {
+    const s = await start();
+    await s.prompt("name me");
+    const row = rowOf(s);
+    expect(row.title).toBe("name me");
+    expect(row.state).toBe("idle");
+    expect(row.acp_session_id).toBeTruthy();
+    const titled = s.events.find((e) => e.kind === "titled")!;
+    expect(titled.data).toEqual({ title: "name me", source: "prompt" });
+    s.rename("Better name", "ana");
+    expect(rowOf(s).title).toBe("Better name");
+    expect(s.events.at(-1)).toMatchObject({ kind: "renamed", data: { from: "name me", to: "Better name", by: "ana" } });
+  });
+
+  test("when the event cannot be written the row is not changed either", async () => {
+    const s = await start();
+    await s.prompt("keep me");
+    const real = store.events.insertEvent.bind(store.events);
+    store.events.insertEvent = (() => {
+      throw new Error("disk full");
+    }) as typeof store.events.insertEvent;
+    try {
+      s.rename("lost", "ana");
+    } finally {
+      store.events.insertEvent = real;
+    }
+    expect(rowOf(s).title).toBe("keep me"); // the row never claims what the log does not have
+  });
+
+  test("restore repairs a row that disagrees with the log, and says so", async () => {
+    const s = await start();
+    await s.prompt("from the log");
+    s.rename("renamed in the log", "ana");
+    store.sessions.updateSession(s.id, { title: "stale" }); // a crash between the two writes, or old data
+    (s as unknown as { deleted: boolean }).deleted = true;
+    const back = Session.restore(rowOf(s), store, services);
+    expect(back.title).toBe("renamed in the log");
+    expect(rowOf(s).title).toBe("renamed in the log");
+  });
+});
+
+describe("repairRow", () => {
+  const row = { id: "s", title: "t", state: "idle", mode: "default", acp_session_id: "a" } as never;
+  const ev = (seq: number, kind: string, data: unknown) => ({ seq, ts: seq, kind, data });
+  const spy = () => {
+    const calls: unknown[] = [];
+    return { calls, store: { sessions: { updateSession: (_id: string, p: unknown) => calls.push(p) } } as never };
+  };
+
+  test("a row that agrees is left alone, nothing is written", () => {
+    const { calls, store: st } = spy();
+    expect(repairRow(row, [ev(1, "titled", { title: "t", source: "prompt" }), ev(2, "mode", { mode: "default" })], st)).toBe(row);
+    expect(calls).toEqual([]);
+  });
+  test("what the log says wins; what it does not say is kept", () => {
+    const { calls, store: st } = spy();
+    const fixed = repairRow(row, [ev(1, "renamed", { from: "t", to: "new", by: "u" })], st);
+    expect(fixed).toMatchObject({ title: "new", mode: "default", acp_session_id: "a" });
+    expect(calls).toEqual([{ title: "new" }]);
+  });
+  test("a session closed in the log is closed on the row", () => {
+    const { calls, store: st } = spy();
+    expect(repairRow(row, [ev(1, "state", { state: "closed" })], st)).toMatchObject({ state: "closed" });
+    expect(calls).toEqual([{ state: "closed" }]);
+  });
+  test("a log with no facts changes nothing (data from before)", () => {
+    const { calls, store: st } = spy();
+    expect(repairRow(row, [ev(1, "user_prompt", { text: "x" })], st)).toBe(row);
+    expect(calls).toEqual([]);
   });
 });

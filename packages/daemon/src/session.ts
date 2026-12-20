@@ -6,7 +6,7 @@ import path from "node:path";
 import { Readable, Writable } from "node:stream";
 import * as acp from "@agentclientprotocol/sdk/unstable";
 import type { AgentProvider } from "@maalem/ext-api";
-import { applyQueueEvent, describeGate, type EventData, type EventKind, type NoteKind, type CheckDef, type GateOutcome, type ApprovalRule, foldPromptQueue, MAX_QUEUED_PROMPTS, type MountInfo, type QueuedPrompt, type QuotaPoolInfo, type RepoInfo, type SessionEvent, type SessionState, type SessionSummary } from "@maalem/protocol";
+import { applyQueueEvent, describeGate, foldSessionFacts, type EventData, type EventKind, type NoteKind, type CheckDef, type GateOutcome, type ApprovalRule, foldPromptQueue, MAX_QUEUED_PROMPTS, type MountInfo, type QueuedPrompt, type QuotaPoolInfo, type RepoInfo, type SessionEvent, type SessionState, type SessionSummary } from "@maalem/protocol";
 import type { CheckoutFiles } from "./browse.js";
 import type { SearchOpts } from "./search.js";
 import { spawnAgent } from "./agent-process.js";
@@ -14,7 +14,7 @@ import { decidePermission } from "./permission-policy.js";
 import { WorktreeFiles, type Mount } from "./worktree-files.js";
 import { runCommand } from "./checks.js";
 import { createWorktree, removeWorktree } from "./git.js";
-import type { SessionRow, Store } from "./store.js";
+import type { SessionRow, SessionRowPatch, Store } from "./store.js";
 
 type McpServerConfig = acp.NewSessionRequest["mcpServers"][number];
 
@@ -213,7 +213,9 @@ export class Session {
 
   /** After a daemon restart: rebuild the session from SQLite. No agent is running yet. */
   static restore(row: SessionRow, store: Store, services: SessionServices): Session {
-    const s = new Session(store, services, { row, events: store.events.loadEvents(row.id) });
+    const events = store.events.loadEvents(row.id);
+    row = repairRow(row, events, store);
+    const s = new Session(store, services, { row, events });
     if (row.state === "closed") return s;
 
     // Approvals that were pending can never be answered now: the agent process is gone.
@@ -251,14 +253,19 @@ export class Session {
 
   private persistFailed = false;
 
-  private emit<K extends EventKind>(kind: K, data: EventData<K>): SessionEvent {
+  /**
+   * Appends an event to the log. `row` is what the session row must say because of it (state, title, mode, agent session id): it is
+   * written in the same transaction, so the row and the log never disagree about it.
+   */
+  private emit<K extends EventKind>(kind: K, data: EventData<K>, row?: SessionRowPatch): SessionEvent {
     // the last seq + 1, never the count: a log with holes (old failures, manual repairs) must not make new events collide with stored ones
     const e: SessionEvent = { seq: (this.events[this.events.length - 1]?.seq ?? 0) + 1, ts: Date.now(), kind, data };
     this.events.push(e);
     this.queued = applyQueueEvent(this.queued, e);
     if (!this.deleted) {
       try {
-        this.store.events.insertEvent(this.id, e);
+        if (row && Object.keys(row).length) this.store.transaction(() => { this.store.sessions.updateSession(this.id, row); this.store.events.insertEvent(this.id, e); });
+        else this.store.events.insertEvent(this.id, e);
       } catch (err) {
         console.error(`[${this.id}] could not persist event ${e.seq} (${kind}):`, errMsg(err));
         // tell the people watching once: the log on disk now has a hole and this session would not survive a restart intact
@@ -275,8 +282,7 @@ export class Session {
   private setState(s: SessionState): void {
     if (this.state === s) return;
     this.state = s;
-    if (!this.deleted) this.store.sessions.updateSession(this.id, { state: s });
-    this.emit("state", { state: s });
+    this.emit("state", { state: s }, { state: s });
     for (const l of this.stateListeners) l();
   }
 
@@ -429,8 +435,7 @@ export class Session {
 
     const created = await agent.request(acp.methods.agent.session.new, { cwd, mcpServers: this.mcpServers() });
     this.acpSessionId = created.sessionId;
-    this.store.sessions.updateSession(this.id, { acp_session_id: created.sessionId });
-    this.emit("session_created", { acpSessionId: created.sessionId, modes: created.modes ?? null, configOptions: (created as { configOptions?: unknown }).configOptions ?? null });
+    this.emit("session_created", { acpSessionId: created.sessionId, modes: created.modes ?? null, configOptions: (created as { configOptions?: unknown }).configOptions ?? null }, { acp_session_id: created.sessionId });
     await this.applyMode(created.modes);
   }
 
@@ -449,8 +454,7 @@ export class Session {
       await this.conn!.agent.request(acp.methods.agent.session.setMode, { sessionId: this.acpSessionId!, modeId: wanted });
       mode = wanted;
     }
-    if (mode) this.store.sessions.updateSession(this.id, { mode });
-    this.emit("mode", { mode });
+    this.emit("mode", { mode }, mode ? { mode } : undefined);
   }
 
   private askPermission(params: acp.RequestPermissionRequest): Promise<acp.RequestPermissionResponse> {
@@ -564,15 +568,23 @@ export class Session {
     if (update.sessionUpdate !== "session_info_update" || typeof update.title !== "string" || this.reviewOf) return;
     const title = update.title.trim().slice(0, 200);
     if (!title || title === this.title || this.events.some((e) => e.kind === "renamed")) return;
-    this.setTitle(title);
+    this.setTitle(title, "agent");
     this.onTitle?.();
   }
   /** Set by the app: the list of sessions changed. */
   onTitle?: () => void;
 
-  setTitle(title: string): void {
+  /** A title nobody typed (first prompt, the agent's, a review's): recorded in the log and on the row together. */
+  setTitle(title: string, source: "prompt" | "agent" | "review"): void {
     this.title = title;
-    this.store.sessions.updateSession(this.id, { title });
+    this.emit("titled", { title, source }, { title });
+  }
+
+  /** A person renamed the session. */
+  rename(title: string, by: string): void {
+    const from = this.title;
+    this.title = title;
+    this.emit("renamed", { from, to: title, by }, { title });
   }
 
   /** `onAccepted` runs once the prompt is really on its way (agent ready, turn about to start). */
@@ -604,8 +616,7 @@ export class Session {
     await this.resume(); // transparently restarts a suspended/failed session
     if (!this.conn || !this.acpSessionId) throw new Error("agent not ready");
     if (!this.title) {
-      this.title = text.slice(0, 80);
-      this.store.sessions.updateSession(this.id, { title: this.title });
+      this.setTitle(text.slice(0, 80), "prompt");
     }
     this.emit("user_prompt", by ? { text, by } : { text });
     onAccepted?.();
@@ -713,8 +724,7 @@ export class Session {
     );
     this.emit("update", { sessionUpdate: "config_option_update", configOptions: (res as { configOptions: unknown }).configOptions });
     if (configId === "mode" && typeof value === "string") {
-      this.store.sessions.updateSession(this.id, { mode: value });
-      this.emit("mode", { mode: value });
+      this.emit("mode", { mode: value }, { mode: value });
     }
   }
 
@@ -746,6 +756,24 @@ export class Session {
   diff() {
     return this.files.diff();
   }
+}
+
+/**
+ * The log is the truth, the row a copy: when they differ (a crash between the two writes, data from before they were written together),
+ * the row is brought back in line with the log and the repair is said once.
+ */
+export function repairRow(row: SessionRow, events: SessionEvent[], store: Pick<Store, "sessions">): SessionRow {
+  const f = foldSessionFacts(events);
+  const patch: SessionRowPatch = {};
+  if (f.title && f.title !== row.title) patch.title = f.title;
+  if (f.mode && f.mode !== row.mode) patch.mode = f.mode;
+  if (f.acpSessionId && f.acpSessionId !== row.acp_session_id) patch.acp_session_id = f.acpSessionId;
+  // a session closed in the log stays closed even if its row never heard
+  if (f.state === "closed" && row.state !== "closed") patch.state = "closed";
+  if (!Object.keys(patch).length) return row;
+  console.warn(`[${row.id}] the session row disagreed with its event log on ${Object.keys(patch).join(", ")}: repaired from the log`);
+  store.sessions.updateSession(row.id, patch);
+  return { ...row, ...patch };
 }
 
 function errMsg(err: unknown): string {
