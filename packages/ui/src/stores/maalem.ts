@@ -7,6 +7,7 @@ import { errorLevel } from "@/lib/errorlevel";
 import { RtcSocket } from "@/lib/rtcsocket";
 import { createBrowse } from "./slices/browse";
 import { createGovernance } from "./slices/governance";
+import { createReview } from "./slices/review";
 import { createSettings } from "./slices/settings";
 import type { RelayDaemonInfo, RelayLinkStatus, RelayUserInfo } from "@maalem/protocol";
 import { createSessionLog } from "@/lib/sessionlog";
@@ -87,8 +88,7 @@ export const useMaalem = defineStore("maalem", () => {
   extensionHost.connect({ send: (ext, type, data) => send({ t: "ext", ext, type, data }), selectedSessionId: () => selectedId.value, setting: (key) => setting(key), workspaceRepos: () => wsRepos.value.map((r) => ({ id: r.id, name: r.name })), showView: (key) => { view.value = { kind: "ext", key }; } });
   const { previews, containerLogs, apiSpecs, dirListing, repoFiles, repoContent, changedFiles, openPath, fileContent, fileKey, refreshRepo, loadRepoFile, repoFile, loadSessionFile, sessionFile, scanPreview, dockerLogs, dockerAction, loadApi, apiRequest } = createBrowse({ send, selectedId, rpc });
 
-  // Review comments live in the daemon (SQLite): shared by every client and kept across restarts.
-  const comments = ref<Record<string, ReviewComment[]>>({});
+  const { sessionComments, openComments, proposedComments, addComment, removeComment, setCommentStatus, startReview, sendReview, setComments } = createReview({ send, selectedId });
 
   let conn: Connection | undefined;
 
@@ -282,7 +282,7 @@ export const useMaalem = defineStore("maalem", () => {
         if (view.value.kind === "task" && !msg.list.some((t) => t.id === (view.value as { id: string }).id)) view.value = { kind: "session" };
         break;
       case "comments":
-        comments.value[msg.session] = msg.list;
+        setComments(msg.session, msg.list);
         break;
       case "pong":
         break;
@@ -448,26 +448,6 @@ export const useMaalem = defineStore("maalem", () => {
   }
   function loadFiles() {
     if (selectedId.value) send({ t: "files", session: selectedId.value });
-  }
-  const sessionComments = computed(() => comments.value[selectedId.value ?? ""] ?? []);
-  const openComments = computed(() => sessionComments.value.filter((c) => c.status === "open"));
-  function addComment(c: { path: string; side: "old" | "new"; line: number; lineText: string; text: string }) {
-    if (selectedId.value) send({ t: "comment_add", session: selectedId.value, ...c });
-  }
-  function removeComment(id: string) {
-    if (selectedId.value) send({ t: "comment_delete", session: selectedId.value, id });
-  }
-  /** Another agent reads this session's diff and proposes review comments; a person accepts or dismisses each one. */
-  function startReview(agent?: string, model?: string) {
-    if (selectedId.value) send({ t: "review_start", session: selectedId.value, agent: agent || undefined, model: model || undefined });
-  }
-  const proposedComments = computed(() => sessionComments.value.filter((c) => c.status === "proposed"));
-  function setCommentStatus(id: string, status: "open" | "resolved") {
-    if (selectedId.value) send({ t: "comment_status", session: selectedId.value, id, status });
-  }
-  /** The daemon builds the prompt from the stored open comments and marks them "sent" once the agent accepts it. */
-  function sendReview(general: string) {
-    if (selectedId.value) send({ t: "review_send", session: selectedId.value, general: general.trim() || undefined });
   }
   function refreshDiff() {
     if (selectedId.value) send({ t: "diff", session: selectedId.value });
