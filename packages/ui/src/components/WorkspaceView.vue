@@ -215,4 +215,5 @@ function togglePreview(key: string) {
       </section>
     </div>
   </div>
+  <div v-else class="grid h-full place-items-center text-sm text-muted-foreground">{{ t("workspaceView.none") }}</div>
 </template>

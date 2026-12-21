@@ -1,6 +1,7 @@
 /** French messages of the "workspace" area (see docs/I18N.md). Top-level keys are namespaces owned by this file only. */
 export const workspaceFr = {
   workspaceView: {
+    none: "Aucun workspace à afficher pour l'instant.",
     intro:
       "Un workspace regroupe les dépôts d'un même projet. Les sessions et les tâches s'y créent ; chaque session reçoit son propre worktree et sa branche par dépôt. Maalem ne modifie pas le dépôt d'origine, mais un agent n'est pas confiné à son worktree : il peut écrire ailleurs sur la machine.",
     reposTitle: "Dépôts du workspace",

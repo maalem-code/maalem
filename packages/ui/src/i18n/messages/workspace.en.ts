@@ -3,6 +3,7 @@ import type { workspaceFr } from "./workspace.fr";
 /** English messages of the "workspace" area: same shape as the French file. */
 export const workspaceEn: typeof workspaceFr = {
   workspaceView: {
+    none: "No workspace to show yet.",
     intro:
       "A workspace groups the repositories of one project. Sessions and tasks are created in it; each session gets its own worktree and branch per repository. Maalem does not modify the original repository, but an agent is not confined to its worktree: it can write elsewhere on the machine.",
     reposTitle: "Workspace repositories",
