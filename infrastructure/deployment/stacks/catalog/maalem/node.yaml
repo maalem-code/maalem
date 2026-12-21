@@ -1,0 +1,15 @@
+components:
+  terraform:
+    maalem/node:
+      metadata:
+        component: maalem/node
+      dependencies:
+        components:
+          - name: ovh/floating-ip
+          - name: maalem/certificates
+      vars:
+        addresses: !terraform.state ovh/floating-ip addresses
+        certificates: !terraform.state maalem/certificates per_machine
+        # The public keys of the people who may open a shell on the machine (SSH is the admin security group's)
+        users:
+          lmolinier: "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAACAQDWXTTvrDLzZqZ22DeWBC3IoPWJbEZ/g0kkY19aep8oeT5KhUNgddgKtHhupHMbbQk7Ht1VTVR/QS00XrjLWLNISBodXhFTrB4QV0uvplWwUP5j6gp6LXOzmP3WtHvcCSD75rDrdmVP6J7LqIGctURsLuKGN58HN/4RrCMwtutqih+Z5OZjt7opt7dM9bYZxcVLyGb/xn8KVjE6qM//6s3OKY0gbYJYsSFz6XMhnoDxTcVtlQW83VNftSjfcVUgGH4fRthPA1i4RfAjJzZAoVSgKNUH/JsmdicPSrqJuDX1z2DEG3y75Di4FPe56zn+vOZToRuf0BvrRc5RljYrKLng9vtYBq2V/xhGG3yE/QH1ksHyoRYsVWAQXojGxLF80xhfguLThjwXdORSzfbnY5c+bcbIpJY4Uxbdpy4IuGNIpOc3s4I0FdYwS4CFUeh7SgO56tzm19AscYugEdZsEItOGndOu3NqJP53a6U2kJGy+j0Jebngj6KzgBH85qHLxSQ+YoHNtPVeIQAMaXdPMddltcuhrK5i46eA7r2e4d2JfAAsdgcsSnVO4UaNnuQGDG8KA61B9yOAbYW/JIv6jf7amA55NEOhwvRGjaciUFMY7/K8j/c+A48L/ZnKZDfqtjNFOiEUrnz4dlExN9N6BB8NI1Lc35a+NfZwnnTO49ZwMw== lmolinier@xenmac.local"

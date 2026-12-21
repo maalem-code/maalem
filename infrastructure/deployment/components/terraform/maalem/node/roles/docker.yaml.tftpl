@@ -1,0 +1,79 @@
+variant: flatcar
+version: 1.1.0
+storage:
+  files:
+    - path: /etc/docker/ca.pem
+      filesystem: root
+      mode: 0644
+      overwrite: true
+      contents:
+        inline: ${ca}
+    - path: /etc/docker/server.pem
+      filesystem: root
+      mode: 0644
+      overwrite: true
+      contents:
+        inline: ${cert}
+    - path: /etc/docker/server-key.pem
+      filesystem: root
+      mode: 0644
+      overwrite: true
+      contents:
+        inline: ${priv}
+    - path: /etc/docker/daemon.json
+      contents:
+        inline: |
+          {
+            "log-driver": "local",
+            "log-opts": {
+              "max-size": "10m",
+              "max-file": "3"
+            }
+          }
+      mode: 0644
+    - path: /etc/systemd/journald.conf
+      overwrite: true
+      contents:
+        inline: |
+          [Journal]
+          SystemMaxUse=2G
+          SystemKeepFree=10G
+    - path: /etc/sysctl.d/inotify.conf
+      contents:
+        inline: |
+          fs.inotify.max_user_instances=8192
+          fs.inotify.max_user_watches=65536
+systemd:
+  units:
+    - name: docker.service
+      dropins:
+        - name: 10-docker-tls.conf
+          contents: |
+            [Service]
+            Environment="DOCKER_OPTS=--tlsverify --tlscacert=/etc/docker/ca.pem --tlscert=/etc/docker/server.pem --tlskey=/etc/docker/server-key.pem -H tcp://0.0.0.0:2376"
+    - name: docker-image-prune.service
+      enabled: true
+      contents: |
+        [Unit]
+        Description=Docker image prune service
+
+        [Service]
+        Type=oneshot
+        # -a: deployed versions keep their tag, so a plain prune never removes them
+        ExecStart=docker image prune -af
+        SuccessExitStatus=0 1
+
+        [Install]
+        WantedBy=multi-user.target
+    - name: docker-image-prune.timer
+      enabled: true
+      contents: |
+        [Unit]
+        Description=Docker image prune timer
+
+        [Timer]
+        OnCalendar=daily
+        RandomizedDelaySec=1h
+
+        [Install]
+        WantedBy=timers.target

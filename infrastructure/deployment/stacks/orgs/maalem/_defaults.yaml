@@ -1,0 +1,21 @@
+vars:
+  namespace: maalem
+  ovhcloud_project: 24a2cee0d0004b29bcf0fb3834fc78b7 # sntns-application
+  ovhcloud_region: GRA9
+
+# The state is in the Object Storage of OVH project sntns-application (bucket `maalem-tfstate`, to create once):
+# AWS_PROFILE=sntns-application, or the OVH_S3_* secrets in CI.
+terraform:
+  backend_type: s3
+  backend:
+    s3:
+      bucket: maalem-tfstate
+      key: terraform.tfstate
+      region: gra
+      endpoints:
+        s3: https://s3.gra.io.cloud.ovh.net
+      use_path_style: true
+      skip_credentials_validation: true
+      skip_region_validation: true
+      skip_requesting_account_id: true
+      skip_metadata_api_check: true

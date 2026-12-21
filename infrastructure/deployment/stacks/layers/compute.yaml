@@ -1,0 +1,4 @@
+import:
+  - catalog/maalem/certificates
+  - catalog/maalem/node
+  - catalog/ovh/compute

@@ -71,8 +71,37 @@ Open on the machine: 80/tcp and 443/tcp (web), 3478/udp+tcp (STUN/TURN), 49160-4
 networking (Linux host); it refuses peers in private ranges, so it cannot be used to reach the machine's own network. The built-in STUN
 server is turned off there (coturn answers STUN). Secrets live in `.env` only (git-ignored).
 
+## Production: https://maalem.dev (CI/CD on OVH)
+
+The deployment follows seniortech's model: Atmos + OpenTofu on the OVH project `sntns-application`, a Flatcar machine whose Docker daemon
+answers on 2376 to TLS clients of the shared PKI (the certificate of the `sntns-application` state), and Docker Compose run from GitHub
+Actions against that daemon. Nothing is copied to the machine: the images (`ghcr.io/maalem-code/maalem-relay`, `maalem-caddy`) are built
+by the workflow, pulled with the workflow's own credentials, and the secrets only exist in the job's environment.
+
+- `infrastructure/deployment/` (Atmos stack `production`): floating IP, security groups (SSH and Docker TLS, 80/443, STUN/TURN), the
+  Docker daemon's certificate, Ignition (Flatcar, the admin's SSH key), the VM `maalem-1` (flavor `d2-2`, 25 GB), and the A record of
+  `maalem.dev`. State: bucket `maalem-tfstate` of the project's Object Storage.
+- `.github/workflows/deploy.yml`, run by hand from `master` (`service` is the usual one, `infrastructure` the machine, `stack` both),
+  approved through the `production` GitHub environment.
+- MongoDB is a container of the stack on the machine's disk (cache capped at 256 MB: the machine has 2 GB). **No backup is made**: the
+  data are the accounts, the pairings and the daemons' presence, which people can recreate by signing in again.
+
+Once, by hand:
+
+1. In OVH (project `sntns-application`, Object Storage): create the bucket `maalem-tfstate` (region GRA) and an S3 user with access to it
+   and to the buckets of `sntns-application-tfstate` (read).
+2. A GitHub OAuth App: callback `https://maalem.dev/auth/github/callback` (identity only).
+3. In the repository's `production` environment, the secrets: `OVH_S3_ACCESS_KEY_ID`, `OVH_S3_SECRET_ACCESS_KEY`,
+   `OVH_APPLICATION_KEY`, `OVH_APPLICATION_SECRET`, `OVH_CONSUMER_KEY` (an OVH API token allowed to edit the zone `maalem.dev`),
+   `RELAY_GITHUB_CLIENT_ID`, `RELAY_GITHUB_CLIENT_SECRET`, and two random values `RELAY_SESSION_SECRET`, `TURN_SECRET`
+   (`openssl rand -base64 32`). Add required reviewers to the environment.
+4. Run the workflow with `stack`: the machine is created, then the service started. Caddy gets its certificate on the first start.
+
 ## Not verified yet
 
-Verified: the image builds, the stack's `relay` and `mongo` services start and the service answers behind a real MongoDB 8 (the store's contract
-tests also pass against it, `MAALEM_TEST_MONGO_URL`). Not verified: real GitHub sign-in, Caddy's certificates, and coturn in the compose
-file on a Linux host with a public IP (the `e2e:turn` test used a throwaway coturn on loopback).
+Verified: the image builds, the stack's `relay` and `mongo` services start and the service answers behind a real MongoDB 8 (the store's
+contract tests also pass against it, `MAALEM_TEST_MONGO_URL`); the Caddy image carries a valid Caddyfile; the Terraform components
+validate, the Atmos stack loads and the workflow passes actionlint. Not verified: real GitHub sign-in, Caddy's certificates, coturn in the
+compose file on a Linux host with a public IP (the `e2e:turn` test used a throwaway coturn on loopback), and the whole CI/CD: nothing was
+applied, the shapes read from the shared PKI's state (`outputs.ca`, `outputs.clients.local`) are copied from seniortech's use of it, and
+`docker compose` against a remote TLS daemon, the DNS record and Flatcar's boot on this machine are untested.

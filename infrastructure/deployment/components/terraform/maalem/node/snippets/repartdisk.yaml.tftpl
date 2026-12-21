@@ -1,0 +1,39 @@
+variant: flatcar
+version: 1.0.0
+storage:
+  files:
+    - path: /etc/repart.d/data.conf
+      mode: 0644
+      contents:
+        inline: |
+          [Partition]
+          Type=basic
+          SizeMin=100M
+          SizeMax=100%
+          Label=data
+          Format=ext4
+    - path: /etc/systemd/system/repart-on-disk@.service
+      mode: 0644
+      contents:
+        inline: |
+          [Unit]
+          Description=Partition and format new disk with systemd-repart
+          After=dev-%i.device
+          Requires=dev-%i.device
+
+          [Service]
+           Type=oneshot
+           ExecStart=/usr/bin/systemd-repart --dry-run=no --empty=allow /dev/%i
+           ExecStart=/usr/sbin/mkfs.ext4 /dev/%i1
+
+          [Install]
+           WantedBy=dev-%i.device
+    - path: /etc/udev/rules.d/99-repart.rules
+      mode: 0644
+      contents:
+        inline: |
+          KERNEL=="vd[b-z]", ACTION=="add", TAG+="systemd", ENV{SYSTEMD_WANTS}+="repart-on-disk@%k.service"
+systemd:
+  units:
+    - name: systemd-udevd.service
+      enabled: true

@@ -11,6 +11,8 @@ services:
     build:
       context: ../..
       dockerfile: deploy/relay/Dockerfile
+    # CI builds and pushes the images, then points these at them (see .github/workflows/deploy.yml); locally they are built
+    image: ${RELAY_IMAGE:-maalem-relay:local}
     restart: unless-stopped
     depends_on:
       mongo:
@@ -31,7 +33,10 @@ services:
       - "8080"
 
   caddy:
-    image: caddy:2
+    build:
+      context: ../..
+      dockerfile: deploy/relay/caddy.Dockerfile
+    image: ${CADDY_IMAGE:-maalem-caddy:local}
     restart: unless-stopped
     depends_on:
       - relay
@@ -41,7 +46,6 @@ services:
       - "80:80"
       - "443:443"
     volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy-data:/data
       - caddy-config:/config
 
@@ -79,6 +83,8 @@ services:
   mongo:
     image: mongo:8.0
     restart: unless-stopped
+    # small machines (2 GB): the default cache would take half of the memory
+    command: ["--wiredTigerCacheSizeGB", "0.25"]
     volumes:
       - mongo-data:/data/db
     healthcheck:

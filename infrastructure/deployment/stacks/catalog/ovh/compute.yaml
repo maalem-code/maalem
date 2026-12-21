@@ -1,0 +1,16 @@
+components:
+  terraform:
+    ovh/compute:
+      metadata:
+        component: ovh/compute
+      dependencies:
+        components:
+          - name: ovh/floating-ip
+          - name: ovh/secgroups
+          - name: maalem/node
+      vars:
+        addresses: !terraform.state ovh/floating-ip addresses
+        admin_security_group_id: !terraform.state ovh/secgroups admin_id
+        ingress_security_group_id: !terraform.state ovh/secgroups ingress_id
+        turn_security_group_id: !terraform.state ovh/secgroups turn_id
+        user_data: !terraform.state maalem/node rendered

@@ -1,0 +1,9 @@
+.terraform
+.terraform.tfstate*
+*.tfstate.backup
+*.tfstate.lock.info
+*.tfstate
+*.tfvars
+*.tfvars.json
+*.tf.json
+*.planfile

@@ -1,0 +1,4 @@
+import:
+  - catalog/ovh/floating-ip
+  - catalog/ovh/secgroups
+  - catalog/ovh/dns

@@ -1,0 +1,12 @@
+variant: flatcar
+version: 1.1.0
+storage:
+  files:
+    - path: /etc/flatcar/update.conf
+      overwrite: true
+      contents:
+        inline: |
+          REBOOT_STRATEGY=reboot
+          LOCKSMITHD_REBOOT_WINDOW_START=02:00
+          LOCKSMITHD_REBOOT_WINDOW_LENGTH=2h
+      mode: 0420

@@ -1,0 +1,10 @@
+components:
+  terraform:
+    ovh/dns:
+      metadata:
+        component: ovh/dns
+      dependencies:
+        components:
+          - name: ovh/floating-ip
+      vars:
+        addresses: !terraform.state ovh/floating-ip addresses

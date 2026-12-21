@@ -1,0 +1,15 @@
+variant: flatcar
+version: 1.0.0
+storage:
+  files:
+    - path: /etc/systemd/network/20-floating-ip.network
+      contents:
+        inline: |
+          [Match]
+          Name=eth0
+
+          [Network]
+          DHCP=yes
+          %{ for floating_ip in floating_ips ~}
+          Address=${floating_ip}/32
+          %{ endfor ~}

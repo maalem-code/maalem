@@ -1,0 +1,34 @@
+import:
+  - orgs/maalem/_defaults
+  - layers/network
+  - layers/compute
+
+vars:
+  stage: production
+
+components:
+  terraform:
+    ovh/floating-ip:
+      vars:
+        machines:
+          maalem-1:
+            pool: Ext-Net
+
+    ovh/secgroups:
+      vars:
+        # coturn's ports: docker-compose.yml of deploy/relay uses the same
+        turn_port: 3478
+        turn_min_port: 49160
+        turn_max_port: 49200
+
+    # d2-2: 2 vCPU, 2 GB of RAM, 25 GB of disk
+    ovh/compute:
+      vars:
+        flavor: d2-2
+        size: "25"
+
+    ovh/dns:
+      vars:
+        zone: maalem.dev
+        subdomain: ""
+        machine: maalem-1

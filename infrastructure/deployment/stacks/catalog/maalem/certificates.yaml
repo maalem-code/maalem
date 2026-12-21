@@ -1,0 +1,10 @@
+components:
+  terraform:
+    maalem/certificates:
+      metadata:
+        component: maalem/certificates
+      dependencies:
+        components:
+          - name: ovh/floating-ip
+      vars:
+        addresses: !terraform.state ovh/floating-ip addresses
