@@ -81,7 +81,7 @@ by the workflow, pulled with the workflow's own credentials, and the secrets onl
 - `infrastructure/deployment/` (Atmos stack `production`): floating IP, security groups (SSH and Docker TLS, 80/443, STUN/TURN), the
   Docker daemon's certificate, Ignition (Flatcar, the admin's SSH key), the VM `maalem-1` (flavor `d2-2`, 25 GB), and the A record of
   `maalem.dev`. State: bucket `maalem-tfstate` of the project's Object Storage.
-- `.github/workflows/deploy.yml`: pushing a tag `v*` (on master) deploys the service; by hand, from master or a tag, `service`, `infrastructure` (the machine) or `stack` (both),
+- `.github/workflows/deploy.yml`: pushing a tag `v*` (on main) deploys the service; by hand, from main or a tag, `service`, `infrastructure` (the machine) or `stack` (both),
   approved through the `production` GitHub environment.
 - MongoDB is a container of the stack on the machine's disk (cache capped at 256 MB: the machine has 2 GB). **No backup is made**: the
   data are the accounts, the pairings and the daemons' presence, which people can recreate by signing in again.
