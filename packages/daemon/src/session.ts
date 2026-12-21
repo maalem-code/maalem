@@ -1,3 +1,4 @@
+import { canChangeOptions, canDrain, interruptedByStop, isResumable, planSubmit, turnRunning, wasActive } from "./session-rules.js";
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, rmdir, writeFile } from "node:fs/promises";
@@ -227,7 +228,7 @@ export class Session {
       const runId = (e.data as { runId?: string }).runId;
       if (runId && !finished.has(runId)) s.emit("check_finished", { runId, status: "error", output: "the daemon stopped while this check was running" });
     }
-    if (row.state === "working" || row.state === "waiting-approval" || row.state === "starting") {
+    if (interruptedByStop(row.state)) {
       s.emit("interrupted", { reason: "daemon restarted during a turn" });
     }
     s.setState("suspended");
@@ -296,7 +297,7 @@ export class Session {
       pendingApprovals: this.pending.size,
       inboxPending: this.store.coordination.pendingInbox(this.id).length,
       lastSeq: this.events[this.events.length - 1]?.seq ?? 0,
-      resumable: (this.state === "suspended" || this.state === "failed") && this.mounts.every((m) => existsSync(m.dir)),
+      resumable: isResumable(this.state, this.mounts.every((m) => existsSync(m.dir))),
     };
   }
 
@@ -525,8 +526,8 @@ export class Session {
   async suspend(): Promise<void> {
     if (this.state === "closed") return;
     // remembered in the log: after the next start, a session that had an agent running is brought back on its own
-    const active = this.state === "idle" || this.state === "working" || this.state === "waiting-approval";
-    if (this.state === "working" || this.state === "waiting-approval") {
+    const active = wasActive(this.state);
+    if (turnRunning(this.state, false)) {
       this.emit("interrupted", { reason: "daemon shutdown during a turn" });
     }
     this.emit("suspended", { reason: "daemon shutdown", active });
@@ -581,7 +582,7 @@ export class Session {
   async prompt(text: string, onAccepted?: () => void, by?: string): Promise<void> {
     // The check and the claim happen in the same tick: resume() below yields, and two callers (the person, the coordinator's inbox,
     // a review being sent) must not both pass the check while the first is still waking the agent.
-    if (this.turnClaimed || this.state === "working" || this.state === "waiting-approval") throw new Error("a turn is already running");
+    if (turnRunning(this.state, this.turnClaimed)) throw new Error("a turn is already running");
     const blocked = this.services.budgetBlock?.(this);
     if (blocked) throw new Error(blocked);
     this.turnClaimed = true;
@@ -637,19 +638,19 @@ export class Session {
    * as soon as the agent is idle: see `drainQueue`). Resolves once the prompt is sent or queued.
    */
   async submit(text: string, by?: string): Promise<void> {
-    const busy = this.turnClaimed || this.state === "working" || this.state === "waiting-approval" || this.state === "starting";
-    if (!busy && this.queued.length === 0) return this.prompt(text, undefined, by);
-    if (this.state === "closed") throw new Error("session is closed");
-    if (this.queued.length >= MAX_QUEUED_PROMPTS) throw new Error(`too many queued prompts (${MAX_QUEUED_PROMPTS})`);
+    const plan = planSubmit({ state: this.state, claimed: this.turnClaimed, queued: this.queued.length, max: MAX_QUEUED_PROMPTS });
+    if (plan === "send") return this.prompt(text, undefined, by);
+    if (plan === "closed") throw new Error("session is closed");
+    if (plan === "full") throw new Error(`too many queued prompts (${MAX_QUEUED_PROMPTS})`);
     this.emit("prompt_queued", { id: randomUUID(), text, ...(by ? { by } : {}) });
-    if (this.state === "suspended" || this.state === "failed") void this.resume().catch(() => {}); // idle again => the queue drains (see app.track)
+    if (plan === "queue-and-resume") void this.resume().catch(() => {}); // idle again => the queue drains (see app.track)
     else this.drainQueue(); // the agent may be idle with older prompts waiting
   }
 
   /** Sends the first queued prompt if the agent is idle. Returns whether a turn was started. */
   drainQueue(): boolean {
     const next = this.queued[0];
-    if (!next || this.turnClaimed || this.state !== "idle" || this.services.budgetBlock?.(this)) return false; // over budget: the queue waits for a raised budget
+    if (!next || !canDrain({ state: this.state, claimed: this.turnClaimed, queued: this.queued.length, overBudget: !!this.services.budgetBlock?.(this) })) return false; // over budget: the queue waits for a raised budget
     this.emit("prompt_dequeued", { id: next.id, reason: "sent" });
     this.prompt(next.text, undefined, next.by).catch((err) => {
       // the turn never started (agent not ready): keep the text, first in line, and say why
@@ -710,7 +711,7 @@ export class Session {
 
   /** Model, effort, permission mode… : whatever the agent lists in its config options. */
   async setConfigOption(configId: string, value: string | boolean): Promise<void> {
-    if (this.state === "working" || this.state === "waiting-approval") throw new Error("wait for the current turn to end (or interrupt it) before changing options");
+    if (!canChangeOptions(this.state)) throw new Error("wait for the current turn to end (or interrupt it) before changing options");
     await this.resume();
     if (!this.link || !this.acpSessionId) throw new Error("agent not ready");
     const res = await this.link.setConfigOption((typeof value === "boolean" ? { sessionId: this.acpSessionId, configId, type: "boolean", value } : { sessionId: this.acpSessionId, configId, value }) as never);
