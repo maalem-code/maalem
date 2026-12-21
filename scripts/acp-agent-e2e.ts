@@ -333,10 +333,9 @@ try {
   check(p.sessions.some((x) => x.id === fromRecipe.id), "deleting a recipe leaves the sessions it started");
 
   // ---- budgets: cost reported by the agent is counted; the session warns, then stops when its budget is used up
-  const nB = p.sessions.length;
   p.send({ t: "setting_set", scope: "workspace", workspaceId: ws.id, key: "budget.session.cost", value: 1 });
   p.send({ t: "create", workspaceId: ws.id, agent: "scripted", prompt: "turn one" });
-  await p.until("budget session", () => p.sessions.length === nB + 1);
+  await p.until("budget session", () => p.sessions.some((x) => x.title === "turn one")); // the title comes with the first prompt, after the session is listed
   const bs = p.sessions.find((x) => x.title === "turn one")!.id;
   await p.until("turn 1", () => p.turnEnds(bs) === 1 && p.sessions.find((x) => x.id === bs)?.state === "idle");
   p.send({ t: "prompt", session: bs, text: "turn two" });
