@@ -1,15 +1,13 @@
-import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, rmdir, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { Readable, Writable } from "node:stream";
 import * as acp from "@agentclientprotocol/sdk/unstable";
 import type { AgentProvider } from "@maalem/ext-api";
 import { DEFAULT_AGENT, applyQueueEvent, describeGate, foldSessionFacts, type EventData, type EventKind, type NoteKind, type CheckDef, type GateOutcome, type ApprovalRule, foldPromptQueue, MAX_QUEUED_PROMPTS, type MountInfo, type QueuedPrompt, type QuotaPoolInfo, type RepoInfo, type SessionEvent, type SessionState, type SessionSummary } from "@maalem/protocol";
 import type { CheckoutFiles } from "./browse.js";
 import type { SearchOpts } from "./search.js";
-import { spawnAgent } from "./agent-process.js";
+import { clientCapabilities, launchProcess, type AgentLink, type AgentLauncher, type ClientSide, type LaunchedAgent } from "./agent-link.js";
 import { decidePermission } from "./permission-policy.js";
 import { WorktreeFiles, type Mount } from "./worktree-files.js";
 import { runCommand } from "./checks.js";
@@ -17,16 +15,6 @@ import { createWorktree, removeWorktree } from "./git.js";
 import type { SessionRow, SessionRowPatch, Store } from "./store.js";
 
 type McpServerConfig = acp.NewSessionRequest["mcpServers"][number];
-
-/** Shallow-recursive merge of capability objects. */
-function mergeCaps(a: Record<string, unknown>, b?: Record<string, unknown>): Record<string, unknown> {
-  const out: Record<string, unknown> = { ...a };
-  for (const [k, v] of Object.entries(b ?? {})) {
-    const cur = out[k];
-    out[k] = cur && v && typeof cur === "object" && typeof v === "object" ? mergeCaps(cur as Record<string, unknown>, v as Record<string, unknown>) : v;
-  }
-  return out;
-}
 
 export type { Mount };
 
@@ -53,6 +41,8 @@ export interface SessionServices {
   /** Whether a permission request is one of our own coordination tools (their real gate is the human handoff approval). */
   /** `toolName`: the agent's name for the tool, as its provider reads it. */
   isOwnTool?(params: acp.RequestPermissionRequest, toolName?: string): boolean;
+  /** Starts agents (default: the provider's process). Tests hand in an in-memory agent. */
+  launchAgent?: AgentLauncher;
 }
 
 /**
@@ -86,8 +76,9 @@ export class Session {
   private listeners = new Set<(e: SessionEvent) => void>();
   private stateListeners = new Set<() => void>();
   private pending = new Map<string, PendingPermission>();
-  private child?: ChildProcessWithoutNullStreams;
-  private conn?: acp.ClientConnection;
+  /** The agent as it was launched (kept after `kill()` until its exit is reported) and the link to talk to it (gone at `kill()`). */
+  private run?: LaunchedAgent;
+  private link?: AgentLink;
   private acpSessionId?: string;
   private agentCaps?: acp.AgentCapabilities;
   private expectedExit = false;
@@ -330,42 +321,53 @@ export class Session {
 
   // ---------- ACP client side ----------
 
-  /** Spawn the adapter and run `initialize`. */
+  /** Start the agent (through the launcher: a process, or an in-memory agent in tests) and run `initialize`. */
   private async launch(): Promise<void> {
     this.expectedExit = false;
     const provider = this.services.agentFor(this.agentId);
     if (!provider) throw new Error(`agent "${this.agentId}" is not available (is its extension enabled?)`);
-    const { child, confinement } = spawnAgent({ provider, cwd: this.cwd, mounts: this.mounts, confinement: this.services.confinementMode?.(this) ?? "off", dataDir: this.services.dataDir });
-    this.emit("confinement", confinement);
-    this.child = child;
-    child.stderr.setEncoding("utf8");
-    child.stderr.on("data", (chunk: string) => this.emit("agent_log", { text: chunk }));
-    child.on("exit", (code, signal) => {
-      if (this.child !== child) return; // a newer process replaced this one
-      this.child = undefined;
-      this.conn = undefined;
-      this.emit("agent_exit", { code, signal });
-      this.dropPending("agent exited");
-      if (!this.expectedExit && this.state !== "closed" && this.state !== "suspended") this.setState("failed");
+    const launched: LaunchedAgent = (this.services.launchAgent ?? launchProcess)({
+      provider,
+      cwd: this.cwd,
+      mounts: this.mounts,
+      confinement: this.services.confinementMode?.(this) ?? "off",
+      dataDir: this.services.dataDir,
+      client: this.clientSide(provider),
+      log: (text) => this.emit("agent_log", { text }),
+      exited: (code, signal) => {
+        if (this.run !== launched) return; // a newer agent replaced this one
+        this.run = undefined;
+        this.link = undefined;
+        this.emit("agent_exit", { code, signal });
+        this.dropPending("agent exited");
+        if (!this.expectedExit && this.state !== "closed" && this.state !== "suspended") this.setState("failed");
+      },
     });
+    this.run = launched;
+    this.emit("confinement", launched.confinement);
+    this.link = launched.link;
 
-    let app = acp
-      .client({ name: "maalem" })
-      .onNotification(acp.methods.client.session.update, ({ params }) => {
+    const init = await launched.link.initialize({
+      protocolVersion: acp.PROTOCOL_VERSION,
+      clientCapabilities: clientCapabilities(provider),
+      clientInfo: { name: "maalem", version: "0.0.0" },
+    });
+    this.agentCaps = init.agentCapabilities ?? undefined;
+    this.emit("initialized", { agentInfo: init.agentInfo, agentCapabilities: init.agentCapabilities, authMethods: init.authMethods });
+  }
+
+  /** What the agent may ask of us, answered by this session. */
+  private clientSide(provider: AgentProvider): ClientSide {
+    return {
+      update: (params) => {
         if (this.replaying) return; // history we already stored
         const { name, parentId } = provider.toolMeta?.((params.update as { _meta?: unknown })._meta) ?? {};
         this.emit("update", { ...params.update, ...(name ? { toolName: name } : {}), ...(parentId ? { parentToolCallId: parentId } : {}) });
         this.adoptAgentTitle(params.update);
-      });
-    // agents that push their account quota bring their own (unstable, custom) notification
-    if (provider.quota) {
-      app = app.onNotification<{ pools?: QuotaPoolInfo[] }>(provider.quota.updateMethod, (raw) => (raw ?? {}) as { pools?: QuotaPoolInfo[] }, ({ params }) => {
-        if (params.pools) this.services.onQuota?.(params.pools);
-      });
-    }
-    app = app
-      .onRequest(acp.methods.client.session.requestPermission, ({ params }) => this.askPermission(params))
-      .onRequest(acp.methods.client.fs.readTextFile, async ({ params }) => {
+      },
+      quota: (pools) => this.services.onQuota?.(pools),
+      permission: (params) => this.askPermission(params),
+      readTextFile: async (params) => {
         const p = this.files.scoped(params.path);
         let content = await readFile(p, "utf8");
         if (params.line || params.limit) {
@@ -374,34 +376,20 @@ export class Session {
           content = lines.slice(start, params.limit ? start + params.limit : undefined).join("\n");
         }
         return { content };
-      })
-      .onRequest(acp.methods.client.fs.writeTextFile, async ({ params }) => {
+      },
+      writeTextFile: async (params) => {
         const p = this.files.scoped(params.path);
         await mkdir(path.dirname(p), { recursive: true });
         await writeFile(p, params.content, "utf8");
         this.emit("fs_write", { path: p });
         return {};
-      });
-
-    const stream = acp.ndJsonStream(
-      Writable.toWeb(child.stdin) as unknown as WritableStream<Uint8Array>,
-      Readable.toWeb(child.stdout) as unknown as ReadableStream<Uint8Array>,
-    );
-    this.conn = app.connect(stream);
-
-    const init = await this.conn.agent.request(acp.methods.agent.initialize, {
-      protocolVersion: acp.PROTOCOL_VERSION,
-      // what this client can do, plus whatever the agent's provider asks for (e.g. prompt suggestions)
-      clientCapabilities: mergeCaps({ fs: { readTextFile: true, writeTextFile: true } }, provider.clientCapabilities) as acp.ClientCapabilities,
-      clientInfo: { name: "maalem", version: "0.0.0" },
-    });
-    this.agentCaps = init.agentCapabilities ?? undefined;
-    this.emit("initialized", { agentInfo: init.agentInfo, agentCapabilities: init.agentCapabilities, authMethods: init.authMethods });
+      },
+    };
   }
 
   /** Attach to the agent-side session: restore it if we know it, otherwise create it. */
   private async openAgentSession(): Promise<void> {
-    const agent = this.conn!.agent;
+    const agent = this.link!;
     const cwd = this.cwd;
     let modes: acp.SessionModeState | null | undefined;
     let configOptions: unknown;
@@ -410,14 +398,14 @@ export class Session {
       try {
         if (this.agentCaps?.sessionCapabilities?.resume) {
           // Restores the agent's context without replaying the conversation to us.
-          const r = await agent.request(acp.methods.agent.session.resume, { sessionId: this.acpSessionId, cwd, mcpServers: this.mcpServers() });
+          const r = await agent.resumeSession({ sessionId: this.acpSessionId, cwd, mcpServers: this.mcpServers() });
           modes = r.modes;
           configOptions = (r as { configOptions?: unknown }).configOptions;
           this.emit("session_resumed", { acpSessionId: this.acpSessionId, via: "resume", configOptions: configOptions ?? null });
         } else if (this.agentCaps?.loadSession) {
           this.replaying = true;
           try {
-            const r = await agent.request(acp.methods.agent.session.load, { sessionId: this.acpSessionId, cwd, mcpServers: this.mcpServers() });
+            const r = await agent.loadSession({ sessionId: this.acpSessionId, cwd, mcpServers: this.mcpServers() });
             modes = r?.modes;
             configOptions = (r as { configOptions?: unknown } | undefined)?.configOptions;
           } finally {
@@ -435,7 +423,7 @@ export class Session {
       }
     }
 
-    const created = await agent.request(acp.methods.agent.session.new, { cwd, mcpServers: this.mcpServers() });
+    const created = await agent.newSession({ cwd, mcpServers: this.mcpServers() });
     this.acpSessionId = created.sessionId;
     this.emit("session_created", { acpSessionId: created.sessionId, modes: created.modes ?? null, configOptions: (created as { configOptions?: unknown }).configOptions ?? null }, { acp_session_id: created.sessionId });
     await this.applyMode(created.modes);
@@ -453,7 +441,7 @@ export class Session {
     const available = modes?.availableModes?.map((m) => m.id) ?? [];
     let mode = modes?.currentModeId;
     if (mode !== wanted && available.includes(wanted)) {
-      await this.conn!.agent.request(acp.methods.agent.session.setMode, { sessionId: this.acpSessionId!, modeId: wanted });
+      await this.link!.setMode({ sessionId: this.acpSessionId!, modeId: wanted });
       mode = wanted;
     }
     this.emit("mode", { mode }, mode ? { mode } : undefined);
@@ -504,16 +492,16 @@ export class Session {
 
   private kill(): void {
     this.expectedExit = true;
-    this.conn?.close();
-    // forget the connection now: the process exit event comes later, and until then `resume()` would think the agent is still there
-    this.conn = undefined;
-    this.child?.kill("SIGTERM");
+    // forget the link now: the exit report comes later, and until then `resume()` would think the agent is still there
+    const link = this.link;
+    this.link = undefined;
+    link?.close();
   }
 
   /** Restart the agent and restore its context. No-op if it is already running. */
   resume(): Promise<void> {
     if (this.state === "closed") return Promise.reject(new Error("session is closed"));
-    if (this.conn) return Promise.resolve();
+    if (this.link) return Promise.resolve();
     this.resuming ??= (async () => {
       try {
         for (const m of this.mounts) if (!existsSync(m.dir)) throw new Error(`worktree is missing: ${m.dir}`);
@@ -616,7 +604,7 @@ export class Session {
   /** Wakes the agent if needed and records the prompt; ends with the session `working` and the claim released. */
   private async startTurn(text: string, onAccepted?: () => void, by?: string): Promise<void> {
     await this.resume(); // transparently restarts a suspended/failed session
-    if (!this.conn || !this.acpSessionId) throw new Error("agent not ready");
+    if (!this.link || !this.acpSessionId) throw new Error("agent not ready");
     if (!this.title) {
       this.setTitle(text.slice(0, 80), "prompt");
     }
@@ -624,9 +612,9 @@ export class Session {
     onAccepted?.();
     this.turnClaimed = false;
     this.setState("working");
-    const conn = this.conn;
+    const link = this.link;
     const sessionId = this.acpSessionId;
-    this.turnRequest = (async () => conn.agent.request(acp.methods.agent.session.prompt, { sessionId, prompt: [{ type: "text", text }] }))();
+    this.turnRequest = (async () => link.prompt({ sessionId, prompt: [{ type: "text", text }] }))();
     this.turnRequest.catch(() => {}); // handled in finishTurn
   }
 
@@ -724,11 +712,8 @@ export class Session {
   async setConfigOption(configId: string, value: string | boolean): Promise<void> {
     if (this.state === "working" || this.state === "waiting-approval") throw new Error("wait for the current turn to end (or interrupt it) before changing options");
     await this.resume();
-    if (!this.conn || !this.acpSessionId) throw new Error("agent not ready");
-    const res = await this.conn.agent.request(
-      acp.methods.agent.session.setConfigOption,
-      (typeof value === "boolean" ? { sessionId: this.acpSessionId, configId, type: "boolean", value } : { sessionId: this.acpSessionId, configId, value }) as never,
-    );
+    if (!this.link || !this.acpSessionId) throw new Error("agent not ready");
+    const res = await this.link.setConfigOption((typeof value === "boolean" ? { sessionId: this.acpSessionId, configId, type: "boolean", value } : { sessionId: this.acpSessionId, configId, value }) as never);
     this.emit("update", { sessionUpdate: "config_option_update", configOptions: (res as { configOptions: unknown }).configOptions });
     if (configId === "mode" && typeof value === "string") {
       this.emit("mode", { mode: value }, { mode: value });
@@ -738,15 +723,15 @@ export class Session {
   /** The account's usage limits, read through this session's agent. Empty when the agent has none. */
   async quotaStatus(): Promise<QuotaPoolInfo[]> {
     const q = this.services.agentFor(this.agentId)?.quota;
-    if (!q || !this.conn || !this.agentCaps || !q.supported(this.agentCaps)) return [];
-    const res = await this.conn.agent.request<{ pools?: QuotaPoolInfo[] }>(q.statusMethod, {});
+    if (!q || !this.link || !this.agentCaps || !q.supported(this.agentCaps)) return [];
+    const res = await this.link.quotaStatus(q.statusMethod);
     return res.pools ?? [];
   }
 
   async cancel(): Promise<void> {
-    if (!this.conn || !this.acpSessionId) return;
+    if (!this.link || !this.acpSessionId) return;
     for (const id of [...this.pending.keys()]) this.resolvePermission(id, null);
-    await this.conn.agent.notify(acp.methods.agent.session.cancel, { sessionId: this.acpSessionId });
+    await this.link.cancel(this.acpSessionId);
   }
 
   /** Tracked + untracked (not ignored) files of every worktree. Qualified `<repo>/<path>` when there are several. */

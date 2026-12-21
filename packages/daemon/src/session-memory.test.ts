@@ -1,0 +1,293 @@
+import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import type * as acp from "@agentclientprotocol/sdk/unstable";
+import type { AgentLauncher, AgentLink, ClientSide, LaunchOptions } from "./agent-link.js";
+import { Session, type SessionServices } from "./session.js";
+import { Store } from "./store.js";
+
+// The session's state machine against an in-memory agent (the `AgentLauncher` port): no process, no model, every reply under the test's control.
+// A real git worktree is still created for each session.
+
+const root = mkdtempSync(path.join(os.tmpdir(), "maalem-session-mem-"));
+const dataDir = path.join(root, "data");
+const repo = path.join(root, "app");
+let store: Store;
+const open: Session[] = [];
+
+const waitFor = async (what: string, ok: () => boolean, ms = 4000) => {
+  const end = Date.now() + ms;
+  while (!ok()) {
+    if (Date.now() > end) throw new Error(`timed out waiting for ${what}`);
+    await new Promise((r) => setTimeout(r, 10));
+  }
+};
+const kinds = (s: Session) => s.events.map((e) => e.kind);
+
+interface Turn {
+  params: acp.PromptRequest;
+  end(r?: { stopReason?: string; usage?: unknown }): void;
+  fail(e: Error): void;
+}
+
+/** One agent as the session sees it. `calls` records what the session asked, in order. */
+class FakeAgent {
+  calls: string[] = [];
+  turns: Turn[] = [];
+  closed = false;
+  initParams?: acp.InitializeRequest;
+  client!: ClientSide;
+  opts!: LaunchOptions;
+  exit!: (code: number | null, signal: string | null) => void;
+  constructor(private o: { resume?: boolean; load?: boolean; resumeFails?: boolean; sessionId?: string; modes?: acp.SessionModeState } = {}) {}
+
+  link: AgentLink = {
+    initialize: async (p) => {
+      this.calls.push("initialize");
+      this.initParams = p;
+      return { protocolVersion: 1, agentCapabilities: { sessionCapabilities: this.o.resume ? { resume: {} } : {}, loadSession: !!this.o.load, mcpCapabilities: { http: false, sse: false } }, agentInfo: { name: "fake", version: "0" }, authMethods: [] } as acp.InitializeResponse;
+    },
+    newSession: async () => {
+      this.calls.push("new");
+      return { sessionId: this.o.sessionId ?? "acp-1", modes: this.o.modes } as acp.NewSessionResponse;
+    },
+    resumeSession: async (p) => {
+      this.calls.push(`resume:${p.sessionId}`);
+      if (this.o.resumeFails) throw new Error("transcript purged");
+      return {} as acp.ResumeSessionResponse;
+    },
+    loadSession: async (p) => {
+      this.calls.push(`load:${p.sessionId}`);
+      // an agent replays the old conversation as updates while it loads
+      this.client.update({ sessionId: p.sessionId, update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "old history" } } } as acp.SessionNotification);
+      return {} as acp.LoadSessionResponse;
+    },
+    setMode: async (p) => void this.calls.push(`mode:${p.modeId}`),
+    setConfigOption: async (p) => {
+      this.calls.push(`config:${p.configId}`);
+      return { configOptions: [{ id: p.configId }] };
+    },
+    prompt: (p) =>
+      new Promise((resolve, reject) => {
+        this.calls.push("prompt");
+        this.turns.push({ params: p, end: (r = {}) => resolve({ stopReason: "end_turn", ...r }), fail: reject });
+      }),
+    cancel: async () => void this.calls.push("cancel"),
+    quotaStatus: async () => ({ pools: [] }),
+    close: () => {
+      this.closed = true;
+      this.calls.push("close");
+      queueMicrotask(() => this.exit(null, "SIGTERM")); // a process reports its exit after it is stopped
+    },
+  };
+}
+
+let agents: FakeAgent[];
+let next: () => FakeAgent;
+let services: SessionServices;
+
+beforeAll(() => {
+  mkdirSync(dataDir, { recursive: true });
+  mkdirSync(repo);
+  const git = (...a: string[]) => execFileSync("git", ["-C", repo, ...a], { encoding: "utf8" });
+  git("init", "-q", "-b", "main");
+  git("config", "user.email", "t@example.test");
+  git("config", "user.name", "t");
+  writeFileSync(path.join(repo, "README.md"), "# app\n");
+  git("add", ".");
+  git("commit", "-q", "-m", "init");
+  store = new Store(dataDir);
+  store.workspaces.insertRepo({ id: "r1", name: "app", path: repo, createdAt: Date.now() });
+});
+
+afterEach(async () => {
+  for (const s of open.splice(0)) await s.suspend().catch(() => {});
+});
+afterAll(async () => {
+  await new Promise((r) => setTimeout(r, 100));
+  store.close();
+});
+
+function setup(make: () => FakeAgent = () => new FakeAgent()) {
+  agents = [];
+  next = make;
+  const launchAgent: AgentLauncher = (o) => {
+    const a = next();
+    a.client = o.client;
+    a.opts = o;
+    a.exit = o.exited;
+    agents.push(a);
+    return { link: a.link, confinement: { mode: "off" } };
+  };
+  services = { dataDir, launchAgent, agentFor: (id) => ({ id, label: id, launch: () => ({ command: "never", args: [] }), toolMeta: (m) => ({ name: (m as { tool?: string } | undefined)?.tool }) }) };
+}
+/** Sends a prompt and returns once the agent has it (the promise ends with the turn). */
+async function go(s: Session, text: string, agent = 0): Promise<void> {
+  const turn = s.prompt(text);
+  turn.catch(() => {});
+  await waitFor("the agent to get the prompt", () => s.state === "working" && (agents[agent]?.turns.length ?? 0) > 0);
+}
+async function start(): Promise<Session> {
+  const s = await Session.create([{ id: "r1", name: "app", path: repo, createdAt: 1 }], store, services, undefined, "tester", undefined, "fake");
+  open.push(s);
+  return s;
+}
+
+describe("Session against an in-memory agent", () => {
+  test("starting initializes the agent with our capabilities and creates its session", async () => {
+    setup();
+    const s = await start();
+    expect(s.state).toBe("idle");
+    expect(agents[0]!.calls).toEqual(["initialize", "new"]);
+    expect(agents[0]!.initParams?.clientCapabilities?.fs).toEqual({ readTextFile: true, writeTextFile: true });
+    expect(kinds(s)).toEqual(expect.arrayContaining(["confinement", "initialized", "session_created", "mode"]));
+  });
+
+  test("a turn is working until the agent answers, then idle with its stop reason and usage", async () => {
+    setup();
+    const s = await start();
+    await go(s, "add a test");
+    expect(s.state).toBe("working");
+    expect(agents[0]!.turns[0]!.params.prompt).toEqual([{ type: "text", text: "add a test" }]);
+    agents[0]!.turns[0]!.end({ usage: { inputTokens: 3 } });
+    await waitFor("idle", () => s.state === "idle");
+    const end = s.events.find((e) => e.kind === "turn_end")!;
+    expect(end.data).toMatchObject({ stopReason: "end_turn", usage: { inputTokens: 3 } });
+    expect(s.title).toBe("add a test");
+  });
+
+  test("a turn the agent rejects fails the session and says why", async () => {
+    setup();
+    const s = await start();
+    await go(s, "go");
+    agents[0]!.turns[0]!.fail(new Error("model overloaded"));
+    await waitFor("failed", () => s.state === "failed");
+    expect(s.events.find((e) => e.kind === "error")!.data).toMatchObject({ message: "model overloaded" });
+  });
+
+  test("the agent dying during a turn fails the session and cancels what it waited on", async () => {
+    setup();
+    const s = await start();
+    await go(s, "go");
+    const answer = agents[0]!.client.permission({ sessionId: "acp-1", toolCall: { toolCallId: "t1", title: "Run rm" }, options: [{ optionId: "allow", name: "Allow", kind: "allow_once" }] } as acp.RequestPermissionRequest);
+    await waitFor("approval", () => s.state === "waiting-approval");
+    agents[0]!.exit(1, null);
+    await waitFor("failed", () => s.state === "failed");
+    expect(await answer).toEqual({ outcome: { outcome: "cancelled" } });
+    expect(kinds(s)).toEqual(expect.arrayContaining(["agent_exit", "permission_resolved"]));
+  });
+
+  test("suspending stops the agent on purpose: no failure, and the next prompt resumes the same agent session", async () => {
+    setup(() => new FakeAgent({ resume: true }));
+    const s = await start();
+    await s.suspend();
+    expect(agents[0]!.closed).toBe(true);
+    await waitFor("exit reported", () => kinds(s).includes("agent_exit"));
+    expect(s.state).toBe("suspended");
+    const again = s.prompt("again");
+    again.catch(() => {});
+    await waitFor("second agent prompt", () => (agents[1]?.turns.length ?? 0) === 1);
+    expect(agents).toHaveLength(2);
+    expect(agents[1]!.calls.slice(0, 3)).toEqual(["initialize", "resume:acp-1", "prompt"]);
+    agents[1]!.turns[0]!.end();
+  });
+
+  test("without `resume`, `load` restores the context and the replayed history is not stored twice", async () => {
+    setup(() => new FakeAgent({ load: true }));
+    const s = await start();
+    await s.suspend();
+    await waitFor("exit reported", () => kinds(s).includes("agent_exit"));
+    const before = s.events.filter((e) => e.kind === "update").length;
+    const again = s.prompt("again");
+    again.catch(() => {});
+    await waitFor("second agent prompt", () => (agents[1]?.turns.length ?? 0) === 1);
+    expect(agents[1]!.calls).toContain("load:acp-1");
+    expect(s.events.filter((e) => e.kind === "update").length).toBe(before);
+    expect(kinds(s)).toContain("session_resumed");
+    agents[1]!.turns[0]!.end();
+  });
+
+  test("when the agent cannot restore its session, the context is declared lost and a new one is created", async () => {
+    let n = 0;
+    setup(() => new FakeAgent({ resume: true, resumeFails: true, sessionId: `acp-${++n}` }));
+    const s = await start();
+    await s.suspend();
+    await waitFor("exit reported", () => kinds(s).includes("agent_exit"));
+    const again = s.prompt("again");
+    again.catch(() => {});
+    await waitFor("second agent prompt", () => (agents[1]?.turns.length ?? 0) === 1);
+    expect(agents[1]!.calls.slice(0, 4)).toEqual(["initialize", "resume:acp-1", "new", "prompt"]);
+    expect(s.events.find((e) => e.kind === "context_lost")!.data).toMatchObject({ message: "transcript purged", previous: "acp-1" });
+    expect(s.events.filter((e) => e.kind === "session_created").at(-1)!.data).toMatchObject({ acpSessionId: "acp-2" });
+    agents[1]!.turns[0]!.end();
+  });
+
+  test("a prompt typed during a turn is queued and sent, in order, once the agent is idle", async () => {
+    setup();
+    const s = await start();
+    await go(s, "first");
+    await s.submit("second");
+    await s.submit("third");
+    expect(s.queued.map((q) => q.text)).toEqual(["second", "third"]);
+    expect(agents[0]!.turns).toHaveLength(1);
+    agents[0]!.turns[0]!.end();
+    await waitFor("idle", () => s.state === "idle");
+    expect(s.drainQueue()).toBe(true);
+    await waitFor("second turn", () => agents[0]!.turns.length === 2);
+    expect(agents[0]!.turns[1]!.params.prompt).toEqual([{ type: "text", text: "second" }]);
+    expect(s.queued.map((q) => q.text)).toEqual(["third"]);
+    agents[0]!.turns[1]!.end();
+  });
+
+  test("cancelling tells the agent and cancels the approvals it was waiting on", async () => {
+    setup();
+    const s = await start();
+    await go(s, "go");
+    const answer = agents[0]!.client.permission({ sessionId: "acp-1", toolCall: { toolCallId: "t1", title: "Run" }, options: [{ optionId: "allow", name: "Allow", kind: "allow_once" }] } as acp.RequestPermissionRequest);
+    await waitFor("approval", () => s.state === "waiting-approval");
+    await s.cancel();
+    expect(agents[0]!.calls).toContain("cancel");
+    expect(await answer).toEqual({ outcome: { outcome: "cancelled" } });
+  });
+
+  test("updates are stored with the tool name the provider reads from the agent's metadata", async () => {
+    setup();
+    const s = await start();
+    agents[0]!.client.update({ sessionId: "acp-1", update: { sessionUpdate: "tool_call", toolCallId: "t1", title: "x", _meta: { tool: "Bash" } } } as acp.SessionNotification);
+    const ev = s.events.filter((e) => e.kind === "update").at(-1)!;
+    expect(ev.data).toMatchObject({ sessionUpdate: "tool_call", toolName: "Bash" });
+  });
+
+  test("the agent reads and writes files only inside the session's worktree", async () => {
+    setup();
+    const s = await start();
+    const c = agents[0]!.client;
+    const file = path.join(s.mounts[0]!.dir, "notes.txt");
+    await c.writeTextFile({ sessionId: "acp-1", path: file, content: "a\nb\nc\n" });
+    expect((await c.readTextFile({ sessionId: "acp-1", path: file })).content).toBe("a\nb\nc\n");
+    expect((await c.readTextFile({ sessionId: "acp-1", path: file, line: 2, limit: 1 })).content).toBe("b");
+    expect(kinds(s)).toContain("fs_write");
+    await expect(c.readTextFile({ sessionId: "acp-1", path: "/etc/hosts" })).rejects.toThrow();
+  });
+
+  test("changing an option needs an idle agent, then forwards it and records the new options", async () => {
+    setup();
+    const s = await start();
+    await s.setConfigOption("model", "fast");
+    expect(agents[0]!.calls).toContain("config:model");
+    expect(s.events.filter((e) => e.kind === "update").at(-1)!.data).toMatchObject({ sessionUpdate: "config_option_update" });
+    await go(s, "go");
+    await expect(s.setConfigOption("model", "slow")).rejects.toThrow(/wait for the current turn/);
+    agents[0]!.turns[0]!.end();
+  });
+
+  test("an agent that is not available fails the start with a clear message", async () => {
+    setup();
+    services.agentFor = () => undefined;
+    const s = await start();
+    expect(s.state).toBe("failed");
+    expect(s.events.find((e) => e.kind === "error")!.data).toMatchObject({ message: expect.stringContaining("not available") });
+  });
+});
