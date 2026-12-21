@@ -1,7 +1,7 @@
 name: Deploy · Hosted service
 
 # https://maalem.dev (docs/RELAY.md, deploy/relay/), once approved (the `production` environment).
-# Pushing a tag `v*` deploys the service: the images of that tag, built and run on the machine. The tag must be on main.
+# Pushing a tag `relay-v*` (for example `relay-v0.2.0`) deploys the service: the images of that tag, built and run on the machine. The tag must be on main.
 # By hand (Run workflow, on main or on a tag):
 #   service         the images of this commit built and run on the machine
 #   infrastructure  the machine itself: floating IP, security groups, certificates, DNS, the VM `maalem-1` (infrastructure/deployment)
@@ -10,7 +10,7 @@ name: Deploy · Hosted service
 # on 2376 to TLS clients of the shared PKI, and Docker Compose run from here against that daemon.
 on:
   push:
-    tags: ["v*"]
+    tags: ["relay-v*"]
   workflow_dispatch:
     inputs:
       deploy:
@@ -56,14 +56,14 @@ jobs:
         run: |
           case "$GITHUB_REF" in
             refs/heads/main) ;;
-            refs/tags/v*)
+            refs/tags/relay-v*)
               # a tag deploys only a commit that was merged
               if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
                 echo "::error::The tag $GITHUB_REF_NAME is not on main: production runs what was merged."
                 exit 1
               fi ;;
             *)
-              echo "::error::Run it from main or from a v* tag, not $GITHUB_REF_NAME."
+              echo "::error::Run it from main or from a relay-v* tag, not $GITHUB_REF_NAME."
               exit 1 ;;
           esac
 
