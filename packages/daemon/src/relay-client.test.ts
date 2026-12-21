@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, statSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import type { SessionBrief, UserInfo } from "@maalem/protocol";
+import type { UserInfo, WorkspaceBrief } from "@maalem/protocol";
 import { PeerSocket, RelayClient, type RelayStatus, type RelayWs, type RtcLike } from "./relay-client.js";
 import type { RtcPeerDeps } from "./rtc-peer.js";
 
@@ -26,16 +26,16 @@ let dir: string;
 beforeEach(() => void (dir = mkdtempSync(path.join(os.tmpdir(), "maalem-relay-client-"))));
 afterEach(() => void 0);
 
-function make(o: { briefs?: () => SessionBrief[]; account?: UserInfo | undefined; poll?: () => unknown } = {}) {
+function make(o: { workspaces?: () => WorkspaceBrief[]; account?: UserInfo | undefined; poll?: () => unknown } = {}) {
   const rtcs: { deps: RtcPeerDeps; signals: unknown[]; ended: boolean; connected: boolean }[] = [];
   const sockets: FakeWs[] = [];
   const statuses: RelayStatus[] = [];
   const attached: { sock: PeerSocket; user: UserInfo }[] = [];
-  let briefs: SessionBrief[] = [{ id: "s1", title: "T", state: "idle", agent: "a" }];
+  let workspaces: WorkspaceBrief[] = [{ id: "w1", name: "Back and front" }];
   const calls: string[] = [];
   const client = new RelayClient({
     dataDir: dir, name: "laptop", version: "9",
-    briefs: o.briefs ?? (() => briefs),
+    workspaces: o.workspaces ?? (() => workspaces),
     accountFor: (id) => ("account" in o ? o.account : id === "u1" ? ana : undefined),
     attach: (sock, user) => void attached.push({ sock, user }),
     onStatus: (s) => void statuses.push(s),
@@ -48,7 +48,7 @@ function make(o: { briefs?: () => SessionBrief[]; account?: UserInfo | undefined
     makeRtc: (deps): RtcLike => { const r = { deps, signals: [] as unknown[], ended: false, connected: false, signal: async (x: unknown) => void r.signals.push(x), end() { r.ended = true; } }; rtcs.push(r); return r; },
     pollMs: 5, retryMinMs: 5, retryMaxMs: 20, briefsMs: 10_000,
   });
-  return { client, sockets, statuses, attached, calls, rtcs, setBriefs: (b: SessionBrief[]) => void (briefs = b) };
+  return { client, sockets, statuses, attached, calls, rtcs, setWorkspaces: (b: WorkspaceBrief[]) => void (workspaces = b) };
 }
 const until = async (pred: () => boolean, ms = 2000) => { const end = Date.now() + ms; while (!pred()) { if (Date.now() > end) throw new Error("timeout"); await new Promise((r) => setTimeout(r, 5)); } };
 
@@ -97,20 +97,20 @@ describe("RelayClient connection", () => {
     return { ...w, ws: w.sockets[0]! };
   }
 
-  test("ready → hello with the name, version and session summaries; status online", async () => {
+  test("ready → hello with the name, version and workspace names; status online", async () => {
     const { client, ws, statuses } = await online();
-    expect(ws.sent[0]).toEqual({ t: "hello", name: "laptop", version: "9", sessions: [{ id: "s1", title: "T", state: "idle", agent: "a" }] });
+    expect(ws.sent[0]).toEqual({ t: "hello", name: "laptop", version: "9", workspaces: [{ id: "w1", name: "Back and front" }] });
     expect(statuses.at(-1)).toEqual({ state: "online", url: "http://relay.test" });
     await client.disconnect(false);
   });
-  test("summaries are re-sent only when they change", async () => {
-    const { client, ws, setBriefs } = await online();
-    client.refreshBriefs();
+  test("workspace names are re-sent only when they change", async () => {
+    const { client, ws, setWorkspaces } = await online();
+    client.refreshWorkspaces();
     expect(ws.kinds()).toEqual(["hello"]);
-    setBriefs([{ id: "s1", title: "T2", state: "working", agent: "a" }]);
-    client.refreshBriefs();
-    client.refreshBriefs();
-    expect(ws.sent.filter((m) => m.t === "sessions")).toHaveLength(1);
+    setWorkspaces([{ id: "w1", name: "Renamed" }]);
+    client.refreshWorkspaces();
+    client.refreshWorkspaces();
+    expect(ws.sent.filter((m) => m.t === "workspaces")).toHaveLength(1);
     await client.disconnect(false);
   });
   test("a ping is answered", async () => {

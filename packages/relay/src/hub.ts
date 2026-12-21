@@ -1,4 +1,4 @@
-import type { AppToRelay, DaemonToRelay, IceConfig, RelayDaemonInfo, RelayToApp, RelayToDaemon, RelayUserInfo, SessionBrief } from "@maalem/protocol";
+import type { AppToRelay, DaemonToRelay, IceConfig, RelayDaemonInfo, RelayToApp, RelayToDaemon, RelayUserInfo, WorkspaceBrief } from "@maalem/protocol";
 import type { DaemonDoc, RelayStore, UserDoc } from "./store.js";
 
 /** One end of a WebSocket, as the hub needs it. */
@@ -11,7 +11,7 @@ interface OnlineDaemon {
   doc: DaemonDoc;
   conn: Conn<RelayToDaemon>;
   name: string;
-  sessions: SessionBrief[];
+  workspaces: WorkspaceBrief[];
 }
 interface OnlineApp {
   id: string;
@@ -48,7 +48,7 @@ export class Hub {
   /** A daemon connected with a valid token. A second connection of the same daemon replaces the first. */
   async daemonOnline(doc: DaemonDoc, conn: Conn<RelayToDaemon>): Promise<void> {
     const before = this.daemons.get(doc.id);
-    this.daemons.set(doc.id, { doc, conn, name: doc.name, sessions: doc.sessions });
+    this.daemons.set(doc.id, { doc, conn, name: doc.name, workspaces: doc.workspaces });
     if (before && before.conn !== conn) before.conn.close(4000, "replaced by a newer connection");
     conn.send({ t: "ready", daemonId: doc.id, ice: this.iceFor(doc.id) });
     await this.store.updateDaemon(doc.id, { lastSeen: this.now() });
@@ -61,14 +61,16 @@ export class Hub {
     switch (msg.t) {
       case "hello":
         d.name = msg.name;
-        d.sessions = msg.sessions;
-        await this.store.updateDaemon(daemonId, { name: msg.name, sessions: msg.sessions, lastSeen: this.now() });
+        d.workspaces = msg.workspaces;
+        await this.store.updateDaemon(daemonId, { name: msg.name, workspaces: msg.workspaces, lastSeen: this.now() });
         await this.pushDaemons(d.doc.ownerId);
         break;
-      case "sessions":
-        d.sessions = msg.list;
-        await this.store.updateDaemon(daemonId, { sessions: msg.list, lastSeen: this.now() });
+      case "workspaces":
+        d.workspaces = msg.list;
+        await this.store.updateDaemon(daemonId, { workspaces: msg.list, lastSeen: this.now() });
         await this.pushDaemons(d.doc.ownerId);
+        break;
+      case "sessions": // a daemon from before the workspace list: nothing to keep
         break;
       case "signal": {
         const app = this.apps.get(msg.peer);
@@ -157,7 +159,7 @@ export class Hub {
     return docs
       .map((doc) => {
         const on = this.daemons.get(doc.id);
-        return { id: doc.id, name: on?.name ?? doc.name, online: !!on, ...(doc.lastSeen ? { lastSeen: doc.lastSeen } : {}), sessions: on?.sessions ?? doc.sessions };
+        return { id: doc.id, name: on?.name ?? doc.name, online: !!on, ...(doc.lastSeen ? { lastSeen: doc.lastSeen } : {}), workspaces: on?.workspaces ?? doc.workspaces ?? [] };
       })
       .sort((a, b) => Number(b.online) - Number(a.online) || a.name.localeCompare(b.name));
   }

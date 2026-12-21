@@ -1,4 +1,4 @@
-import type { SessionBrief } from "@maalem/protocol";
+import type { WorkspaceBrief } from "@maalem/protocol";
 
 export interface UserDoc {
   id: string;
@@ -17,7 +17,7 @@ export interface DaemonDoc {
   tokenHash: string;
   createdAt: number;
   lastSeen?: number;
-  sessions: SessionBrief[];
+  workspaces: WorkspaceBrief[];
 }
 
 export interface PairingDoc {
@@ -60,7 +60,7 @@ export interface RelayStore {
   daemonByTokenHash(hash: string): Promise<DaemonDoc | undefined>;
   daemon(id: string): Promise<DaemonDoc | undefined>;
   daemonsOf(ownerId: string): Promise<DaemonDoc[]>;
-  updateDaemon(id: string, patch: { lastSeen?: number; sessions?: SessionBrief[]; name?: string }): Promise<void>;
+  updateDaemon(id: string, patch: { lastSeen?: number; workspaces?: WorkspaceBrief[]; name?: string }): Promise<void>;
   /** Removes a daemon of this person. False when it is not theirs. */
   deleteDaemon(id: string, ownerId: string): Promise<boolean>;
 
@@ -112,7 +112,7 @@ export class MemoryStore implements RelayStore {
     return { ...p };
   }
   async createDaemon(d: DaemonDoc) {
-    this.daemons.set(d.id, { ...d, sessions: [...d.sessions] });
+    this.daemons.set(d.id, { ...d, workspaces: [...d.workspaces] });
   }
   async daemonByTokenHash(hash: string) {
     const d = [...this.daemons.values()].find((x) => x.tokenHash === hash);
@@ -125,7 +125,7 @@ export class MemoryStore implements RelayStore {
   async daemonsOf(ownerId: string) {
     return [...this.daemons.values()].filter((d) => d.ownerId === ownerId).map((d) => ({ ...d }));
   }
-  async updateDaemon(id: string, patch: { lastSeen?: number; sessions?: SessionBrief[]; name?: string }) {
+  async updateDaemon(id: string, patch: { lastSeen?: number; workspaces?: WorkspaceBrief[]; name?: string }) {
     const d = this.daemons.get(id);
     if (!d) return;
     Object.assign(d, patch);

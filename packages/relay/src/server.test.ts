@@ -181,9 +181,9 @@ describe("WebSockets", () => {
     const { server, base } = boot();
     const { done, daemon, app } = await paired(base, server);
     await app.until((m) => m.t === "me");
-    daemon.send({ t: "hello", name: "Ana's laptop", version: "1", sessions: [{ id: "s1", title: "Fix login", state: "idle", agent: "claude-code" }] });
+    daemon.send({ t: "hello", name: "Ana's laptop", version: "1", workspaces: [{ id: "w1", name: "Fix login" }] });
     const list = await app.until((m) => m.t === "daemons" && (m.list as { name: string }[])[0]?.name === "Ana's laptop");
-    expect((list.list as { sessions: unknown[] }[])[0]!.sessions).toMatchObject([{ title: "Fix login" }]);
+    expect((list.list as { workspaces: unknown[] }[])[0]!.workspaces).toMatchObject([{ name: "Fix login" }]);
 
     app.send({ t: "connect", daemon: done.daemonId });
     const peer = (await app.until((m) => m.t === "connected")).peer as string;

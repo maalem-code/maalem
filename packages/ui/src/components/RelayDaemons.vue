@@ -24,11 +24,13 @@ const { t } = useI18n();
         <div class="flex items-center gap-2">
           <span class="size-2 rounded-full" :class="d.online ? 'bg-emerald-500' : 'bg-muted-foreground/40'" />
           <span class="min-w-0 flex-1 truncate font-medium">{{ d.name }}</span>
-          <span class="text-xs text-muted-foreground">{{ d.online ? t("relay.online") : t("relay.offline") }} · {{ t("relay.sessions", d.sessions.length) }}</span>
+          <span class="text-xs text-muted-foreground">{{ d.online ? t("relay.online") : t("relay.offline") }} · {{ t("relay.workspaces", d.workspaces.length) }}</span>
           <Button size="sm" :disabled="!d.online" @click="store.chooseDaemon(d.id)">{{ t("relay.open") }}</Button>
         </div>
-        <ul v-if="d.sessions.length" class="mt-2 flex flex-col gap-0.5 text-xs text-muted-foreground">
-          <li v-for="s in d.sessions.slice(0, 5)" :key="s.id" class="flex gap-2"><span class="min-w-0 flex-1 truncate">{{ s.title }}</span><span>{{ s.state }}</span></li>
+        <ul v-if="d.workspaces.length" class="mt-2 flex flex-wrap gap-1.5">
+          <li v-for="w in d.workspaces.slice(0, 12)" :key="w.id">
+            <button type="button" class="rounded-md border bg-background px-2 py-1 text-xs hover:bg-accent disabled:opacity-50" :disabled="!d.online" :title="t('relay.openWorkspace', { name: w.name })" @click="store.chooseDaemon(d.id, w.id)">{{ w.name }}</button>
+          </li>
         </ul>
       </li>
     </ul>

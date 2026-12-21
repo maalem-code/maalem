@@ -346,8 +346,10 @@ export const useMaalem = defineStore("maalem", () => {
     await start();
     return true;
   }
-  function chooseDaemon(id: string) {
+  /** Open a daemon, in one of its workspaces if the person picked one. */
+  function chooseDaemon(id: string, workspace?: string) {
     rememberDaemon(id);
+    if (workspace) openWorkspace(workspace);
     conn?.close();
     conn = undefined;
     auth.value = "ready";

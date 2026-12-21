@@ -59,7 +59,7 @@ export class Pairing {
     if (!taken?.ownerId) return { status: "expired" };
     const daemonToken = randomSecret("mld");
     const daemonId = randomBytes(9).toString("base64url");
-    await this.store.createDaemon({ id: daemonId, ownerId: taken.ownerId, name: taken.daemonName, tokenHash: sha256(daemonToken), createdAt: this.now(), sessions: [] });
+    await this.store.createDaemon({ id: daemonId, ownerId: taken.ownerId, name: taken.daemonName, tokenHash: sha256(daemonToken), createdAt: this.now(), workspaces: [] });
     return { status: "approved", daemonId, daemonToken };
   }
 }

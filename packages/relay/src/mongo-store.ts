@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { MongoClient, type Collection, type Db } from "mongodb";
-import type { SessionBrief } from "@maalem/protocol";
+import type { WorkspaceBrief } from "@maalem/protocol";
 import type { DaemonDoc, GithubProfile, PairingDoc, RelayStore, UserDoc } from "./store.js";
 
 // Stored documents use `_id` for our ids; the interface exposes `id`.
@@ -89,7 +89,7 @@ export class MongoStore implements RelayStore {
   async daemonsOf(ownerId: string) {
     return (await this.daemons.find({ ownerId }).toArray()).map(toDaemon);
   }
-  async updateDaemon(id: string, patch: { lastSeen?: number; sessions?: SessionBrief[]; name?: string }) {
+  async updateDaemon(id: string, patch: { lastSeen?: number; workspaces?: WorkspaceBrief[]; name?: string }) {
     await this.daemons.updateOne({ _id: id }, { $set: patch });
   }
   async deleteDaemon(id: string, ownerId: string) {

@@ -13,7 +13,7 @@ peer to peer between the person's page and their daemon.
 |---|---|
 | Sign-in | GitHub OAuth web flow, identity only (`read:user`, no repository access). A signed, HttpOnly cookie carries the session. |
 | Pairing | Device-flow style: the daemon asks for a code (`ABCD-EFGH`), a signed-in person approves it on the website, the daemon collects its token (shown once; only its SHA-256 is stored). |
-| Presence | Each daemon keeps a WebSocket (`/daemon/ws`, bearer token) and pushes its session summaries. Pages (`/app/ws`, cookie) get the list of their daemons live. |
+| Presence | Each daemon keeps a WebSocket (`/daemon/ws`, bearer token) and pushes the names of its workspaces (no session titles or states). Pages (`/app/ws`, cookie) get the list of their daemons live. |
 | Signalling | The service forwards the WebRTC offer, answer and ICE candidates between a page and its daemon (accounts only reach their own daemons). It is the only thing it carries once the connection is made. |
 | STUN | Built-in UDP server (RFC 5389 Binding), so the two ends learn their public address and port. |
 | TURN (optional) | With `RELAY_TURN_URLS` and `RELAY_TURN_SECRET` the service hands out short-lived TURN credentials (coturn's REST scheme, HMAC-SHA1) so that peers behind symmetric NATs can still connect. A TURN server only sees DTLS-encrypted traffic. You run `coturn` yourself with the same `static-auth-secret`. |

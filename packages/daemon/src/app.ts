@@ -349,7 +349,7 @@ export async function createApp(opts: { port: number; defaultRepo: string }): Pr
     dataDir: store.dataDir,
     name: os.hostname() || "daemon",
     version: `protocol-${PROTOCOL_VERSION}`,
-    briefs: () => [...sessions.values()].filter((s) => !s.reviewOf && s.state !== "closed").map((s) => ({ id: s.id, title: s.title || "(untitled)", state: s.state, agent: s.agentId, ...(s.workspaceId ? { workspace: s.workspaceId } : {}) })),
+    workspaces: () => store.workspaces.listWorkspaces().map((w) => ({ id: w.id, name: w.name })),
     accountFor: (id) => {
       const u = store.users.getUser(id);
       return u && !u.revoked ? u : undefined;

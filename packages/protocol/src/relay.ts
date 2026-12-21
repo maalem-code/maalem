@@ -3,19 +3,15 @@ import { z } from "zod";
 /**
  * What the Maalem hosted service ("relay") and the daemons and pages talk about. The service never sees a session's content unless the
  * peer-to-peer connection fails and the person allows the relayed fallback: it knows who owns which daemon, whether it is online, and
- * a short summary of its sessions (title and state, never transcripts), so a phone can find its session again.
+ * the names of its workspaces (nothing about sessions, never transcripts), so a phone can pick the daemon and the workspace to open.
  */
 
-/** A session as the service shows it in the list of a daemon: metadata only. */
-export const sessionBrief = z.object({
+/** A workspace as the service shows it in the list of a daemon: its name only. */
+export const workspaceBrief = z.object({
   id: z.string().min(1).max(100),
-  title: z.string().max(200),
-  state: z.string().max(40),
-  agent: z.string().max(60),
-  workspace: z.string().max(100).optional(),
-  updatedAt: z.number().optional(),
+  name: z.string().max(200),
 });
-export type SessionBrief = z.infer<typeof sessionBrief>;
+export type WorkspaceBrief = z.infer<typeof workspaceBrief>;
 
 /** A daemon of the signed-in person, as their pages see it. */
 export interface RelayDaemonInfo {
@@ -23,7 +19,7 @@ export interface RelayDaemonInfo {
   name: string;
   online: boolean;
   lastSeen?: number;
-  sessions: SessionBrief[];
+  workspaces: WorkspaceBrief[];
 }
 
 export interface RelayUserInfo {
@@ -55,8 +51,10 @@ const frame = z.string().max(8 * 1024 * 1024);
 
 /** Daemon → service, over `GET /daemon/ws` (header `Authorization: Bearer <daemon token>`). */
 export const daemonToRelay = z.discriminatedUnion("t", [
-  z.object({ t: z.literal("hello"), name: z.string().min(1).max(100), version: z.string().max(40), sessions: z.array(sessionBrief).max(500) }),
-  z.object({ t: z.literal("sessions"), list: z.array(sessionBrief).max(500) }),
+  z.object({ t: z.literal("hello"), name: z.string().min(1).max(100), version: z.string().max(40), workspaces: z.array(workspaceBrief).max(200).default([]) }),
+  z.object({ t: z.literal("workspaces"), list: z.array(workspaceBrief).max(200) }),
+  /** What daemons older than the workspace list sent: accepted and ignored, so they stay connected. */
+  z.object({ t: z.literal("sessions"), list: z.array(z.unknown()).max(500) }),
   z.object({ t: z.literal("signal"), peer: peerId, data: signalData }),
   z.object({ t: z.literal("frame"), peer: peerId, data: frame }),
   /** The daemon ended this page's connection (signed out, account revoked): the page is told why. */

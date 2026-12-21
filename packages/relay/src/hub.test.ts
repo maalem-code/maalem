@@ -14,7 +14,7 @@ class Fake<M> implements Conn<M> {
 
 const ana = { id: "ana", githubId: 1, login: "ana", createdAt: 1 } as UserDoc;
 const bob = { id: "bob", githubId: 2, login: "bob", createdAt: 1 } as UserDoc;
-const doc = (id: string, ownerId: string): DaemonDoc => ({ id, ownerId, name: id, tokenHash: `h-${id}`, createdAt: 1, sessions: [] });
+const doc = (id: string, ownerId: string): DaemonDoc => ({ id, ownerId, name: id, tokenHash: `h-${id}`, createdAt: 1, workspaces: [] });
 const ice = (relayFallback = true): IceConfig => ({ stun: ["stun:relay.test:3478"], relayFallback });
 
 async function world(o: { relay?: boolean } = {}) {
@@ -41,21 +41,26 @@ describe("Hub presence", () => {
     const { hub, store, aconn } = await world();
     const bconn = new Fake<RelayToApp>();
     await hub.appOnline(bob, bconn);
-    await hub.daemonMessage("d1", { t: "hello", name: "Ana's laptop", version: "1", sessions: [{ id: "s1", title: "Fix", state: "idle", agent: "claude-code" }] });
-    const list = aconn.last<{ t: "daemons"; list: { name: string; sessions: { title: string }[] }[] }>("daemons")!.list;
-    expect(list[0]).toMatchObject({ name: "Ana's laptop", sessions: [{ title: "Fix" }] });
-    expect((await store.daemon("d1"))?.sessions).toHaveLength(1);
+    await hub.daemonMessage("d1", { t: "hello", name: "Ana's laptop", version: "1", workspaces: [{ id: "w1", name: "Fix" }] });
+    const list = aconn.last<{ t: "daemons"; list: { name: string; workspaces: { name: string }[] }[] }>("daemons")!.list;
+    expect(list[0]).toMatchObject({ name: "Ana's laptop", workspaces: [{ name: "Fix" }] });
+    expect((await store.daemon("d1"))?.workspaces).toHaveLength(1);
     expect(JSON.stringify(bconn.sent)).not.toContain("Fix");
     expect(bconn.last<{ t: "daemons"; list: unknown[] }>("daemons")!.list).toMatchObject([{ id: "d2", online: false }]);
   });
+  test("a daemon from before the workspace list can still say hello and send its old session summaries", async () => {
+    const { hub, aconn } = await world();
+    await hub.daemonMessage("d1", { t: "sessions", list: [{ id: "s1", title: "secret title" }] });
+    expect(JSON.stringify(aconn.sent)).not.toContain("secret title");
+  });
   test("going offline keeps the last summary and tells the pages", async () => {
     const { hub, dconn, aconn, app } = await world();
-    await hub.daemonMessage("d1", { t: "sessions", list: [{ id: "s1", title: "T", state: "idle", agent: "a" }] });
+    await hub.daemonMessage("d1", { t: "workspaces", list: [{ id: "w1", name: "T" }] });
     await hub.appMessage(app, { t: "connect", daemon: "d1" });
     await hub.daemonGone("d1", dconn);
     expect(aconn.kinds()).toContain("daemon_offline");
-    const list = aconn.last<{ t: "daemons"; list: { online: boolean; sessions: unknown[] }[] }>("daemons")!.list;
-    expect(list[0]).toMatchObject({ online: false, sessions: [{ id: "s1" }] });
+    const list = aconn.last<{ t: "daemons"; list: { online: boolean; workspaces: unknown[] }[] }>("daemons")!.list;
+    expect(list[0]).toMatchObject({ online: false, workspaces: [{ id: "w1" }] });
   });
   test("a second connection replaces the first, and the first closing later does not take the daemon offline", async () => {
     const { hub, d1, dconn } = await world();

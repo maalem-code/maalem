@@ -11,7 +11,7 @@ if (mongoUrl) impls.push(["mongodb", async () => { const s = await MongoStore.co
 afterAll(async () => { for (const c of closers) await c(); });
 
 const pairing = (code: string, o: Partial<PairingDoc> = {}): PairingDoc => ({ code, secretHash: "h", daemonName: "laptop", createdAt: 1, expiresAt: 1000, status: "pending", ...o });
-const daemon = (id: string, ownerId: string, o: Partial<DaemonDoc> = {}): DaemonDoc => ({ id, ownerId, name: id, tokenHash: `t-${id}`, createdAt: 1, sessions: [], ...o });
+const daemon = (id: string, ownerId: string, o: Partial<DaemonDoc> = {}): DaemonDoc => ({ id, ownerId, name: id, tokenHash: `t-${id}`, createdAt: 1, workspaces: [], ...o });
 
 for (const [name, make] of impls) {
   describe(`RelayStore (${name})`, () => {
@@ -56,8 +56,8 @@ for (const [name, make] of impls) {
       expect((await s.daemonByTokenHash("t-d2"))?.id).toBe("d2");
       expect(await s.daemonByTokenHash("t-none")).toBeUndefined();
       expect((await s.daemonsOf("u1")).map((d) => d.id).sort()).toEqual(["d1", "d2"]);
-      await s.updateDaemon("d1", { lastSeen: 77, sessions: [{ id: "s", title: "T", state: "idle", agent: "a" }], name: "renamed" });
-      expect(await s.daemon("d1")).toMatchObject({ lastSeen: 77, name: "renamed", sessions: [{ id: "s", title: "T" }] });
+      await s.updateDaemon("d1", { lastSeen: 77, workspaces: [{ id: "w", name: "T" }], name: "renamed" });
+      expect(await s.daemon("d1")).toMatchObject({ lastSeen: 77, name: "renamed", workspaces: [{ id: "w", name: "T" }] });
       expect(await s.deleteDaemon("d1", "u2")).toBe(false);
       expect(await s.daemon("d1")).toBeDefined();
       expect(await s.deleteDaemon("d1", "u1")).toBe(true);

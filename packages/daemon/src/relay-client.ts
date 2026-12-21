@@ -2,7 +2,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "n
 import path from "node:path";
 import { PeerSocket } from "./peer-socket.js";
 import { DaemonRtcPeer, type RtcPeerDeps } from "./rtc-peer.js";
-import type { IceConfig, PairPolled, PairStarted, RelayLinkStatus, RelayToDaemon, RtcSignal, SessionBrief, UserInfo } from "@maalem/protocol";
+import type { IceConfig, PairPolled, PairStarted, RelayLinkStatus, RelayToDaemon, RtcSignal, UserInfo, WorkspaceBrief } from "@maalem/protocol";
 
 export { PeerSocket } from "./peer-socket.js";
 export type RelayStatus = RelayLinkStatus;
@@ -30,7 +30,7 @@ export interface RelayClientDeps {
   /** Shown to the person in their list of daemons. */
   name: string;
   version: string;
-  briefs(): SessionBrief[];
+  workspaces(): WorkspaceBrief[];
   /** The local account with this id, if it exists and is not revoked. */
   accountFor(userId: string): UserInfo | undefined;
   /** Hand a page's socket to the daemon's connection handler, acting as `user`. */
@@ -172,14 +172,14 @@ export class RelayClient {
     this.set({ state: "off" });
   }
 
-  /** Called when the sessions changed; a no-op when the summaries did not. */
-  refreshBriefs(): void {
+  /** Called when the workspaces changed; a no-op when the list did not. */
+  refreshWorkspaces(): void {
     if (this.status.state !== "online" || !this.ws) return;
-    const list = this.d.briefs();
+    const list = this.d.workspaces();
     const key = JSON.stringify(list);
     if (key === this.lastBriefs) return;
     this.lastBriefs = key;
-    this.send({ t: "sessions", list });
+    this.send({ t: "workspaces", list });
   }
 
   private send(m: unknown) {
@@ -239,10 +239,10 @@ export class RelayClient {
       case "ready":
         this.retry = 0;
         this.ice = m.ice;
-        this.lastBriefs = JSON.stringify(this.d.briefs());
-        this.send({ t: "hello", name: this.d.name, version: this.d.version, sessions: this.d.briefs() });
+        this.lastBriefs = JSON.stringify(this.d.workspaces());
+        this.send({ t: "hello", name: this.d.name, version: this.d.version, workspaces: this.d.workspaces() });
         this.set({ state: "online", url: this.saved?.url ?? "" });
-        this.briefTimer = setInterval(() => this.refreshBriefs(), this.d.briefsMs ?? 5000);
+        this.briefTimer = setInterval(() => this.refreshWorkspaces(), this.d.briefsMs ?? 5000);
         break;
       case "ping":
         this.send({ t: "pong" });
