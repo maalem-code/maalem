@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { DeliveryItem } from "@maalem/protocol";
+import { OVERRIDE_REASON_MIN, type DeliveryItem } from "@maalem/protocol";
 import { describeGate, prBody } from "@/lib/protocolText";
 import { ArrowDown, ArrowUp, GitMerge, History, GitPullRequest, RefreshCw, Upload } from "@lucide/vue";
 import { computed, onMounted, reactive, watch } from "vue";
@@ -137,7 +137,7 @@ const toggle = (i: DeliveryItem, what: string) => {
           <p v-if="gate(i)" class="rounded border border-amber-500/40 bg-amber-500/10 px-2 py-1 text-xs text-amber-200">{{ t("delivery.gateRed", { gate: gate(i) }) }}</p>
           <Input v-if="gate(i) && store.isAdmin" v-model="f(i).override" :placeholder="t('delivery.overrideReason')" class="h-8 text-xs" />
           <p v-else-if="gate(i)" class="text-xs text-muted-foreground">{{ t("delivery.adminOnlyOverride") }}</p>
-          <Button size="sm" :class="cn('self-start')" :disabled="!!gate(i) && (!store.isAdmin || f(i).override.trim().length < 3)" @click="merge(i)">{{ gate(i) ? t("delivery.mergeAnyway", { target: i.target }) : t("delivery.merge", { target: i.target }) }}</Button>
+          <Button size="sm" :class="cn('self-start')" :disabled="!!gate(i) && (!store.isAdmin || f(i).override.trim().length < OVERRIDE_REASON_MIN)" @click="merge(i)">{{ gate(i) ? t("delivery.mergeAnyway", { target: i.target }) : t("delivery.merge", { target: i.target }) }}</Button>
         </div>
       </div>
     </div>

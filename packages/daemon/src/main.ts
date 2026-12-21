@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { ClientMessage, PROTOCOL_VERSION, errorCode, type UserInfo } from "@maalem/protocol";
+import { ClientMessage, isAdminRole, PROTOCOL_VERSION, errorCode, type UserInfo } from "@maalem/protocol";
 import { WebSocketServer, type WebSocket } from "ws";
 import { LoginLimiter, sessionCookie, tokenOf } from "./auth.js";
 import { createApp } from "./app.js";
@@ -144,7 +144,7 @@ function attachSocket(ws: WebSocket, me0: UserInfo) {
   send(ws, { t: "workspaces", list: store.workspaces.listWorkspaces() });
   // sessions, tasks, handoffs and contracts follow once the page says which workspace it opened (`hello`)
   send(ws, app.settingsFor(me0));
-  if (me0.role === "admin") send(ws, { t: "relay_status", status: app.relay.status });
+  if (isAdminRole(me0.role)) send(ws, { t: "relay_status", status: app.relay.status });
   void extHost.agents().then((agents) => send(ws, { t: "extensions", list: extHost.summaries(), agents }));
 
   ws.on("message", async (raw) => {

@@ -1,4 +1,4 @@
-import { DEFAULT_AGENT, checksGate, foldChecks, foldPromptQueue, isServerMessage, PROTOCOL_VERSION, resolveSetting, type SettingDef, type SettingScope, type SettingValue, type SettingValues } from "@maalem/protocol";
+import { DEFAULT_AGENT, isAdminRole, checksGate, foldChecks, foldPromptQueue, isServerMessage, PROTOCOL_VERSION, resolveSetting, type SettingDef, type SettingScope, type SettingValue, type SettingValues } from "@maalem/protocol";
 import type { ExternalSession, LinkEnd, LinkKind, SessionLink, AgentCheckStep, SearchHit, AgentSummary, ApprovalRule, CheckDef, Recipe, ExtensionSummary, ApiResult, ApiSpec, ClientMessage, ContractVersion, DeliveryItem, UserInfo, HandoffInfo, RepoInfo, ReviewComment, ServerMessage, SessionEvent, QuotaPoolInfo, SessionSummary, TaskInfo, WorkspaceInfo } from "@maalem/protocol";
 import { mobileDetail } from "@/lib/mobile";
 import { isTyping, judgeBuild, shouldReloadForProtocol } from "@/lib/buildcheck";
@@ -431,7 +431,7 @@ export const useMaalem = defineStore("maalem", () => {
     const key = id.startsWith("user:") ? id.slice(5) : id;
     return users.value.find((u) => u.id === key)?.name ?? t("store.formerMember");
   };
-  const isAdmin = computed(() => me.value?.role === "admin");
+  const isAdmin = computed(() => isAdminRole(me.value?.role));
   const showTeam = () => (view.value = { kind: "team" });
   const showSettings = () => (view.value = { kind: "settings" });
   const teamAction = (m: Extract<ClientMessage, { t: `user_${string}` }>) => send(m);

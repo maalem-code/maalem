@@ -1,6 +1,6 @@
 // Client -> server messages, validated at runtime (zod).
 import { z } from "zod";
-import { agentId } from "./ids.js";
+import { agentId, OVERRIDE_REASON_MAX, OVERRIDE_REASON_MIN } from "./ids.js";
 import { LINK_KINDS } from "./history.js";
 import { TOOL_KINDS } from "./rules.js";
 import { SESSION_STATES } from "./types.js";
@@ -127,7 +127,7 @@ export const ClientMessage = z.discriminatedUnion("t", [
     message: z.string().trim().min(1).max(5000),
     ignoreOrder: z.boolean().optional(),
     /** Admin only: merge although the workspace's checks are not green. The reason is recorded in the session's log. */
-    override: z.string().trim().min(3).max(500).optional(),
+    override: z.string().trim().min(OVERRIDE_REASON_MIN).max(OVERRIDE_REASON_MAX).optional(),
   }),
   /** Attach an existing session to a task (or detach with null). */
   /** Change a session option the agent exposes (model, effort, permission mode, …). */

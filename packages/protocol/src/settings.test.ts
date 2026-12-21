@@ -29,3 +29,20 @@ describe("what a tab shows", () => {
     expect(settingShownIn(all, "workspace", { application: { k: "a" }, user: { k: "u" } })).toBe("u");
   });
 });
+
+describe("admin predicate and override reason", () => {
+  test("isAdminRole is true for admin only", async () => {
+    const { isAdminRole } = await import("./ids.js");
+    expect(isAdminRole("admin")).toBe(true);
+    expect(isAdminRole("member")).toBe(false);
+    expect(isAdminRole(undefined)).toBe(false);
+  });
+  test("the merge schema enforces the shared reason length", async () => {
+    const { ClientMessage } = await import("./client.js");
+    const { OVERRIDE_REASON_MIN, OVERRIDE_REASON_MAX } = await import("./ids.js");
+    const base = { t: "delivery_merge", session: "s", mount: "m", message: "x" };
+    expect(ClientMessage.safeParse({ ...base, override: "a".repeat(OVERRIDE_REASON_MIN - 1) }).success).toBe(false);
+    expect(ClientMessage.safeParse({ ...base, override: "a".repeat(OVERRIDE_REASON_MIN) }).success).toBe(true);
+    expect(ClientMessage.safeParse({ ...base, override: "a".repeat(OVERRIDE_REASON_MAX + 1) }).success).toBe(false);
+  });
+});

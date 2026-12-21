@@ -2,7 +2,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { chmodSync, existsSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import type http from "node:http";
 import path from "node:path";
-import type { Role, UserInfo } from "@maalem/protocol";
+import { isAdminRole, type Role, type UserInfo } from "@maalem/protocol";
 import type { Store } from "./store.js";
 
 /** Cookies are scoped by host, not port: two daemons on 127.0.0.1 would overwrite each other's sign-in, so the name carries the port. */
@@ -52,18 +52,18 @@ export class LoginLimiter {
 }
 
 export const can = {
-  manageTeam: (u: UserInfo) => u.role === "admin",
-  manageRepos: (u: UserInfo) => u.role === "admin",
+  manageTeam: (u: UserInfo) => isAdminRole(u.role),
+  manageRepos: (u: UserInfo) => isAdminRole(u.role),
   /** Removing a session destroys its worktrees: its starter or an admin. */
-  removeSession: (u: UserInfo, createdBy?: string) => u.role === "admin" || !createdBy || createdBy === u.id,
-  deleteComment: (u: UserInfo, author?: string) => u.role === "admin" || !author || author === u.id,
+  removeSession: (u: UserInfo, createdBy?: string) => isAdminRole(u.role) || !createdBy || createdBy === u.id,
+  deleteComment: (u: UserInfo, author?: string) => isAdminRole(u.role) || !author || author === u.id,
   /** Commit, push and open a PR for a session's work: the person who started it or an admin. */
-  deliver: (u: UserInfo, createdBy?: string) => u.role === "admin" || !createdBy || createdBy === u.id,
+  deliver: (u: UserInfo, createdBy?: string) => isAdminRole(u.role) || !createdBy || createdBy === u.id,
   /** Merging into the source repository, deleting or reordering tasks: admins (as for the forge extensions). */
-  merge: (u: UserInfo) => u.role === "admin",
-  manageTasks: (u: UserInfo) => u.role === "admin",
+  merge: (u: UserInfo) => isAdminRole(u.role),
+  manageTasks: (u: UserInfo) => isAdminRole(u.role),
   /** Deciding a proposal between two sessions: an admin, or whoever started one of the two sessions. */
-  decideHandoff: (u: UserInfo, starters: (string | undefined)[]) => u.role === "admin" || starters.some((id) => !id || id === u.id),
+  decideHandoff: (u: UserInfo, starters: (string | undefined)[]) => isAdminRole(u.role) || starters.some((id) => !id || id === u.id),
 };
 
 /** User management with the invariants that keep the team from locking itself out. */
@@ -98,7 +98,7 @@ export class Team {
     if (!can.manageTeam(actor)) throw new Error("only an admin can manage the team");
     const u = this.active(id);
     if (patch.name && patch.name.toLowerCase() !== u.name.toLowerCase()) this.assertNameFree(patch.name);
-    if (patch.role === "member" && u.role === "admin" && this.store.users.activeAdmins() <= 1) throw new Error("there must be at least one admin");
+    if (patch.role === "member" && isAdminRole(u.role) && this.store.users.activeAdmins() <= 1) throw new Error("there must be at least one admin");
     this.store.users.updateUser(id, patch);
   }
 
@@ -114,7 +114,7 @@ export class Team {
   revoke(actor: UserInfo, id: string): void {
     if (!can.manageTeam(actor)) throw new Error("only an admin can manage the team");
     const u = this.active(id);
-    if (u.role === "admin" && this.store.users.activeAdmins() <= 1) throw new Error("there must be at least one admin");
+    if (isAdminRole(u.role) && this.store.users.activeAdmins() <= 1) throw new Error("there must be at least one admin");
     this.store.users.revokeUser(id);
     this.dropStaleTokenFile();
   }

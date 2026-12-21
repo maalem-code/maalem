@@ -1,4 +1,4 @@
-import { notFound } from "@maalem/protocol";
+import { isAdminRole, notFound } from "@maalem/protocol";
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import os from "node:os";
@@ -353,7 +353,7 @@ export async function createApp(opts: { port: number; defaultRepo: string }): Pr
     attach: (sock, user) => peerAttach.fn?.(sock, user),
     // the link's state is for admins only: it names the service and shows a pairing code
     onStatus: (status) => {
-      for (const c of clients) if (who.get(c)?.role === "admin") send(c, { t: "relay_status", status });
+      for (const c of clients) if (isAdminRole(who.get(c)?.role)) send(c, { t: "relay_status", status });
     },
   });
   const app: App = {

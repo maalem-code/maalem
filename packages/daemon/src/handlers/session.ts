@@ -1,5 +1,5 @@
 import { keepRace } from "../keep-race.js";
-import { PROTOCOL_VERSION, canUseMode, forbidden, notFound, type UserInfo } from "@maalem/protocol";
+import { PROTOCOL_VERSION, isAdminRole, canUseMode, forbidden, notFound, type UserInfo } from "@maalem/protocol";
 import { can } from "../auth.js";
 import { Session } from "../session.js";
 import { kickOff, planStart, startSessions } from "../start-sessions.js";
@@ -9,7 +9,7 @@ import type { Handlers } from "./types.js";
 function ownQueued(s: Session, id: string, me: UserInfo): void {
   const q = s.queued.find((x) => x.id === id);
   if (!q) throw new Error("this prompt is no longer queued");
-  if (me.role !== "admin" && q.by !== me.id) throw forbidden("only the author of the message or an admin can remove or move it");
+  if (!isAdminRole(me.role) && q.by !== me.id) throw forbidden("only the author of the message or an admin can remove or move it");
 }
 
 /** Starting, driving and closing sessions, and reading what they produced. */
