@@ -4,7 +4,7 @@ import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdtempSync, writeFileSync, readFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import WebSocket from "ws";
+import { Wire, need } from "./lib/wire.js";
 
 const PORT = 4397;
 const root = mkdtempSync(path.join(os.tmpdir(), "maalem-multi-"));
@@ -50,58 +50,27 @@ function startDaemon(): Promise<ChildProcess> {
 }
 const exited = (c: ChildProcess) => new Promise<void>((r) => (c.exitCode !== null ? r() : c.once("exit", () => r())));
 
-class Client {
-  events: Record<string, { seq: number; kind: string; data: any }[]> = {};
-  sessions: any[] = [];
-  repos: any[] = [];
-  tasks: any[] = [];
-  files: Record<string, string[]> = {};
-  changedFiles: Record<string, Record<string, string>> = {};
-  contents: Record<string, string> = {};
-  diffs: Record<string, { mount: string; diff: string }[]> = {};
-  errors: string[] = [];
-  ws: WebSocket;
+class Client extends Wire {
   constructor() {
-    this.ws = new WebSocket(`ws://127.0.0.1:${PORT}/ws`, { headers: { authorization: `Bearer ${readFileSync(path.join(dataDir, "owner.token"), "utf8").trim()}` } });
-    this.ws.on("message", (raw) => {
-      const m = JSON.parse(String(raw));
-      if (m.t === "sessions") this.sessions = m.list;
-      else if (m.t === "repos") this.repos = m.list;
-      else if (m.t === "tasks") this.tasks = m.list;
-      else if (m.t === "files") ((this.files[m.session] = m.files), (this.changedFiles[m.session] = m.changed ?? {}));
-      else if (m.t === "file") this.contents[`${m.session}\0${m.path}`] = m.content;
-      else if (m.t === "diff") this.diffs[m.session] = m.parts;
-      else if (m.t === "error") this.errors.push(m.message);
-      else if (m.t === "event") {
-        (this.events[m.session] ??= []).push(m.ev);
-        if (m.ev.kind === "permission") {
-          const o = m.ev.data.options.find((x: any) => x.kind === "allow_once") ?? m.ev.data.options[0];
-          this.send({ t: "permission", session: m.session, id: m.ev.data.id, optionId: o.optionId });
-        }
+    super({ port: PORT, token: readFileSync(path.join(dataDir, "owner.token"), "utf8").trim() });
+    this.onMessage = (m) => {
+      if (m.t === "event" && m.ev.kind === "permission") {
+        const options = (m.ev.data as { options: { kind: string; optionId: string }[] }).options;
+        const o = options.find((x) => x.kind === "allow_once") ?? options[0]!;
+        this.send({ t: "permission", session: m.session, id: (m.ev.data as { id: string }).id, optionId: o.optionId });
       }
-    });
+    };
   }
   ready() {
-    return new Promise<void>((r) => this.ws.once("open", () => r()));
+    return this.opened().then(() => {});
   }
-  send(o: unknown) {
-    this.ws.send(JSON.stringify(o));
-  }
-  async waitFor(what: string, pred: () => boolean, ms = 120_000) {
-    const end = Date.now() + ms;
-    while (Date.now() < end) {
-      if (pred()) return;
-      await new Promise((r) => setTimeout(r, 100));
-    }
-    throw new Error(`timeout waiting for: ${what}`);
-  }
+  waitFor = (what: string, pred: () => boolean, ms = 120_000) => this.until(what, pred, ms);
   async expectError(what: string, action: () => void, needle: string) {
     this.errors.length = 0;
     action();
     await this.waitFor(what, () => this.errors.length > 0, 15_000);
     check(this.errors[0]!.includes(needle), what, `(${this.errors[0]})`);
   }
-  turnEnds = (sid: string) => (this.events[sid] ?? []).filter((e) => e.kind === "turn_end").length;
 }
 async function connect(): Promise<Client> {
   const c = new Client();
@@ -122,8 +91,8 @@ try {
   await new Promise((r) => setTimeout(r, 300));
   check(a.repos.length === 2 && a.repos.map((r) => r.name).sort().join() === "back,front", "repos registered once, named after their folder");
   await a.expectError("a non-git folder is refused", () => a.send({ t: "repo_add", path: notGit }), "not a git repository");
-  const backId = a.repos.find((r) => r.name === "back").id as string;
-  const frontId = a.repos.find((r) => r.name === "front").id as string;
+  const backId = need(a.repos.find((r) => r.name === "back")).id;
+  const frontId = need(a.repos.find((r) => r.name === "front")).id;
 
   // ---- 2. a task spanning both repos
   a.send({ t: "task_create", title: "Greeting feature", description: "API + UI", repoIds: [backId, frontId] });
@@ -142,13 +111,13 @@ try {
   await a.waitFor("session A", () => a.sessions.length === 1);
   const A = a.sessions[0].id as string;
   await a.waitFor("turn A", () => a.turnEnds(A) >= 1);
-  const sumA = a.sessions.find((s) => s.id === A);
+  const sumA = need(a.sessions.find((s) => s.id === A));
   check(sumA.mounts.length === 2 && sumA.taskId === taskId, "session has two mounts and belongs to the task");
   check(sumA.cwd === path.join(dataDir, "sessions", A), "agent runs in a folder holding one worktree per repo", sumA.cwd);
-  check(sumA.mounts.every((m: any) => m.branch === `maalem/${A}` && existsSync(m.worktree)), "one branch + worktree per repo");
+  check(sumA.mounts.every((m) => m.branch === `maalem/${A}` && existsSync(m.worktree)), "one branch + worktree per repo");
 
   a.send({ t: "diff", session: A });
-  await a.waitFor("diff parts", () => (a.diffs[A] ?? []).length === 2 && a.diffs[A]!.every((p) => p.diff.includes("greet.txt")));
+  await a.waitFor("diff parts", () => (a.diffParts[A] ?? []).length === 2 && a.diffParts[A]!.every((p) => p.diff.includes("greet.txt")));
   check(true, "diff is reported per repository, each containing greet.txt");
   a.send({ t: "files", session: A });
   await a.waitFor("files", () => !!a.files[A]);
@@ -168,9 +137,9 @@ try {
   // ---- 5. second session on the same task, one repo only: agent runs inside the worktree
   a.send({ t: "create", taskId, repoIds: [backId], prompt: "Reply with the single word: ok" });
   await a.waitFor("session B", () => a.sessions.length === 2);
-  const B = a.sessions.find((s) => s.id !== A).id as string;
+  const B = need(a.sessions.find((s) => s.id !== A)).id;
   await a.waitFor("turn B", () => a.turnEnds(B) >= 1);
-  const sumB = a.sessions.find((s) => s.id === B);
+  const sumB = need(a.sessions.find((s) => s.id === B));
   check(sumB.mounts.length === 1 && sumB.cwd === sumB.mounts[0].worktree, "single-repo session: cwd is the worktree itself");
   a.send({ t: "files", session: B });
   await a.waitFor("files B", () => !!a.files[B]);
@@ -187,7 +156,7 @@ try {
   await a.waitFor("restored", () => a.sessions.length === 2 && a.repos.length === 2 && a.tasks.length === 1);
   // a session whose agent was running at shutdown is resumed by the daemon on its own (sessions.resumeOnStart): wait until it settles
   await a.waitFor("session settled after restart", () => ["idle", "suspended", "failed"].includes(a.sessions.find((s) => s.id === A)?.state ?? ""), 60_000);
-  const rA = a.sessions.find((s) => s.id === A);
+  const rA = need(a.sessions.find((s) => s.id === A));
   check(rA.mounts.length === 2 && (rA.state === "suspended" || rA.state === "idle") && rA.taskId === taskId, "multi-repo session restored (mounts, task)", `(${rA.state})`);
   const turnsBefore = a.turnEnds(A);
   a.send({ t: "prompt", session: A, text: "What does front/greet.txt contain? Answer with just its content." });
@@ -209,7 +178,7 @@ try {
   check(true, "deleting a task keeps its sessions (detached)");
 
   // ---- 8. cleanup really removes every worktree and branch
-  const mountsA = rA.mounts as { worktree: string }[];
+  const mountsA = rA.mounts;
   a.send({ t: "close", session: A, remove: true });
   await a.waitFor("A removed", () => !a.sessions.some((s) => s.id === A));
   await new Promise((r) => setTimeout(r, 500));

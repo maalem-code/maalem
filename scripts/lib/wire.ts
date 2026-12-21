@@ -1,4 +1,4 @@
-import type { ClientMessage, ExtensionSummary, AgentSummary, HandoffInfo, RepoInfo, ReviewComment, ServerMessage, SessionEvent, SessionSummary, TaskInfo, UserInfo, WorkspaceInfo, ApprovalRule, CheckDef, Recipe } from "../../packages/protocol/src/index.js";
+import type { ClientMessage, ContractVersion, DeliveryItem, ExtensionSummary, AgentSummary, HandoffInfo, RepoInfo, ReviewComment, ServerMessage, SessionEvent, SessionSummary, TaskInfo, UserInfo, WorkspaceInfo, ApprovalRule, CheckDef, Recipe } from "../../packages/protocol/src/index.js";
 import WebSocket from "ws";
 
 type Msg<T extends ServerMessage["t"]> = Extract<ServerMessage, { t: T }>;
@@ -27,6 +27,14 @@ export class Wire {
   repos: RepoInfo[] = [];
   extensions?: { list: ExtensionSummary[]; agents: AgentSummary[] };
   diffs: Record<string, string> = {};
+  /** The same diff per mount (`diffs` is the parts joined). */
+  diffParts: Record<string, Msg<"diff">["parts"]> = {};
+  files: Record<string, string[]> = {};
+  changedFiles: Record<string, Record<string, string>> = {};
+  /** File contents by `<session>\0<path>`. */
+  contents: Record<string, string> = {};
+  contracts: Record<string, ContractVersion[]> = {};
+  delivery: Record<string, DeliveryItem[] | undefined> = {};
   dirs?: Msg<"dir_list">;
   repoFiles?: Msg<"repo_files">;
   repoFile?: Msg<"repo_file">;
@@ -72,7 +80,11 @@ export class Wire {
       case "checks": this.checks = m.list; break;
       case "repos": this.repos = m.list; break;
       case "extensions": this.extensions = { list: m.list, agents: m.agents }; break;
-      case "diff": this.diffs[m.session] = m.parts.map((p: { diff: string }) => p.diff).join(""); break;
+      case "diff": this.diffs[m.session] = m.parts.map((p: { diff: string }) => p.diff).join(""); this.diffParts[m.session] = m.parts; break;
+      case "files": this.files[m.session] = m.files; this.changedFiles[m.session] = m.changed ?? {}; break;
+      case "file": this.contents[`${m.session}\0${m.path}`] = m.content; break;
+      case "contract": this.contracts[m.taskId] = m.versions; break;
+      case "delivery": this.delivery[m.taskId] = m.items; break;
       case "user_token": this.tokens.push(m); this.issued = m.token; break;
       case "dir_list": this.dirs = m; break;
       case "repo_files": this.repoFiles = m; break;
@@ -111,4 +123,10 @@ export class Wire {
   session = (id: string) => this.sessions.find((s) => s.id === id);
   eventsOf = (id: string) => this.events[id] ?? [];
   turnEnds = (id: string) => this.eventsOf(id).filter((e) => e.kind === "turn_end").length;
+}
+
+/** Narrows a lookup a script has just waited for: fails with a clear message instead of a TypeError later. */
+export function need<T>(x: T | undefined | null, what = "value"): T {
+  if (x === undefined || x === null) throw new Error(`expected ${what}`);
+  return x;
 }

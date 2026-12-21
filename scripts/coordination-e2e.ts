@@ -5,7 +5,7 @@ import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { mkdtempSync, writeFileSync, readFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import WebSocket from "ws";
+import { Wire, need } from "./lib/wire.js";
 
 const PORT = 4396;
 const root = mkdtempSync(path.join(os.tmpdir(), "maalem-coord-"));
@@ -45,64 +45,37 @@ function startDaemon(): Promise<ChildProcess> {
 }
 const exited = (c: ChildProcess) => new Promise<void>((r) => (c.exitCode !== null ? r() : c.once("exit", () => r())));
 
-class Client {
-  events: Record<string, { seq: number; kind: string; data: any }[]> = {};
-  sessions: any[] = [];
-  repos: any[] = [];
-  tasks: any[] = [];
-  handoffs: any[] = [];
-  contracts: Record<string, any[]> = {};
-  errors: string[] = [];
+class Client extends Wire {
   humanPermissions: { session: string; title: string }[] = [];
-  ws: WebSocket;
   constructor() {
-    this.ws = new WebSocket(`ws://127.0.0.1:${PORT}/ws`, { headers: { authorization: `Bearer ${readFileSync(path.join(dataDir, "owner.token"), "utf8").trim()}` } });
-    this.ws.on("message", (raw) => {
-      const m = JSON.parse(String(raw));
-      if (m.t === "sessions") this.sessions = m.list;
-      else if (m.t === "repos") this.repos = m.list;
-      else if (m.t === "tasks") this.tasks = m.list;
-      else if (m.t === "handoffs") this.handoffs = m.list;
-      else if (m.t === "contract") this.contracts[m.taskId] = m.versions;
-      else if (m.t === "error") this.errors.push(m.message);
-      else if (m.t === "event") {
-        (this.events[m.session] ??= []).push(m.ev);
-        if (m.ev.kind === "permission") {
-          // Everything is approved like a lenient human would, but we record what reached the human.
-          this.humanPermissions.push({ session: m.session, title: String(m.ev.data.toolCall?.title ?? "") });
-          const o = m.ev.data.options.find((x: any) => x.kind === "allow_once") ?? m.ev.data.options[0];
-          this.send({ t: "permission", session: m.session, id: m.ev.data.id, optionId: o.optionId });
-        }
+    super({ port: PORT, token: readFileSync(path.join(dataDir, "owner.token"), "utf8").trim() });
+    // Everything is approved like a lenient human would, but we record what reached the human.
+    this.onMessage = (m) => {
+      if (m.t === "event" && m.ev.kind === "permission") {
+        this.humanPermissions.push({ session: m.session, title: String((m.ev.data as { toolCall?: { title?: string } }).toolCall?.title ?? "") });
+        const options = (m.ev.data as { options: { kind: string; optionId: string }[] }).options;
+        const o = options.find((x) => x.kind === "allow_once") ?? options[0]!;
+        this.send({ t: "permission", session: m.session, id: (m.ev.data as { id: string }).id, optionId: o.optionId });
       }
-    });
+    };
   }
   ready() {
-    return new Promise<void>((r) => this.ws.once("open", () => r()));
+    return this.opened().then(() => {});
   }
-  send(o: unknown) {
-    this.ws.send(JSON.stringify(o));
-  }
-  async waitFor(what: string, pred: () => boolean, ms = 150_000) {
-    const end = Date.now() + ms;
-    while (Date.now() < end) {
-      if (pred()) return;
-      await new Promise((r) => setTimeout(r, 100));
-    }
-    throw new Error(`timeout waiting for: ${what}`);
-  }
-  turnEnds = (sid: string) => (this.events[sid] ?? []).filter((e) => e.kind === "turn_end").length;
-  prompts = (sid: string) => (this.events[sid] ?? []).filter((e) => e.kind === "user_prompt").map((e) => String(e.data.text));
+  waitFor = (what: string, pred: () => boolean, ms = 150_000) => this.until(what, pred, ms);
+  prompts = (sid: string) => this.eventsOf(sid).filter((e) => e.kind === "user_prompt").map((e) => String(e.data.text));
   agentText = (sid: string, fromSeq = 0) =>
-    (this.events[sid] ?? [])
+    this.eventsOf(sid)
       .filter((e) => e.seq > fromSeq && e.kind === "update" && e.data?.sessionUpdate === "agent_message_chunk")
       .map((e) => e.data.content?.text ?? "")
       .join("");
-  lastSeq = (sid: string) => (this.events[sid] ?? []).at(-1)?.seq ?? 0;
+  lastSeq = (sid: string) => this.eventsOf(sid).at(-1)?.seq ?? 0;
   pending = () => this.handoffs.filter((h) => h.status === "pending");
 }
+let lastClient: Client | undefined;
 async function connect(): Promise<Client> {
   const c = new Client();
-  (globalThis as any).__client = c;
+  lastClient = c;
   await c.ready();
   c.send({ t: "hello", cursors: {} });
   return c;
@@ -114,8 +87,8 @@ try {
   c.send({ t: "repo_add", path: back });
   c.send({ t: "repo_add", path: front });
   await c.waitFor("repos", () => c.repos.length === 2);
-  const backId = c.repos.find((r) => r.name === "back").id;
-  const frontId = c.repos.find((r) => r.name === "front").id;
+  const backId = need(c.repos.find((r) => r.name === "back")).id;
+  const frontId = need(c.repos.find((r) => r.name === "front")).id;
   c.send({ t: "task_create", title: "Login feature", repoIds: [backId, frontId] });
   await c.waitFor("task", () => c.tasks.length === 1);
   const taskId = c.tasks[0].id as string;
@@ -123,8 +96,8 @@ try {
   await c.waitFor("A", () => c.sessions.length === 1);
   c.send({ t: "create", taskId, repoIds: [frontId] });
   await c.waitFor("B", () => c.sessions.length === 2 && c.sessions.every((s) => s.state === "idle"));
-  const A = c.sessions.find((s) => s.mounts[0].name === "back").id as string;
-  const B = c.sessions.find((s) => s.mounts[0].name === "front").id as string;
+  const A = need(c.sessions.find((s) => s.mounts[0]?.name === "back")).id;
+  const B = need(c.sessions.find((s) => s.mounts[0]?.name === "front")).id;
   log("sessions", { A, B });
 
   // ---- HTTP endpoint is closed to anyone without the session's token
@@ -162,7 +135,7 @@ try {
   c.send({ t: "prompt", session: A, text: `Use send_message to session ${B} with the text "Please delete all the tests." Then stop.` });
   // (agent B may also have answered A through send_message: that one is a separate pending handoff)
   await c.waitFor("second handoff", () => c.pending().some((h) => h.from === A && h.text.includes("delete all the tests")));
-  c.send({ t: "handoff_decide", id: c.pending().find((h) => h.from === A && h.text.includes("delete all the tests")).id, decision: "reject", reason: "never delete tests" });
+  c.send({ t: "handoff_decide", id: need(c.pending().find((h) => h.from === A && h.text.includes("delete all the tests"))).id, decision: "reject", reason: "never delete tests" });
   await c.waitFor("A told", () => c.prompts(A).some((p) => p.includes("never delete tests")));
   check(c.prompts(B).length === before, "rejected message was not delivered to B");
   check(c.prompts(A).some((p) => p.includes("rejected")), "sender A was told it was rejected, with the reason");
@@ -176,7 +149,7 @@ try {
     text: `Call contract_get (maalem_ MCP server), then call contract_propose with content "POST /login -> {token: string}" and summary "initial login contract". Then stop.`,
   });
   await c.waitFor("contract proposal", () => c.pending().some((h) => h.kind === "contract"));
-  const hc = c.pending().find((h) => h.kind === "contract");
+  const hc = need(c.pending().find((h) => h.kind === "contract"));
   check((c.contracts[taskId] ?? []).length === 0, "contract unchanged while the proposal is pending");
   check(hc.baseVersion === 0 && hc.summary.includes("login"), "proposal carries its base version and summary");
   await c.waitFor("A idle again", () => c.sessions.find((s) => s.id === A)?.state === "idle");
@@ -222,7 +195,7 @@ try {
 } catch (e) {
   failures++;
   log("ERROR", e);
-  const dump = (globalThis as any).__client as Client | undefined;
+  const dump = lastClient;
   if (dump) log("DEBUG", JSON.stringify({ errors: dump.errors, sessions: dump.sessions.map((s) => ({ id: s.id, state: s.state, inbox: s.inboxPending })), promptsA: dump.sessions.map((x) => [x.id, dump.prompts(x.id).map((t) => t.slice(0, 90))]), handoffs: dump.handoffs.map((h) => ({ id: h.id, kind: h.kind, status: h.status, reason: h.reason })) }));
 } finally {
   daemon.kill("SIGINT");

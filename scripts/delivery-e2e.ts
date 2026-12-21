@@ -4,7 +4,7 @@ import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdtempSync, writeFileSync, readFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import WebSocket from "ws";
+import { Wire, need } from "./lib/wire.js";
 
 const PORT = 4398;
 const root = mkdtempSync(path.join(os.tmpdir(), "maalem-delivery-"));
@@ -62,59 +62,27 @@ function startDaemon(): Promise<ChildProcess> {
 }
 const exited = (c: ChildProcess) => new Promise<void>((r) => (c.exitCode !== null ? r() : c.once("exit", () => r())));
 
-class Client {
-  events: Record<string, { seq: number; kind: string; data: any }[]> = {};
-  sessions: any[] = [];
-  repos: any[] = [];
-  tasks: any[] = [];
-  delivery: Record<string, any[]> = {};
-  files: Record<string, string[]> = {};
-  contents: Record<string, string> = {};
-  diffs: Record<string, { mount: string; diff: string }[]> = {};
-  errors: string[] = [];
-  ws: WebSocket;
+class Client extends Wire {
   constructor() {
-    this.ws = new WebSocket(`ws://127.0.0.1:${PORT}/ws`, { headers: { authorization: `Bearer ${readFileSync(path.join(dataDir, "owner.token"), "utf8").trim()}` } });
-    this.ws.on("message", (raw) => {
-      const m = JSON.parse(String(raw));
-      if (m.t === "sessions") this.sessions = m.list;
-      else if (m.t === "repos") this.repos = m.list;
-      else if (m.t === "tasks") this.tasks = m.list;
-      else if (m.t === "delivery") this.delivery[m.taskId] = m.items;
-      else if (m.t === "files") this.files[m.session] = m.files;
-      else if (m.t === "file") this.contents[`${m.session}\0${m.path}`] = m.content;
-      else if (m.t === "diff") this.diffs[m.session] = m.parts;
-      else if (m.t === "error") this.errors.push(m.message);
-      else if (m.t === "event") {
-        (this.events[m.session] ??= []).push(m.ev);
-        if (m.ev.kind === "permission") {
-          const o = m.ev.data.options.find((x: any) => x.kind === "allow_once") ?? m.ev.data.options[0];
-          this.send({ t: "permission", session: m.session, id: m.ev.data.id, optionId: o.optionId });
-        }
+    super({ port: PORT, token: readFileSync(path.join(dataDir, "owner.token"), "utf8").trim() });
+    this.onMessage = (m) => {
+      if (m.t === "event" && m.ev.kind === "permission") {
+        const options = (m.ev.data as { options: { kind: string; optionId: string }[] }).options;
+        const o = options.find((x) => x.kind === "allow_once") ?? options[0]!;
+        this.send({ t: "permission", session: m.session, id: (m.ev.data as { id: string }).id, optionId: o.optionId });
       }
-    });
+    };
   }
   ready() {
-    return new Promise<void>((r) => this.ws.once("open", () => r()));
+    return this.opened().then(() => {});
   }
-  send(o: unknown) {
-    this.ws.send(JSON.stringify(o));
-  }
-  async waitFor(what: string, pred: () => boolean, ms = 120_000) {
-    const end = Date.now() + ms;
-    while (Date.now() < end) {
-      if (pred()) return;
-      await new Promise((r) => setTimeout(r, 100));
-    }
-    throw new Error(`timeout waiting for: ${what}`);
-  }
+  waitFor = (what: string, pred: () => boolean, ms = 120_000) => this.until(what, pred, ms);
   async expectError(what: string, action: () => void, needle: string) {
     this.errors.length = 0;
     action();
     await this.waitFor(what, () => this.errors.length > 0, 15_000);
     check(this.errors[0]!.includes(needle), what, `(${this.errors[0]})`);
   }
-  turnEnds = (sid: string) => (this.events[sid] ?? []).filter((e) => e.kind === "turn_end").length;
 }
 async function connect(): Promise<Client> {
   const c = new Client();
@@ -131,8 +99,8 @@ try {
   c.send({ t: "repo_add", path: back });
   c.send({ t: "repo_add", path: front });
   await c.waitFor("repos", () => c.repos.length === 2);
-  const backId = c.repos.find((r) => r.name === "back").id as string;
-  const frontId = c.repos.find((r) => r.name === "front").id as string;
+  const backId = need(c.repos.find((r) => r.name === "back")).id;
+  const frontId = need(c.repos.find((r) => r.name === "front")).id;
   c.send({ t: "task_create", title: "Greeting", description: "", repoIds: [backId, frontId] });
   await c.waitFor("task", () => c.tasks.length === 1);
   const taskId = c.tasks[0].id as string;
@@ -144,11 +112,11 @@ try {
   await c.waitFor("front turn", () => c.turnEnds(F) >= 1);
   c.send({ t: "create", taskId, repoIds: [backId], prompt: "Create api.txt containing exactly: api. Do nothing else, do not commit." });
   await c.waitFor("back session", () => c.sessions.length === 2);
-  const B = c.sessions.find((s) => s.id !== F).id as string;
+  const B = need(c.sessions.find((s) => s.id !== F)).id;
   await c.waitFor("back turn", () => c.turnEnds(B) >= 1);
 
   const items = async () => {
-    c.delivery[taskId] = undefined as any;
+    c.delivery[taskId] = undefined;
     c.send({ t: "delivery_inspect", taskId });
     await c.waitFor("delivery", () => !!c.delivery[taskId]);
     return c.delivery[taskId]!;
@@ -218,7 +186,7 @@ try {
   // ---- 7. local merge path on a third session (back repo), conflict-free, then a conflicting one
   d.send({ t: "create", taskId, repoIds: [backId], prompt: "Create local.txt containing exactly: local. Do nothing else, do not commit." });
   await d.waitFor("third session", () => d.sessions.length === 3);
-  const L = d.sessions.find((s) => ![F, B].includes(s.id)).id as string;
+  const L = need(d.sessions.find((s) => ![F, B].includes(s.id))).id;
   await d.waitFor("third turn", () => d.turnEnds(L) >= 1);
   d.send({ t: "delivery_commit", session: L, mount: "back", message: "local feature" });
   await new Promise((r) => setTimeout(r, 1500));
