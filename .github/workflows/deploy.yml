@@ -35,6 +35,9 @@ env:
   AWS_REGION: gra
   AWS_DEFAULT_REGION: gra
   AWS_ENDPOINT_URL_S3: https://s3.gra.io.cloud.ovh.net
+  # Recent AWS clients add checksum headers that OVH's S3 refuses (InvalidRequest): only when the operation needs them
+  AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+  AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
   DOMAIN: maalem.dev
   MACHINE: maalem-1
 
