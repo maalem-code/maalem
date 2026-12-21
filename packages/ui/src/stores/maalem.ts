@@ -9,6 +9,7 @@ import { createBrowse } from "./slices/browse";
 import { createGovernance } from "./slices/governance";
 import { createReview } from "./slices/review";
 import { createTasks } from "./slices/tasks";
+import { createWorkspaces } from "./slices/workspaces";
 import { createSettings } from "./slices/settings";
 import type { RelayDaemonInfo, RelayLinkStatus, RelayUserInfo } from "@maalem/protocol";
 import { createSessionLog } from "@/lib/sessionlog";
@@ -34,21 +35,18 @@ export const useMaalem = defineStore("maalem", () => {
   const log = createSessionLog();
   const { events, lastTurnEnd, cursors } = log;
   const diffs = ref<Record<string, { mount: string; diff: string; status: string }[]>>({});
-  const repos = ref<RepoInfo[]>([]);
-  /** The daemon has told us its workspaces at least once (an empty list before that does not mean "none"). */
-  const workspacesLoaded = ref(false);
   /** Sessions an agent kept on the daemon's machine, by agent id (admin only). */
   const externalSessions = ref<Record<string, { sessions: ExternalSession[]; error?: string; loading: boolean }>>({});
   // workspaces: a named set of repositories; the sidebar, tasks and new sessions are scoped to the current one
-  const workspaces = ref<WorkspaceInfo[]>([]);
   // The workspace belongs to the window, as in VS Code: the address (?w=) wins, then this tab's own choice,
   // then the last one used anywhere (which only seeds a new window).
-  const workspaceId = ref<string | null>(new URLSearchParams(location.search).get("w") ?? sessionStorage.getItem("maalem.workspace") ?? localStorage.getItem("maalem.workspace"));
-  const workspace = computed(() => workspaces.value.find((w) => w.id === workspaceId.value) ?? workspaces.value[0]);
-  const wsRepos = computed(() => (workspace.value?.repoIds ?? []).map((id) => repos.value.find((r) => r.id === id)).filter((r): r is RepoInfo => !!r));
+  const { repos, workspaces, workspacesLoaded, workspaceId, workspace, wsRepos, createWorkspace, setWorkspaces, renameWorkspace, deleteWorkspace, addWorkspaceRepo, removeWorkspaceRepo, listDirs, addRepo, removeRepo } = createWorkspaces({
+    send,
+    // The address (?w=) wins, then this tab's own choice, then the last one used anywhere (which only seeds a new window).
+    initial: new URLSearchParams(location.search).get("w") ?? sessionStorage.getItem("maalem.workspace") ?? localStorage.getItem("maalem.workspace"),
+  });
   const { tasks, handoffs, delivery, contracts, wsTasks, taskOf, createTask, updateTask, deleteTask, setSessionTask, setTaskOrder, pendingHandoffs, decideHandoff, saveContract, inspectDelivery, deliver, setTasks, setHandoffs, setDelivery, setContract } = createTasks({ send, workspace });
   const wsSessions = computed(() => sessions.value.filter((s) => s.workspaceId === workspace.value?.id));
-  let wantedName: string | null = null;
   watch(workspace, (w) => (document.title = w ? `${w.name} — Maalem` : "Maalem"), { immediate: true });
 
   // keep a selected session that belongs to the current workspace
@@ -260,12 +258,9 @@ export const useMaalem = defineStore("maalem", () => {
         quota.value = msg.pools;
         break;
       case "workspaces":
-        workspaces.value = msg.list;
-        workspacesLoaded.value = true;
-        if (wantedName) {
-          const made = msg.list.find((w) => w.name === wantedName);
+        {
+          const made = setWorkspaces(msg.list);
           if (made) {
-            wantedName = null;
             openWorkspace(made.id);
             view.value = { kind: "workspace" };
           }
@@ -471,17 +466,6 @@ export const useMaalem = defineStore("maalem", () => {
     if (selectedId.value && sessions.value.find((s) => s.id === selectedId.value)?.workspaceId !== id) selectedId.value = null;
     if (view.value.kind === "task") view.value = { kind: "session" };
   }
-  function createWorkspace(name: string) {
-    wantedName = name;
-    send({ t: "workspace_create", name });
-  }
-  const renameWorkspace = (id: string, name: string) => send({ t: "workspace_rename", id, name });
-  const deleteWorkspace = (id: string) => send({ t: "workspace_delete", id });
-  const addWorkspaceRepo = (id: string, o: { repoId?: string; path?: string }) => send({ t: "workspace_add_repo", id, ...o });
-  const removeWorkspaceRepo = (id: string, repoId: string) => send({ t: "workspace_remove_repo", id, repoId });
-  const listDirs = (path?: string) => send({ t: "dir_list", path });
-  const addRepo = (path: string) => send({ t: "repo_add", path });
-  const removeRepo = (id: string) => send({ t: "repo_remove", id });
   /** "Login [back+front]" style label for a session id. */
   const sessionLabel = (id?: string) => {
     const s = sessions.value.find((x) => x.id === id);
