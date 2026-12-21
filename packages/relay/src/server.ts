@@ -6,7 +6,7 @@ import { parseCookies, safeEqual, sha256, sign, verify } from "./crypto.js";
 import type { GithubOAuth } from "./github.js";
 import { Hub, type Conn } from "./hub.js";
 import { iceFor } from "./turn.js";
-import { page } from "./pages.js";
+import { GITHUB_MARK, page } from "./pages.js";
 import { UiFiles } from "./ui.js";
 import { Pairing } from "./pairing.js";
 import type { RelayStore, UserDoc } from "./store.js";
@@ -117,7 +117,7 @@ export function startRelayServer(o: { config: RelayConfig; store: RelayStore; gi
           if (index) return new Response(index, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
           return u
             ? page("Maalem", `<p>Signed in as <b>${esc(u.login)}</b>.</p><div id="app"></div><form method="post" action="/auth/logout"><button>Sign out</button></form><script type="module" src="/app.js"></script>`)
-            : page("Maalem", `<p>Sign in to find your daemons and their sessions from your phone.</p><p><a class="btn" href="/auth/github">Sign in with GitHub</a></p>`);
+            : page("Sign in", `<p class="tag">Supervise your coding agents, from anywhere.</p><p>Sign in to find your daemons and their sessions from your phone.</p><p class="cta"><a class="btn" href="/auth/github">${GITHUB_MARK}Sign in with GitHub</a></p>`);
         }
         if (p === "/pair" && req.method === "GET") {
           const code = url.searchParams.get("code") ?? "";
