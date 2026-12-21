@@ -22,7 +22,7 @@ try {
   const got: string[] = [];
   const re = new Reassembler();
   let daemon!: DaemonRtcPeer;
-  const attached: any[] = [];
+  const attached: { send(data: string): void; on(event: "message", fn: (b: Buffer) => void): void }[] = [];
   const inbound: string[] = [];
   const toDaemon = (m: RtcSignal) => void daemon.signal(m);
   const dc = page.createDataChannel(RTC_CHANNEL);

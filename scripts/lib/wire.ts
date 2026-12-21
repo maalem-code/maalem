@@ -1,4 +1,4 @@
-import type { ClientMessage, ContractVersion, DeliveryItem, ExtensionSummary, AgentSummary, HandoffInfo, RepoInfo, ReviewComment, ServerMessage, SessionEvent, SessionSummary, TaskInfo, UserInfo, WorkspaceInfo, ApprovalRule, CheckDef, Recipe } from "../../packages/protocol/src/index.js";
+import type { ClientMessage, ContractVersion, DeliveryItem, SessionLink, ExtensionSummary, AgentSummary, HandoffInfo, RepoInfo, ReviewComment, ServerMessage, SessionEvent, SessionSummary, TaskInfo, UserInfo, WorkspaceInfo, ApprovalRule, CheckDef, Recipe } from "../../packages/protocol/src/index.js";
 import WebSocket from "ws";
 
 type Msg<T extends ServerMessage["t"]> = Extract<ServerMessage, { t: T }>;
@@ -19,6 +19,9 @@ export class Wire {
   events: Record<string, LooseEvent[]> = {};
   comments: Record<string, ReviewComment[]> = {};
   handoffs: HandoffInfo[] = [];
+  links: SessionLink[] = [];
+  /** The last `history` message (Claude sessions kept outside Maalem). */
+  history?: Msg<"history">;
   recipes: Recipe[] = [];
   tasks: TaskInfo[] = [];
   workspaces: WorkspaceInfo[] = [];
@@ -73,6 +76,8 @@ export class Wire {
       case "sessions": this.sessions = m.list; break;
       case "comments": this.comments[m.session] = m.list; break;
       case "handoffs": this.handoffs = m.list; break;
+      case "links": this.links = m.list; break;
+      case "history": this.history = m; break;
       case "recipes": this.recipes = m.list; break;
       case "tasks": this.tasks = m.list; break;
       case "workspaces": this.workspaces = m.list; break;

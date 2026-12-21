@@ -262,7 +262,7 @@ try {
   p.send({ t: "create", workspaceId: ws.id, racers: [{ agent: "scripted" }, { agent: "scripted" }] });
   await p.until("race without prompt refused", () => p.errors.length > 0);
   check(p.sessions.length === nSessions + 2, "a race without a prompt is refused and starts nothing", p.errors[0] ?? "");
-  const [keep, drop] = racers as any[];
+  const [keep, drop] = racers as [(typeof racers)[number], (typeof racers)[number]];
   p.send({ t: "race_keep", session: keep.id });
   await p.until("race decided", () => p.sessions.length === nSessions + 1);
   check(!p.sessions.some((x) => x.id === drop.id) && p.sessions.find((x) => x.id === keep.id)?.raceId === undefined && gone(drop.cwd), "keeping one removes the other and its worktree", JSON.stringify({ dropGone: !p.sessions.some((x) => x.id === drop.id), race: p.sessions.find((x) => x.id === keep.id)?.raceId, dir: gone(drop.cwd) }));
@@ -286,7 +286,7 @@ try {
   const reviewer = p.sessions.find((x) => x.reviewOf === author)!.id;
   await p.until("reviewer done", () => p.turnEnds(reviewer) === 1);
   await p.until("comments", () => (p.comments?.[author] ?? []).length > 0);
-  const proposed = p.comments[author] as any[];
+  const proposed = p.comments[author] ?? [];
   check(proposed.length === 1 && proposed[0].status === "proposed" && proposed[0].author === `agent:${reviewer}` && proposed[0].path === "rv/z.txt" && proposed[0].lineText === "review me please", "the reviewer's comment is stored as proposed, authored by the agent, anchored on the diff", JSON.stringify(proposed));
   check(p.said(reviewer).includes("ok: Recorded") && p.said(reviewer).includes("error: ") && p.said(reviewer).includes("not a file of the diff"), "a comment outside the diff is refused to the reviewer", p.said(reviewer));
   check(!!p.sessions.find((x) => x.id === reviewer)?.reviewOf, "the reviewer is a session of its own, marked as a reviewer");

@@ -25,7 +25,9 @@ git(repo, "add", ".");
 git(repo, "commit", "-q", "-m", "init");
 const repoRoot = git(repo, "rev-parse", "--show-toplevel");
 
-function startDaemon(extra: Record<string, string> = {}): Promise<ChildProcess> {
+/** The daemon process with everything it printed so far. */
+type Daemon = ChildProcess & { out?: string };
+function startDaemon(extra: Record<string, string> = {}): Promise<Daemon> {
   const child = spawn("bun", ["packages/daemon/src/main.ts"], { env: { ...process.env, PORT: String(PORT), MAALEM_DATA: dataDir, MAALEM_OWNER: "Lionel", ...extra }, stdio: ["ignore", "pipe", "pipe"] });
   child.stderr!.on("data", (d) => process.stderr.write(`  [daemon] ${d}`));
   return new Promise((resolve, reject) => {
@@ -33,7 +35,7 @@ function startDaemon(extra: Record<string, string> = {}): Promise<ChildProcess> 
     let out = "";
     child.stdout!.on("data", (d) => {
       out += d;
-      (child as any).out = out;
+      (child as Daemon).out = out;
       if (out.includes("maalem daemon")) (clearTimeout(timer), resolve(child));
     });
   });
@@ -61,7 +63,7 @@ try {
   const tokenFile = path.join(dataDir, "owner.token");
   const ownerToken = readFileSync(tokenFile, "utf8").trim();
   check(existsSync(tokenFile) && (statSync(tokenFile).mode & 0o777) === 0o600, "owner token written to a 0600 file");
-  const banner = (daemon as any).out as string;
+  const banner = daemon.out ?? "";
   check(banner.includes(`#token=${ownerToken}`), "the login link is printed once at first start");
 
   // ---- 2. HTTP: everything but the static bundle needs a login
@@ -77,7 +79,7 @@ try {
   const setCookie = ok.headers.get("set-cookie") ?? "";
   check(ok.status === 200 && /HttpOnly/.test(setCookie) && /SameSite=Strict/.test(setCookie) && !/Secure/.test(setCookie), "login sets an HttpOnly SameSite=Strict cookie", setCookie.replace(ownerToken, "…"));
   const cookie = setCookie.split(";")[0]!;
-  check(((await (await fetch(`${base}/api/me`, { headers: { cookie } })).json()) as any).user.name === "Lionel", "cookie identifies the owner");
+  check(((await (await fetch(`${base}/api/me`, { headers: { cookie } })).json()) as { user: { name: string } }).user.name === "Lionel", "cookie identifies the owner");
   check((await post("/api/login", { token: ownerToken }, { "x-forwarded-proto": "https" })).headers.get("set-cookie")!.includes("Secure"), "behind HTTPS the cookie is Secure");
 
   // ---- 3. WebSocket
@@ -172,7 +174,7 @@ try {
   await stop(daemon);
   daemon = await startDaemon();
   check((await fetch(`${base}/api/me`, { headers: { authorization: `Bearer ${ownerToken}` } })).status === 200, "accounts and tokens survive a restart");
-  check(!(daemon as any).out.includes("first start"), "no second bootstrap");
+  check(!(daemon.out ?? "").includes("first start"), "no second bootstrap");
   const l2 = new Client({ token: ownerToken });
   await l2.opened();
   await l2.waitFor("me", () => !!l2.me!);

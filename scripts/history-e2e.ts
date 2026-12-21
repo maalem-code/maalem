@@ -6,7 +6,7 @@ import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import WebSocket from "ws";
+import { Wire, need } from "./lib/wire.js";
 
 const PORT = 4398;
 const root = mkdtempSync(path.join(os.tmpdir(), "maalem-history-"));
@@ -32,20 +32,16 @@ await new Promise<void>((resolve, reject) => {
   daemon.stdout!.on("data", (d) => String(d).includes("maalem daemon") && (clearTimeout(timer), resolve()));
 });
 
-const ws = new WebSocket(`ws://127.0.0.1:${PORT}/ws`, { headers: { authorization: `Bearer ${readFileSync(path.join(dataDir, "owner.token"), "utf8").trim()}` } });
-const events: Record<string, { seq: number; kind: string; data: any }[]> = {};
-let sessions: any[] = [], workspaces: any[] = [], links: any[] = [], history: any;
+const wire = new Wire({ port: PORT, token: readFileSync(path.join(dataDir, "owner.token"), "utf8").trim() });
+const ws = wire.ws;
+const events = wire.events;
+let sessions = wire.sessions, workspaces = wire.workspaces, links = wire.links;
+let history = wire.history;
 const errors: string[] = [];
-ws.on("message", (raw) => {
-  const m = JSON.parse(String(raw));
-  if (m.t === "sessions") sessions = m.list;
-  else if (m.t === "workspaces") workspaces = m.list;
-  else if (m.t === "links") links = m.list;
-  else if (m.t === "history") history = m;
-  else if (m.t === "error") (errors.push(m.message), log("daemon error:", m.message));
-  else if (m.t === "event") (events[m.session] ??= []).push(m.ev);
-  else if (m.t === "events") (events[m.session] ??= []).push(...m.list);
-});
+wire.onMessage = (m) => {
+  sessions = wire.sessions; workspaces = wire.workspaces; links = wire.links; history = wire.history;
+  if (m.t === "error") (errors.push(m.message), log("daemon error:", m.message));
+};
 const send = (o: unknown) => ws.send(JSON.stringify(o));
 const waitFor = async (what: string, pred: () => boolean, ms = 120_000) => {
   const end = Date.now() + ms;
@@ -78,18 +74,19 @@ try {
   log("== phase 2: the history lists it (with Maalem's flags)");
   send({ t: "history_list", agent: "claude-code" });
   await waitFor("history", () => !!history);
-  check(!history.error, "history has no error", history.error ?? "");
-  const found = history.sessions.find((s: any) => s.cwd.endsWith(path.basename(a.cwd)));
-  check(!!found, "session A is in Claude's history", `(${history.sessions.length} sessions listed)`);
+  const hist = need(history, "the history message");
+  check(!hist.error, "history has no error", hist.error ?? "");
+  const found = hist.sessions.find((s) => s.cwd.endsWith(path.basename(a.cwd)));
+  check(!!found, "session A is in Claude's history", `(${hist.sessions.length} sessions listed)`);
   check(found?.maalemSession === a.id, "it is flagged as already in Maalem");
   check(found?.inMaalem === true, "its folder is recognised as a Maalem worktree");
   check(typeof found?.title === "string" && found.title.length > 0, "it has a title", found?.title ?? "");
-  const external = found.id as string;
+  const external = need(found, "session A in the history").id;
 
   log("== phase 3: session B adopts it in another worktree and still knows the word");
   send({ t: "create", workspaceId: w.id, adopt: external });
   await waitFor("session B", () => sessions.length === 2);
-  const b = sessions.find((s) => s.id !== a.id);
+  const b = need(sessions.find((s) => s.id !== a.id));
   await waitFor("B idle", () => sessions.find((s) => s.id === b.id)?.state === "idle");
   check((events[b.id] ?? []).some((e) => e.kind === "adopted" && e.data.externalId === external), "B records that it adopted the session");
   check(!(events[b.id] ?? []).some((e) => e.kind === "context_lost"), "the agent restored the context (no context_lost)");

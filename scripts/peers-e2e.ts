@@ -5,7 +5,7 @@ import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import WebSocket from "ws";
+import { Wire } from "./lib/wire.js";
 
 const PORT = 4397;
 const root = mkdtempSync(path.join(os.tmpdir(), "maalem-peers-"));
@@ -31,20 +31,16 @@ await new Promise<void>((resolve, reject) => {
   daemon.stdout!.on("data", (d) => String(d).includes("maalem daemon") && (clearTimeout(timer), resolve()));
 });
 
-const ws = new WebSocket(`ws://127.0.0.1:${PORT}/ws`, { headers: { authorization: `Bearer ${readFileSync(path.join(dataDir, "owner.token"), "utf8").trim()}` } });
-const events: Record<string, { seq: number; kind: string; data: any }[]> = {};
-let sessions: any[] = [], workspaces: any[] = [], links: any[] = [], handoffs: any[] = [];
+const wire = new Wire({ port: PORT, token: readFileSync(path.join(dataDir, "owner.token"), "utf8").trim() });
+const ws = wire.ws;
+const events = wire.events;
+let sessions = wire.sessions, workspaces = wire.workspaces, links = wire.links, handoffs = wire.handoffs;
+
 const errors: string[] = [];
-ws.on("message", (raw) => {
-  const m = JSON.parse(String(raw));
-  if (m.t === "sessions") sessions = m.list;
-  else if (m.t === "workspaces") workspaces = m.list;
-  else if (m.t === "links") links = m.list;
-  else if (m.t === "handoffs") handoffs = m.list;
-  else if (m.t === "error") (errors.push(m.message), log("daemon error:", m.message));
-  else if (m.t === "event") (events[m.session] ??= []).push(m.ev);
-  else if (m.t === "events") (events[m.session] ??= []).push(...m.list);
-});
+wire.onMessage = (m) => {
+  sessions = wire.sessions; workspaces = wire.workspaces; links = wire.links; handoffs = wire.handoffs;
+  if (m.t === "error") (errors.push(m.message), log("daemon error:", m.message));
+};
 const send = (o: unknown) => ws.send(JSON.stringify(o));
 const waitFor = async (what: string, pred: () => boolean, ms = 120_000) => {
   const end = Date.now() + ms;
