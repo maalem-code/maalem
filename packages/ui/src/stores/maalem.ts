@@ -8,6 +8,7 @@ import { RtcSocket } from "@/lib/rtcsocket";
 import { createBrowse } from "./slices/browse";
 import { createGovernance } from "./slices/governance";
 import { createReview } from "./slices/review";
+import { createTasks } from "./slices/tasks";
 import { createSettings } from "./slices/settings";
 import type { RelayDaemonInfo, RelayLinkStatus, RelayUserInfo } from "@maalem/protocol";
 import { createSessionLog } from "@/lib/sessionlog";
@@ -34,14 +35,10 @@ export const useMaalem = defineStore("maalem", () => {
   const { events, lastTurnEnd, cursors } = log;
   const diffs = ref<Record<string, { mount: string; diff: string; status: string }[]>>({});
   const repos = ref<RepoInfo[]>([]);
-  const handoffs = ref<HandoffInfo[]>([]);
   /** The daemon has told us its workspaces at least once (an empty list before that does not mean "none"). */
   const workspacesLoaded = ref(false);
   /** Sessions an agent kept on the daemon's machine, by agent id (admin only). */
   const externalSessions = ref<Record<string, { sessions: ExternalSession[]; error?: string; loading: boolean }>>({});
-  const delivery = ref<Record<string, DeliveryItem[]>>({});
-  const contracts = ref<Record<string, ContractVersion[]>>({});
-  const tasks = ref<TaskInfo[]>([]);
   // workspaces: a named set of repositories; the sidebar, tasks and new sessions are scoped to the current one
   const workspaces = ref<WorkspaceInfo[]>([]);
   // The workspace belongs to the window, as in VS Code: the address (?w=) wins, then this tab's own choice,
@@ -49,8 +46,8 @@ export const useMaalem = defineStore("maalem", () => {
   const workspaceId = ref<string | null>(new URLSearchParams(location.search).get("w") ?? sessionStorage.getItem("maalem.workspace") ?? localStorage.getItem("maalem.workspace"));
   const workspace = computed(() => workspaces.value.find((w) => w.id === workspaceId.value) ?? workspaces.value[0]);
   const wsRepos = computed(() => (workspace.value?.repoIds ?? []).map((id) => repos.value.find((r) => r.id === id)).filter((r): r is RepoInfo => !!r));
+  const { tasks, handoffs, delivery, contracts, wsTasks, taskOf, createTask, updateTask, deleteTask, setSessionTask, setTaskOrder, pendingHandoffs, decideHandoff, saveContract, inspectDelivery, deliver, setTasks, setHandoffs, setDelivery, setContract } = createTasks({ send, workspace });
   const wsSessions = computed(() => sessions.value.filter((s) => s.workspaceId === workspace.value?.id));
-  const wsTasks = computed(() => tasks.value.filter((t) => t.workspaceId === workspace.value?.id));
   let wantedName: string | null = null;
   watch(workspace, (w) => (document.title = w ? `${w.name} — Maalem` : "Maalem"), { immediate: true });
 
@@ -236,7 +233,7 @@ export const useMaalem = defineStore("maalem", () => {
         if (msg.userId === me.value?.id) void login(msg.token);
         break;
       case "delivery":
-        delivery.value[msg.taskId] = msg.items;
+        setDelivery(msg.taskId, msg.items);
         break;
       case "rules":
         rules.value = msg.list;
@@ -254,10 +251,10 @@ export const useMaalem = defineStore("maalem", () => {
         externalSessions.value = { ...externalSessions.value, [msg.agent]: { sessions: msg.sessions, ...(msg.error ? { error: msg.error } : {}), loading: false } };
         break;
       case "handoffs":
-        handoffs.value = msg.list;
+        setHandoffs(msg.list);
         break;
       case "contract":
-        contracts.value[msg.taskId] = msg.versions;
+        setContract(msg.taskId, msg.versions);
         break;
       case "quota":
         quota.value = msg.pools;
@@ -278,7 +275,7 @@ export const useMaalem = defineStore("maalem", () => {
         repos.value = msg.list;
         break;
       case "tasks":
-        tasks.value = msg.list;
+        setTasks(msg.list);
         if (view.value.kind === "task" && !msg.list.some((t) => t.id === (view.value as { id: string }).id)) view.value = { kind: "session" };
         break;
       case "comments":
@@ -485,13 +482,6 @@ export const useMaalem = defineStore("maalem", () => {
   const listDirs = (path?: string) => send({ t: "dir_list", path });
   const addRepo = (path: string) => send({ t: "repo_add", path });
   const removeRepo = (id: string) => send({ t: "repo_remove", id });
-  const createTask = (title: string, description: string, repoIds: string[]) => send({ t: "task_create", title, description, repoIds, workspaceId: workspace.value?.id });
-  const updateTask = (id: string, patch: { title?: string; description?: string; status?: "open" | "done"; repoIds?: string[] }) => send({ t: "task_update", id, ...patch });
-  const deleteTask = (id: string) => send({ t: "task_delete", id });
-  const setSessionTask = (session: string, taskId: string | null) => send({ t: "session_task", session, taskId });
-  const pendingHandoffs = computed(() => handoffs.value.filter((h) => h.status === "pending"));
-  const decideHandoff = (id: string, decision: "approve" | "reject", o: { text?: string; reason?: string } = {}) => send({ t: "handoff_decide", id, decision, ...o });
-  const saveContract = (taskId: string, content: string, summary: string, notify: boolean) => send({ t: "contract_save", taskId, content, summary: summary || undefined, notify });
   /** "Login [back+front]" style label for a session id. */
   const sessionLabel = (id?: string) => {
     const s = sessions.value.find((x) => x.id === id);
@@ -522,10 +512,6 @@ export const useMaalem = defineStore("maalem", () => {
       send("session" in scope ? { t: "search", session: scope.session, id, ...o } : { t: "repo_search", repo: scope.repo, id, ...o }),
     );
   }
-  const inspectDelivery = (taskId: string) => send({ t: "delivery_inspect", taskId });
-  const setTaskOrder = (taskId: string, order: string[]) => send({ t: "task_order", taskId, order });
-  const deliver = (m: Extract<ClientMessage, { t: `delivery_${string}` }>) => send(m);
-  const taskOf = (taskId?: string) => tasks.value.find((t) => t.id === taskId);
   function prompt(text: string) {
     if (selectedId.value) send({ t: "prompt", session: selectedId.value, text });
   }
