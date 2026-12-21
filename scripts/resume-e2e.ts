@@ -5,7 +5,7 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { mkdtempSync, readFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import WebSocket from "ws";
+import { Wire } from "./lib/wire.js";
 
 const repo = process.argv[2];
 if (!repo) throw new Error("usage: resume-e2e.ts <git-repo-path>");
@@ -39,51 +39,31 @@ function startDaemon(): Promise<ChildProcess> {
 }
 const exited = (c: ChildProcess) => new Promise<void>((r) => (c.exitCode !== null ? r() : c.once("exit", () => r())));
 
-class Client {
-  events: Record<string, { seq: number; kind: string; data: any }[]> = {};
-  sessions: any[] = [];
-  diffs: Record<string, string> = {};
-  ws: WebSocket;
+class Client extends Wire {
   autoApprove = true;
   constructor() {
-    this.ws = new WebSocket(`ws://127.0.0.1:${PORT}/ws`, { headers: { authorization: `Bearer ${readFileSync(path.join(dataDir, "owner.token"), "utf8").trim()}` } });
-    this.ws.on("message", (raw) => {
-      const m = JSON.parse(String(raw));
-      if (m.t === "sessions") this.sessions = m.list;
-      else if (m.t === "diff") this.diffs[m.session] = m.parts.map((p: any) => p.diff).join("");
-      else if (m.t === "error") log("daemon error:", m.message);
-      else if (m.t === "events") (this.events[m.session] ??= []).push(...m.list); // the replay arrives in batches
-      else if (m.t === "event") {
-        (this.events[m.session] ??= []).push(m.ev);
-        if (m.ev.kind === "permission" && this.autoApprove) {
-          const o = m.ev.data.options.find((x: any) => x.kind === "allow_once") ?? m.ev.data.options[0];
-          this.send({ t: "permission", session: m.session, id: m.ev.data.id, optionId: o.optionId });
-        }
+    super({ port: PORT, token: readFileSync(path.join(dataDir, "owner.token"), "utf8").trim() });
+    this.onMessage = (m) => {
+      if (m.t === "error") log("daemon error:", m.message);
+      if (m.t === "event" && m.ev.kind === "permission" && this.autoApprove) {
+        const options = (m.ev.data as { options: { kind: string; optionId: string }[] }).options;
+        const o = options.find((x) => x.kind === "allow_once") ?? options[0]!;
+        this.send({ t: "permission", session: m.session, id: (m.ev.data as { id: string }).id, optionId: o.optionId });
       }
-    });
+    };
   }
   ready() {
-    return new Promise<void>((r) => this.ws.once("open", () => r()));
+    return this.opened().then(() => {});
   }
-  send(o: unknown) {
-    this.ws.send(JSON.stringify(o));
-  }
-  async waitFor(what: string, pred: () => boolean, ms = 120_000) {
-    const end = Date.now() + ms;
-    while (Date.now() < end) {
-      if (pred()) return;
-      await new Promise((r) => setTimeout(r, 100));
-    }
-    throw new Error(`timeout waiting for: ${what}`);
-  }
+  waitFor = (what: string, pred: () => boolean, ms = 120_000) => this.until(what, pred, ms);
   has(sid: string, kind: string, after = 0) {
-    return (this.events[sid] ?? []).some((e) => e.seq > after && e.kind === kind);
+    return this.eventsOf(sid).some((e) => e.seq > after && e.kind === kind);
   }
   last(sid: string) {
-    return (this.events[sid] ?? []).at(-1)?.seq ?? 0;
+    return this.eventsOf(sid).at(-1)?.seq ?? 0;
   }
   agentText(sid: string, after: number) {
-    return (this.events[sid] ?? [])
+    return this.eventsOf(sid)
       .filter((e) => e.seq > after && e.kind === "update" && e.data.sessionUpdate === "agent_message_chunk")
       .map((e) => e.data.content?.text ?? "")
       .join("");

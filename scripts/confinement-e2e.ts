@@ -4,7 +4,7 @@ import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync, existsSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import WebSocket from "ws";
+import { Wire, need } from "./lib/wire.js";
 import { detectEngine } from "../packages/daemon/src/confine.js";
 import { PROTOCOL_VERSION } from "../packages/protocol/src/index.js";
 
@@ -38,36 +38,18 @@ await new Promise<void>((resolve, reject) => {
 });
 const token = readFileSync(path.join(dataDir, "owner.token"), "utf8").trim();
 
-class Page {
-  ws = new WebSocket(`ws://127.0.0.1:${PORT}/ws`, { headers: { authorization: `Bearer ${token}` } });
-  sessions: any[] = [];
-  workspaces: any[] = [];
-  events: Record<string, any[]> = {};
-  errors: string[] = [];
+class Page extends Wire {
   constructor() {
-    this.ws.on("message", (raw) => {
-      const m = JSON.parse(String(raw));
-      if (m.t === "sessions") this.sessions = m.list;
-      if (m.t === "workspaces") this.workspaces = m.list;
-      if (m.t === "error") this.errors.push(m.message);
-      if (m.t === "events") this.events[m.session] = m.list; // replay after `hello`: the events written while the session was being created
-      if (m.t === "event") {
-        (this.events[m.session] ??= []).push(m.ev);
-        if (m.ev.kind === "permission") this.send({ t: "permission", session: m.session, id: m.ev.data.id, optionId: m.ev.data.options[0].optionId });
+    super({ port: PORT, token });
+    this.onMessage = (m) => {
+      if (m.t === "event" && m.ev.kind === "permission") {
+        const options = (m.ev.data as { options: { optionId: string }[] }).options;
+        this.send({ t: "permission", session: m.session, id: (m.ev.data as { id: string }).id, optionId: options[0]!.optionId });
       }
-    });
+    };
   }
-  opened = () => new Promise<void>((r) => this.ws.once("open", () => r()));
-  send = (o: unknown) => this.ws.send(JSON.stringify(o));
-  until = async (what: string, f: () => boolean, ms = 20_000) => {
-    const end = Date.now() + ms;
-    while (!f()) {
-      if (Date.now() > end) throw new Error(`timeout waiting for: ${what}`);
-      await new Promise((r) => setTimeout(r, 50));
-    }
-  };
-  said = (sid: string) => (this.events[sid] ?? []).filter((e) => e.kind === "update" && e.data.sessionUpdate === "agent_message_chunk").map((e) => e.data.content.text).join("");
-  turns = (sid: string) => (this.events[sid] ?? []).filter((e) => e.kind === "turn_end").length;
+  said = (sid: string) => this.eventsOf(sid).filter((e) => e.kind === "update" && e.data.sessionUpdate === "agent_message_chunk").map((e) => e.data.content.text).join("");
+  turns = (sid: string) => this.turnEnds(sid);
 }
 
 try {
@@ -86,9 +68,9 @@ try {
     const known = new Set(p.sessions.map((s) => s.id));
     p.send({ t: "create", workspaceId: ws.id, agent: "scripted" });
     await p.until("session", () => p.sessions.length === n + 1 && p.sessions.find((s) => !known.has(s.id))?.state === "idle");
-    return p.sessions.find((s) => !known.has(s.id));
+    return need(p.sessions.find((s) => !known.has(s.id)));
   };
-  const probe = async (s: any, what: string) => {
+  const probe = async (s: { id: string }, what: string) => {
     const n = p.turns(s.id);
     p.send({ t: "prompt", session: s.id, text: `probe ${what}` });
     await p.until("probe turn", () => p.turns(s.id) === n + 1 && p.sessions.find((x) => x.id === s.id)?.state === "idle");
