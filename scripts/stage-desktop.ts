@@ -31,6 +31,8 @@ run(["bun", "build", "packages/daemon/src/main.ts", "--target=bun", `--external=
 const pin = JSON.parse(readFileSync(path.join(root, "extensions/claude-code/package.json"), "utf8")).dependencies[ADAPTER] as string;
 writeFileSync(path.join(stage, "daemon/package.json"), JSON.stringify({ name: "maalem-daemon-runtime", private: true, dependencies: { [ADAPTER]: pin } }));
 run(["bun", "install", "--production", "--ignore-scripts"], path.join(stage, "daemon"));
+// The adapter is started by its path, never through a command of `.bin`. Those links break once the app is packed (macOS `xattr` and codesign choke on them).
+rmSync(path.join(stage, "daemon/node_modules/.bin"), { recursive: true, force: true });
 
 // 3. the UI and the runtime
 cpSync(path.join(root, "packages/ui/dist"), path.join(stage, "ui"), { recursive: true });
