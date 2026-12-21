@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PageShell from "./PageShell.vue";
 import { CheckCircle2, History, RotateCcw, Trash2 } from "@lucide/vue";
 import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
@@ -40,12 +41,13 @@ const confirmDelete = ref(false);
 </script>
 
 <template>
-  <div v-if="task" class="h-full overflow-y-auto p-6">
-    <div class="mx-auto flex max-w-3xl flex-col gap-5">
-      <div class="flex items-center gap-2">
-        <Input v-model="title" class="h-9 text-lg font-semibold" @blur="saveText" @keydown.enter="($event.target as HTMLInputElement).blur()" />
-        <Badge :variant="task.status === 'done' ? 'secondary' : 'outline'">{{ task.status === "done" ? t("taskView.done") : t("taskView.open") }}</Badge>
-      </div>
+  <PageShell v-if="task">
+    <template #title>
+      <Input v-model="title" class="h-8 min-w-0 flex-1 border-transparent bg-transparent px-1 text-base font-semibold shadow-none hover:border-input focus-visible:border-input" @blur="saveText" @keydown.enter="($event.target as HTMLInputElement).blur()" />
+    </template>
+    <template #actions>
+      <Badge :variant="task.status === 'done' ? 'secondary' : 'outline'">{{ task.status === "done" ? t("taskView.done") : t("taskView.open") }}</Badge>
+    </template>
       <Textarea v-model="description" rows="3" :placeholder="t('taskView.descriptionPlaceholder')" class="text-sm" @blur="saveText" />
 
       <section class="flex flex-col gap-2">
@@ -106,6 +108,5 @@ const confirmDelete = ref(false);
           <Button size="sm" variant="ghost" @click="confirmDelete = false">{{ t("common.cancel") }}</Button>
         </template>
       </div>
-    </div>
-  </div>
+  </PageShell>
 </template>

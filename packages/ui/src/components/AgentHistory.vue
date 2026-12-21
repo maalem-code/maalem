@@ -1,7 +1,8 @@
 <script setup lang="ts">
+import PageShell from "./PageShell.vue";
 import type { ExternalSession, LinkKind } from "@maalem/protocol";
 import { LINK_KINDS } from "@maalem/protocol";
-import { Download, Link2, Radio, RefreshCw, Search } from "@lucide/vue";
+import { Download, Link2, RefreshCw, Search } from "@lucide/vue";
 import { computed, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import AgentIcon from "./AgentIcon.vue";
@@ -62,13 +63,11 @@ const otherEnd = (l: ReturnType<typeof linksOf>[number]) => (l.from.kind === "ma
 </script>
 
 <template>
-  <div class="mx-auto flex max-w-4xl flex-col gap-4 p-4 md:p-6" :aria-label="t('claudeSessions.title', { agent: agentLabel })">
-    <header class="flex flex-wrap items-center gap-3">
-      <AgentIcon :agent="AGENT" class="size-5" />
-      <h2 class="min-w-0 flex-1 text-lg font-semibold">{{ t("claudeSessions.title", { agent: agentLabel }) }}</h2>
+  <PageShell wide :title="t('claudeSessions.title', { agent: agentLabel })">
+    <template #actions>
       <select v-if="withHistory.length > 1" v-model="store.historyAgent" class="h-8 rounded-md border bg-background px-2 text-xs" :aria-label="t('claudeSessions.agentLabel')"><option v-for="a in withHistory" :key="a.id" :value="a.id">{{ a.label }}</option></select>
       <Button v-if="store.isAdmin" size="sm" variant="outline" class="h-8" :disabled="data?.loading" @click="store.loadHistory(AGENT)"><RefreshCw :class="cn('size-3.5', data?.loading && 'animate-spin')" /> {{ t("claudeSessions.refresh") }}</Button>
-    </header>
+    </template>
 
     <p v-if="!store.isAdmin" class="rounded-md border p-3 text-sm text-muted-foreground">{{ t("claudeSessions.adminOnly") }}</p>
     <template v-else>
@@ -89,7 +88,6 @@ const otherEnd = (l: ReturnType<typeof linksOf>[number]) => (l.from.kind === "ma
       </div>
 
       <p class="text-xs text-muted-foreground tabular-nums">{{ t("claudeSessions.summary", { sessions: t("claudeSessions.sessionsCount", { count: shown.length }, shown.length), projects: t("claudeSessions.projectsCount", { count: groups.length }, groups.length), cost: fmtUsd(totalCost(shown)) }) }}<span v-if="data?.loading">{{ t("claudeSessions.reading") }}</span></p>
-      <p class="rounded-md border border-dashed p-2.5 text-xs text-muted-foreground"><Radio class="mr-1 inline size-3.5" />{{ t("claudeSessions.remoteNote") }}</p>
 
       <p v-if="!data?.loading && !shown.length" class="py-6 text-center text-sm text-muted-foreground">{{ t("claudeSessions.noMatch") }}</p>
 
@@ -143,5 +141,5 @@ const otherEnd = (l: ReturnType<typeof linksOf>[number]) => (l.from.kind === "ma
         </ul>
       </section>
     </template>
-  </div>
+  </PageShell>
 </template>

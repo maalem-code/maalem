@@ -36,8 +36,8 @@ const finish = () => {
 </script>
 
 <template>
-  <div :class="cn('mx-auto flex w-full max-w-2xl flex-col gap-6', !props.embedded && 'p-6')">
-    <header class="flex items-center gap-2">
+  <div :class="cn('flex w-full flex-col gap-6', props.embedded && 'mx-auto max-w-2xl')">
+    <header v-if="props.embedded" class="flex items-center gap-2">
       <BookOpen class="size-5 text-muted-foreground" />
       <h2 class="text-xl font-semibold">{{ t("gettingStarted.title") }}</h2>
     </header>

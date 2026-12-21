@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { createI18n } from "vue-i18n";
 import { en } from "./en";
 import { fr } from "./fr";
 import { resolveLocale } from "./index";
@@ -14,6 +15,11 @@ describe("messages", () => {
   it("a message takes the same variables in every language", () => {
     const a = flat(fr), b = flat(en);
     for (const k of Object.keys(a)) expect(vars(b[k]!), k).toBe(vars(a[k]!));
+  });
+  it("every message compiles (a bare @ or | breaks the page that shows it)", () => {
+    const i18n = createI18n({ legacy: false, locale: "fr", messages: { fr, en } as never, missingWarn: false }) as unknown as { global: { t: (k: string, p: object, o: object) => string } };
+    for (const loc of ["fr", "en"] as const)
+      for (const k of Object.keys(flat(loc === "fr" ? fr : en))) expect(() => i18n.global.t(k, { count: 1 }, { locale: loc }), `${loc}:${k}`).not.toThrow();
   });
   it("no message is empty", () => {
     for (const m of [fr, en]) for (const v of Object.values(flat(m))) expect(v.trim()).not.toBe("");

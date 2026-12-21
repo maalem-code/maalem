@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PageShell from "./PageShell.vue";
 import { RotateCcw, Search } from "@lucide/vue";
 import { settingShownIn, type SettingDef, type SettingScope, type SettingValue, type SettingValues } from "@maalem/protocol";
 import { computed, ref } from "vue";
@@ -55,23 +56,19 @@ const reset = (d: SettingDef) => store.setSetting(scope.value, d.key, null);
 </script>
 
 <template>
-  <div class="h-full overflow-y-auto">
-    <div class="mx-auto flex max-w-3xl flex-col gap-4 p-6">
-      <div>
-        <h2 class="text-lg font-semibold tracking-tight">{{ t("settingsView.title") }}</h2>
-        <p class="text-sm text-muted-foreground">{{ t("settingsView.intro") }}</p>
+  <PageShell :title="t('settingsView.title')">
+    <template #actions>
+      <div class="relative w-56">
+        <Search class="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+        <Input v-model="query" class="h-8 pl-7 text-sm" :placeholder="t('settingsView.search')" />
       </div>
-
-      <div class="flex flex-wrap items-center gap-2 border-b">
+    </template>
+      <div class="-mb-3 flex flex-wrap items-center gap-2 border-b">
         <button v-for="id in TABS" :key="id" type="button" :class="cn('-mb-px border-b-2 px-3 py-1.5 text-sm', scope === id ? 'border-primary font-medium' : 'border-transparent text-muted-foreground hover:text-foreground')" @click="scope = id">
           {{ t(`settingsView.tabs.${id}.label`) }}<span v-if="id === 'workspace' && store.workspace" class="ml-1 text-xs text-muted-foreground">· {{ store.workspace.name }}</span>
         </button>
-        <div class="relative ml-auto mb-1 w-56">
-          <Search class="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
-          <Input v-model="query" class="h-8 pl-7 text-sm" :placeholder="t('settingsView.search')" />
-        </div>
       </div>
-      <p class="-mt-2 text-xs text-muted-foreground">{{ t(`settingsView.tabs.${scope}.hint`) }}</p>
+      <p class="-mt-3 text-xs text-muted-foreground">{{ t(`settingsView.tabs.${scope}.hint`) }}</p>
       <p v-if="scope === 'workspace' && !store.workspace" class="rounded border border-dashed p-3 text-xs text-muted-foreground">{{ t("settingsView.openWorkspace") }}</p>
       <p v-else-if="!canEdit" class="rounded border border-dashed p-3 text-xs text-muted-foreground">{{ t("settingsView.adminOnly") }}</p>
 
@@ -102,6 +99,5 @@ const reset = (d: SettingDef) => store.setSetting(scope.value, d.key, null);
           </div>
         </div>
       </section>
-    </div>
-  </div>
+  </PageShell>
 </template>

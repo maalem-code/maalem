@@ -1,8 +1,9 @@
 <script setup lang="ts">
+import PageShell from "./PageShell.vue";
 import { formatTag } from "@/i18n";
 import { auditMarkdown, foldAudit, type AuditCategory, type AuditEntry } from "@maalem/protocol";
 import { useI18n } from "vue-i18n";
-import { ArrowLeft, Copy, Download } from "@lucide/vue";
+import { Copy, Download } from "@lucide/vue";
 import { computed } from "vue";
 import { toast } from "vue-sonner";
 import { Button } from "@/components/ui/button";
@@ -47,15 +48,11 @@ const back = () => (store.view = "task" in scope.value ? { kind: "task", id: (sc
 </script>
 
 <template>
-  <div class="h-full overflow-y-auto p-6">
-    <div class="mx-auto flex max-w-3xl flex-col gap-4">
-      <div class="flex items-center gap-2">
-        <Button size="sm" variant="ghost" @click="back"><ArrowLeft class="size-4" /></Button>
-        <h2 class="min-w-0 flex-1 truncate text-lg font-semibold">{{ t("auditView.title", { heading }) }}</h2>
-        <Button size="sm" variant="outline" @click="copy"><Copy class="size-4" /> {{ t("auditView.copy") }}</Button>
-        <Button size="sm" variant="outline" @click="download"><Download class="size-4" /> {{ t("auditView.export") }}</Button>
-      </div>
-      <p class="text-xs text-muted-foreground">{{ t("auditView.intro") }}</p>
+  <PageShell :back="back" :title="t('auditView.title', { heading })">
+    <template #actions>
+      <Button size="sm" variant="outline" @click="copy"><Copy class="size-4" /> {{ t("auditView.copy") }}</Button>
+      <Button size="sm" variant="outline" @click="download"><Download class="size-4" /> {{ t("auditView.export") }}</Button>
+    </template>
       <section v-for="s in sections" :key="s.title" class="rounded-lg border">
         <h3 v-if="sections.length > 1" class="border-b px-3 py-2 text-sm font-medium">{{ s.title }}</h3>
         <p v-if="!s.entries.length" class="px-3 py-3 text-sm text-muted-foreground">{{ t("auditView.empty") }}</p>
@@ -69,6 +66,5 @@ const back = () => (store.view = "task" in scope.value ? { kind: "task", id: (sc
           </li>
         </ol>
       </section>
-    </div>
-  </div>
+  </PageShell>
 </template>

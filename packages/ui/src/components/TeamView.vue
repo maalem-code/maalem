@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PageShell from "./PageShell.vue";
 import { Check, Copy, KeyRound, ShieldCheck, UserMinus, UserPlus } from "@lucide/vue";
 import { computed, ref } from "vue";
 import { Badge } from "@/components/ui/badge";
@@ -37,12 +38,7 @@ const ago = (at?: number) => (at ? new Date(at).toLocaleString(formatTag.value) 
 </script>
 
 <template>
-  <div class="h-full overflow-y-auto">
-    <div class="mx-auto flex max-w-3xl flex-col gap-5 p-6">
-      <div>
-        <h2 class="text-lg font-semibold tracking-tight">{{ t("team.title") }}</h2>
-        <i18n-t keypath="team.intro" tag="p" class="text-sm text-muted-foreground"><template #gh><code>gh</code></template></i18n-t>
-      </div>
+  <PageShell :title="t('team.title')">
 
       <div v-if="store.issued" class="flex flex-col gap-2 rounded-lg border border-emerald-500/40 bg-emerald-500/10 p-3 text-sm">
         <p class="font-medium">{{ t("team.issued", { name: store.issued.name }) }}</p>
@@ -78,7 +74,6 @@ const ago = (at?: number) => (at ? new Date(at).toLocaleString(formatTag.value) 
         </li>
       </ul>
       <div v-if="former.length" class="text-xs text-muted-foreground">{{ t("team.former", { names: former.map((u) => u.name).join(", ") }) }}</div>
-      <ExtensionsList class="mt-4 border-t pt-4" />
-    </div>
-  </div>
+      <ExtensionsList class="border-t pt-4" />
+  </PageShell>
 </template>

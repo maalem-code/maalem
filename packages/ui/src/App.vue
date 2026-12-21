@@ -22,6 +22,7 @@ import TeamView from "@/components/TeamView.vue";
 import SettingsView from "@/components/SettingsView.vue";
 import WorkspaceView from "@/components/WorkspaceView.vue";
 import GettingStarted from "@/components/GettingStarted.vue";
+import PageShell from "@/components/PageShell.vue";
 import Onboarding from "@/components/Onboarding.vue";
 import WorkspaceWelcome from "@/components/WorkspaceWelcome.vue";
 import SessionSidebar from "@/components/SessionSidebar.vue";
@@ -150,7 +151,7 @@ onBeforeUnmount(() => removeEventListener("keydown", onKey));
           <TeamView v-else-if="store.view.kind === 'team'" />
           <SettingsView v-else-if="store.view.kind === 'settings'" />
           <WorkspaceView v-else-if="store.view.kind === 'workspace'" />
-          <GettingStarted v-else-if="store.view.kind === 'help'" />
+          <PageShell v-else-if="store.view.kind === 'help'" :title="t('gettingStarted.title')"><GettingStarted /></PageShell>
           <AgentHistory v-else-if="store.view.kind === 'history'" />
           <TaskView v-else-if="store.view.kind === 'task'" />
           <UsageView v-else-if="store.view.kind === 'usage'" />
@@ -170,7 +171,7 @@ onBeforeUnmount(() => removeEventListener("keydown", onKey));
         <SettingsView v-else-if="store.view.kind === 'settings'" />
         <Onboarding v-else-if="wizardOpen" />
         <WorkspaceWelcome v-else-if="!store.workspaces.length" />
-        <GettingStarted v-else-if="store.view.kind === 'help'" class="h-full overflow-y-auto" />
+        <PageShell v-else-if="store.view.kind === 'help'" :title="t('gettingStarted.title')"><GettingStarted /></PageShell>
         <AgentHistory v-else-if="store.view.kind === 'history'" class="h-full overflow-y-auto" />
         <WorkspaceView v-else-if="store.view.kind === 'workspace'" />
         <TaskView v-else-if="store.view.kind === 'task'" />

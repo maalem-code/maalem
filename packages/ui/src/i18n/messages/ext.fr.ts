@@ -90,7 +90,7 @@ export const extFr = {
     openUrl: "Ouvrir une adresse",
     logcat: "Logcat",
     textPlaceholder: "Texte à taper (champ actif)",
-    textHint: "Lettres, chiffres, espace et . , _ @ : / + = - seulement.",
+    textHint: "Lettres, chiffres, espace et . , _ {'@'} : / + = - seulement.",
     type: "Taper",
     urlHint: "« localhost » devient 10.0.2.2 (la machine du daemon) dans l'émulateur.",
     open: "Ouvrir",

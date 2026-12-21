@@ -91,7 +91,7 @@ export const extEn: typeof extFr = {
     openUrl: "Open an address",
     logcat: "Logcat",
     textPlaceholder: "Text to type (focused field)",
-    textHint: "Letters, digits, space and . , _ @ : / + = - only.",
+    textHint: "Letters, digits, space and . , _ {'@'} : / + = - only.",
     type: "Type",
     urlHint: "\"localhost\" becomes 10.0.2.2 (the daemon's machine) inside the emulator.",
     open: "Open",

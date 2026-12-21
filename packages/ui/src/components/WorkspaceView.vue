@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PageShell from "./PageShell.vue";
 import AgentSelect from "./AgentSelect.vue";
 import { FolderGit2, FolderOpen, Plus, Trash2, X } from "@lucide/vue";
 import { computed, ref, watch } from "vue";
@@ -68,13 +69,11 @@ function togglePreview(key: string) {
 </script>
 
 <template>
-  <div v-if="ws" class="h-full overflow-y-auto p-6">
+  <PageShell v-if="ws">
+    <template #title>
+      <Input v-model="name" class="h-8 min-w-0 flex-1 border-transparent bg-transparent px-1 text-base font-semibold shadow-none hover:border-input focus-visible:border-input" :disabled="!store.isAdmin" @blur="rename" @keydown.enter="($event.target as HTMLInputElement).blur()" />
+    </template>
     <FolderPicker v-if="picking" @pick="picked" @close="picking = false" />
-    <div class="mx-auto flex max-w-3xl flex-col gap-5">
-      <div class="flex items-center gap-2">
-        <Input v-model="name" class="h-9 text-lg font-semibold" :disabled="!store.isAdmin" @blur="rename" @keydown.enter="($event.target as HTMLInputElement).blur()" />
-      </div>
-      <p class="text-sm text-muted-foreground">{{ t("workspaceView.intro") }}</p>
 
       <section class="flex flex-col gap-3">
         <h3 class="text-sm font-medium">{{ t("workspaceView.reposTitle") }}</h3>
@@ -213,7 +212,6 @@ function togglePreview(key: string) {
           <Button size="sm" variant="ghost" @click="confirmDelete = false">{{ t("common.cancel") }}</Button>
         </template>
       </section>
-    </div>
-  </div>
+  </PageShell>
   <div v-else class="grid h-full place-items-center text-sm text-muted-foreground">{{ t("workspaceView.none") }}</div>
 </template>

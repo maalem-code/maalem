@@ -29,10 +29,10 @@ const lineClass = (t: string) => (t === "add" ? "bg-emerald-500/10 text-emerald-
 
 <template>
   <div class="flex h-full flex-col">
-    <header class="flex items-center gap-2 border-b px-3 py-2">
-      <Button size="sm" variant="ghost" @click="store.view = { kind: 'session' }"><ArrowLeft class="size-4" /></Button>
-      <h2 class="text-sm font-semibold">{{ t("race.title", { count: racers.length }) }}</h2>
-      <span class="text-xs text-muted-foreground">{{ t("race.note") }}</span>
+    <header class="flex min-h-12 shrink-0 items-center gap-2 border-b px-4 py-2 md:px-6">
+      <Button size="icon" variant="ghost" class="-ml-2 size-8" :title="t('common.back')" @click="store.view = { kind: 'session' }"><ArrowLeft class="size-4" /></Button>
+      <h2 class="min-w-0 truncate text-base font-semibold tracking-tight">{{ t("race.title", { count: racers.length }) }}</h2>
+      <span class="hidden truncate text-xs text-muted-foreground md:inline">{{ t("race.note") }}</span>
     </header>
     <div class="grid min-h-0 flex-1 gap-px bg-border" :style="{ gridTemplateColumns: `repeat(${racers.length}, minmax(0, 1fr))` }">
       <section v-for="r in racers" :key="r.id" class="flex min-h-0 flex-col bg-background">

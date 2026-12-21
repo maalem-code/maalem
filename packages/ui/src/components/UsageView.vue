@@ -1,7 +1,7 @@
 <script setup lang="ts">
+import PageShell from "./PageShell.vue";
 import { formatTag } from "@/i18n";
 import { budgetState, foldUsage, groupUsage, weekStart, type UsageGroup, type UsageSource } from "@maalem/protocol";
-import { ArrowLeft } from "@lucide/vue";
 import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { Button } from "@/components/ui/button";
@@ -48,13 +48,7 @@ const mode = computed(() => store.setting<string>("budget.mode") ?? "stop");
 </script>
 
 <template>
-  <div class="h-full overflow-y-auto p-6">
-    <div class="mx-auto flex max-w-3xl flex-col gap-4">
-      <div class="flex items-center gap-2">
-        <Button size="sm" variant="ghost" @click="store.view = { kind: 'session' }"><ArrowLeft class="size-4" /></Button>
-        <h2 class="min-w-0 flex-1 truncate text-lg font-semibold">{{ t("usageView.title", { workspace: store.workspace?.name ?? "" }) }}</h2>
-      </div>
-      <p class="text-xs text-muted-foreground">{{ t("usageView.intro") }}</p>
+  <PageShell back :title="t('usageView.title', { workspace: store.workspace?.name ?? '' })">
 
       <section v-if="budgets.length" class="flex flex-col gap-2 rounded-lg border p-3">
         <h3 class="text-sm font-medium">{{ t("usageView.budgets") }} <span class="text-xs font-normal text-muted-foreground">· {{ mode === "stop" ? t("usageView.modeStop") : t("usageView.modeWarn") }}, {{ t("usageView.alertAt", { pct: warnAt }) }}</span></h3>
@@ -83,6 +77,5 @@ const mode = computed(() => store.setting<string>("budget.mode") ?? "stop");
           <div class="h-1 overflow-hidden rounded bg-muted"><div class="h-full bg-primary/60" :style="{ width: share(r.cost) + '%' }" /></div>
         </li>
       </ul>
-    </div>
-  </div>
+  </PageShell>
 </template>
