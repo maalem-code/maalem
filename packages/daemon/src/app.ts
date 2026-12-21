@@ -17,7 +17,7 @@ import { WorkspaceService } from "./workspaces.js";
 import { ReviewService } from "./review-service.js";
 import { RelayClient, type PeerSocket } from "./relay-client.js";
 import { ChecksPolicy } from "./checks-policy.js";
-import { reactionsTo } from "./reactions.js";
+import { Bus, projector, reactor } from "./bus.js";
 import { Session, type SessionServices } from "./session.js";
 import { Store, repoNameFromPath } from "./store.js";
 import { slimEvent } from "./slim.js";
@@ -315,27 +315,31 @@ export async function createApp(opts: { port: number; defaultRepo: string }): Pr
     if (stop) s.cancel().catch(() => {});
   }
 
+  const bus = new Bus();
+  bus.subscribe(projector({ broadcast, listSessions }));
+  bus.subscribe(
+    reactor((sid, r) => {
+      const s = sessions.get(sid);
+      if (!s) return;
+      switch (r.do) {
+        case "refresh_diff": scheduleDiff(s, r.delay); break;
+        case "check_budgets": checkBudgets(s); break;
+        case "run_checks": {
+          const defs = checksPolicy.runOnTurnEnd(s);
+          if (defs.length) s.runChecks(defs).catch((e) => console.warn(`maalem: checks of ${s.id}: ${e instanceof Error ? e.message : e}`));
+          break;
+        }
+        default: r satisfies never;
+      }
+    }),
+  );
+
   function track(s: Session) {
     sessions.set(s.id, s);
-    s.onTitle = () => broadcast({ t: "sessions", list: listSessions() });
-    s.onEvent((ev) => {
-      broadcast({ t: "event", session: s.id, ev });
-      for (const r of reactionsTo(ev)) {
-        switch (r.do) {
-          case "refresh_sessions": broadcast({ t: "sessions", list: listSessions() }); break;
-          case "refresh_diff": scheduleDiff(s, r.delay); break;
-          case "check_budgets": checkBudgets(s); break;
-          case "run_checks": {
-            const defs = checksPolicy.runOnTurnEnd(s);
-            if (defs.length) s.runChecks(defs).catch((e) => console.warn(`maalem: checks of ${s.id}: ${e instanceof Error ? e.message : e}`));
-            break;
-          }
-          default: r satisfies never;
-        }
-      }
-    });
+    s.onTitle = () => bus.publish({ type: "session_title", session: s.id });
+    s.onEvent((ev) => bus.publish({ type: "session_event", session: s.id, ev }));
     s.onState(() => {
-      broadcast({ t: "sessions", list: listSessions() });
+      bus.publish({ type: "session_state", session: s.id });
       if (s.state === "idle" && !s.drainQueue()) void coordinator.deliver(s); // the human's queued prompts go first; approved messages from other sessions wait for a free moment
     });
   }
