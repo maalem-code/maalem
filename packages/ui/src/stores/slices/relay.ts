@@ -11,7 +11,8 @@ const KEY = "maalem.relayDaemon";
 export function createRelay(d: { send: (m: ClientMessage) => void; fetch?: typeof fetch; storage?: Pick<Storage, "getItem" | "setItem" | "removeItem">; redirect?: (url: string) => void }) {
   const { send } = d;
   const doFetch = d.fetch ?? ((...a: Parameters<typeof fetch>) => fetch(...a));
-  const storage = d.storage ?? sessionStorage;
+  // the page's storage, looked up when used: a test (or a server) without one must still be able to create the slice
+  const storage = d.storage ?? { getItem: (k: string) => sessionStorage.getItem(k), setItem: (k: string, v: string) => sessionStorage.setItem(k, v), removeItem: (k: string) => sessionStorage.removeItem(k) };
   const redirect = d.redirect ?? ((url: string) => void (location.href = url));
   const relay = ref<{ user: RelayUserInfo; daemons: RelayDaemonInfo[] }>();
   const relayLink = ref<RelayLinkStatus>({ state: "off" });
