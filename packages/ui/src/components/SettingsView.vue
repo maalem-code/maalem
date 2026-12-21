@@ -4,7 +4,6 @@ import { settingShownIn, type SettingDef, type SettingScope, type SettingValue, 
 import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { Input } from "@/components/ui/input";
-import HostedService from "@/components/HostedService.vue";
 import { cn } from "@/lib/utils";
 import { useMaalem } from "@/stores/maalem";
 
@@ -77,7 +76,6 @@ const reset = (d: SettingDef) => store.setSetting(scope.value, d.key, null);
       <p v-else-if="!canEdit" class="rounded border border-dashed p-3 text-xs text-muted-foreground">{{ t("settingsView.adminOnly") }}</p>
 
       <p v-if="!shown.length" class="text-sm text-muted-foreground">{{ t(query ? "settingsView.noneMatch" : "settingsView.noneAtLevel") }}</p>
-      <HostedService v-if="store.isAdmin && scope === 'application' && !query" />
       <section v-for="c in categories" :key="c.name" class="flex flex-col">
         <h3 class="mb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{{ categoryOf(c.name) }}</h3>
         <div v-for="d in c.items" :key="d.key" class="flex flex-col items-stretch gap-2 border-b py-3 last:border-0 md:flex-row md:items-start md:gap-4">

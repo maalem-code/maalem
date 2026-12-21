@@ -21,7 +21,7 @@ peer to peer between the person's page and their daemon.
 
 ## Using it
 
-1. On the daemon (admin): Settings → Application → *Hosted service*, enter the service address, *Attach*. A code appears with a link.
+1. On the daemon (admin): the account button (bottom of the left bar) → *Hosted service*, enter the service address, *Attach*. A code appears with a link.
 2. Open the link, sign in with GitHub, approve the code. The daemon connects (outbound only) and shows *online*.
 3. From the phone, open the service's address, sign in with GitHub, pick the daemon: the page is the same Maalem UI, served by the
    service (`RELAY_UI`, the repository's `packages/ui/dist` by default), talking to the daemon over a direct WebRTC data channel (the service only introduces them).

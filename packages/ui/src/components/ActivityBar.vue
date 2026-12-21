@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { CircleHelp, Ellipsis, History, FolderTree, Gauge, ListChecks, MessagesSquare, Settings, Users, type LucideIcon } from "@lucide/vue";
+import AccountMenu from "./AccountMenu.vue";
 import SessionPicker from "./SessionPicker.vue";
 import StateBadge from "./StateBadge.vue";
 import WorkspaceSelect from "./WorkspaceSelect.vue";
@@ -57,7 +58,7 @@ function itemMenu(e: MouseEvent, key: string, label: string) {
 const overflow = (e: MouseEvent) => openMenu(e, hiddenItems.value.map((h) => ({ label: t("activityBar.show", { label: h.label }), action: () => showItem(h.key) })));
 const online = computed(() => store.users.filter((u) => u.online).length);
 const initial = computed(() => (store.me?.name ?? "?").trim().charAt(0).toUpperCase());
-const accountMenu = (e: MouseEvent) => openMenu(e, [{ label: t("activityBar.signedIn", { name: store.me?.name ?? "" }), disabled: true, action: () => {} }, { separator: true }, ...(store.relay ? [{ label: t("relay.back"), action: () => store.leaveDaemon() }] : []), { label: t("activityBar.logout"), action: () => store.logout() }]);
+const accountOpen = ref(false);
 const pageBtn = (kind: string) => cn('relative grid size-10 place-items-center rounded-md text-muted-foreground transition-colors hover:text-foreground', store.view.kind === kind && 'text-foreground before:absolute before:inset-y-2 before:left-0 before:w-0.5 before:rounded before:bg-primary');
 </script>
 
@@ -164,7 +165,11 @@ const pageBtn = (kind: string) => cn('relative grid size-10 place-items-center r
         <Users class="size-5" /><span class="absolute bottom-1.5 right-1.5 size-2 rounded-full bg-emerald-500 ring-2 ring-card" v-if="online" />
       </button>
       <button type="button" :class="pageBtn('settings')" :title="t('activityBar.settingsShortcut', { mod })" :aria-label="t('activityBar.settings')" @click="store.showSettings()"><Settings class="size-5" /></button>
-      <button v-if="store.me" type="button" class="mt-1 grid size-7 place-items-center rounded-full bg-accent text-xs font-semibold hover:ring-2 hover:ring-ring/40" :title="t('activityBar.signedIn', { name: store.me.name })" :aria-label="t('activityBar.account')" @click="accountMenu">{{ initial }}</button>
+      <button v-if="store.me" type="button" class="mt-1 grid size-7 place-items-center rounded-full bg-accent text-xs font-semibold hover:ring-2 hover:ring-ring/40" :title="t('activityBar.signedIn', { name: store.me.name })" :aria-label="t('activityBar.account')" @click="accountOpen = !accountOpen">{{ initial }}</button>
+      <template v-if="accountOpen">
+        <div class="fixed inset-0 z-30" @click="accountOpen = false" />
+        <div class="fixed bottom-2 left-14 z-40 max-h-[calc(100dvh-1rem)] w-80 overflow-y-auto rounded-lg border bg-popover shadow-xl" role="dialog" :aria-label="t('activityBar.account')"><AccountMenu @close="accountOpen = false" /></div>
+      </template>
       <span :class="cn('mb-1 mt-1 size-1.5 rounded-full', store.connected ? 'bg-emerald-500' : 'bg-red-500')" :title="store.connected ? t('activityBar.connectedToDaemon') : t('activityBar.offline')" />
     </div>
   </nav>
