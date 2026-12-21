@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { CircleHelp, Ellipsis, History, FolderTree, Gauge, ListChecks, MessagesSquare, Settings, Users, type LucideIcon } from "@lucide/vue";
+import { CircleHelp, Ellipsis, History, FolderTree, Gauge, ListChecks, MessagesSquare, Settings, type LucideIcon } from "@lucide/vue";
 import AccountMenu from "./AccountMenu.vue";
 import SessionPicker from "./SessionPicker.vue";
 import StateBadge from "./StateBadge.vue";
@@ -56,7 +56,6 @@ function itemMenu(e: MouseEvent, key: string, label: string) {
   ]);
 }
 const overflow = (e: MouseEvent) => openMenu(e, hiddenItems.value.map((h) => ({ label: t("activityBar.show", { label: h.label }), action: () => showItem(h.key) })));
-const online = computed(() => store.users.filter((u) => u.online).length);
 const initial = computed(() => (store.me?.name ?? "?").trim().charAt(0).toUpperCase());
 const accountOpen = ref(false);
 const pageBtn = (kind: string) => cn('relative grid size-10 place-items-center rounded-md text-muted-foreground transition-colors hover:text-foreground', store.view.kind === kind && 'text-foreground before:absolute before:inset-y-2 before:left-0 before:w-0.5 before:rounded before:bg-primary');
@@ -161,9 +160,6 @@ const pageBtn = (kind: string) => cn('relative grid size-10 place-items-center r
       <button type="button" :class="pageBtn('help')" :title="t('activityBar.help')" :aria-label="t('activityBar.help')" @click="store.view = { kind: 'help' }"><CircleHelp class="size-5" /></button>
       <button v-if="store.isAdmin" type="button" :class="pageBtn('history')" :title="t('activityBar.history')" :aria-label="t('activityBar.history')" @click="store.view = { kind: 'history' }"><History class="size-5" /></button>
       <button type="button" :class="pageBtn('usage')" :title="t('activityBar.usage')" :aria-label="t('activityBar.usage')" @click="store.showUsage()"><Gauge class="size-5" /></button>
-      <button type="button" :class="pageBtn('team')" :title="t('activityBar.teamOnline', { count: online })" :aria-label="t('activityBar.team')" @click="store.showTeam()">
-        <Users class="size-5" /><span class="absolute bottom-1.5 right-1.5 size-2 rounded-full bg-emerald-500 ring-2 ring-card" v-if="online" />
-      </button>
       <button type="button" :class="pageBtn('settings')" :title="t('activityBar.settingsShortcut', { mod })" :aria-label="t('activityBar.settings')" @click="store.showSettings()"><Settings class="size-5" /></button>
       <button v-if="store.me" type="button" class="mt-1 grid size-7 place-items-center rounded-full bg-accent text-xs font-semibold hover:ring-2 hover:ring-ring/40" :title="t('activityBar.signedIn', { name: store.me.name })" :aria-label="t('activityBar.account')" @click="accountOpen = !accountOpen">{{ initial }}</button>
       <template v-if="accountOpen">

@@ -18,7 +18,6 @@ function commitRename() {
 }
 import LoginView from "@/components/LoginView.vue";
 import RelayDaemons from "@/components/RelayDaemons.vue";
-import TeamView from "@/components/TeamView.vue";
 import SettingsView from "@/components/SettingsView.vue";
 import WorkspaceView from "@/components/WorkspaceView.vue";
 import GettingStarted from "@/components/GettingStarted.vue";
@@ -148,7 +147,6 @@ onBeforeUnmount(() => removeEventListener("keydown", onKey));
         </header>
         <div class="min-h-0 flex-1 overflow-y-auto">
           <component :is="extView.view" v-if="extView" :key="extView.key" :api="extView.api" />
-          <TeamView v-else-if="store.view.kind === 'team'" />
           <SettingsView v-else-if="store.view.kind === 'settings'" />
           <WorkspaceView v-else-if="store.view.kind === 'workspace'" />
           <PageShell v-else-if="store.view.kind === 'help'" :title="t('gettingStarted.title')"><GettingStarted /></PageShell>
@@ -167,7 +165,6 @@ onBeforeUnmount(() => removeEventListener("keydown", onKey));
       <ResizableHandle with-handle />
       <ResizablePanel :default-size="76">
         <component :is="extView.view" v-if="extView" :key="extView.key" :api="extView.api" />
-        <TeamView v-else-if="store.view.kind === 'team'" />
         <SettingsView v-else-if="store.view.kind === 'settings'" />
         <Onboarding v-else-if="wizardOpen" />
         <WorkspaceWelcome v-else-if="!store.workspaces.length" />
