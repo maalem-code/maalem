@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { RotateCcw, Search } from "@lucide/vue";
-import type { SettingDef, SettingScope, SettingValue, SettingValues } from "@maalem/protocol";
+import { settingShownIn, type SettingDef, type SettingScope, type SettingValue, type SettingValues } from "@maalem/protocol";
 import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { Input } from "@/components/ui/input";
@@ -35,11 +35,8 @@ const categories = computed(() => [...new Set(shown.value.map((d) => d.category)
 
 /** What this tab shows: its own value, else what the lower scopes give. */
 function shownValue(d: SettingDef): SettingValue {
-  const own = values.value[d.key];
-  if (own !== undefined) return own;
-  if (scope.value !== "application" && d.scopes.includes("application") && store.settingsApp[d.key] !== undefined) return store.settingsApp[d.key]!;
-  if (scope.value === "workspace" && d.scopes.includes("user") && store.settingsUser[d.key] !== undefined) return store.settingsUser[d.key]!;
-  return d.default;
+  const ws = store.workspace ? store.settingsWs[store.workspace.id] : undefined;
+  return settingShownIn(d, scope.value, { application: store.settingsApp, user: store.settingsUser, workspace: ws });
 }
 const modified = (d: SettingDef) => values.value[d.key] !== undefined;
 /** On the user tab: the workspace overrides it. */

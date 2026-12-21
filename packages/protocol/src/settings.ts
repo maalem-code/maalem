@@ -73,6 +73,9 @@ export function validateSetting(def: SettingDef, value: unknown): SettingValue {
   }
 }
 
+/** Highest to lowest: the order `resolveSetting` follows. */
+export const SETTING_PRECEDENCE = ["workspace", "user", "application"] as const;
+
 export interface SettingLayers {
   application?: SettingValues;
   user?: SettingValues;
@@ -81,10 +84,18 @@ export interface SettingLayers {
 
 /** The value in force, and the scope it comes from (`default` when nobody set it). */
 export function resolveSetting(def: SettingDef, layers: SettingLayers): { value: SettingValue; from: SettingScope | "default" } {
-  for (const scope of ["workspace", "user", "application"] as const) {
+  for (const scope of SETTING_PRECEDENCE) {
     if (!def.scopes.includes(scope)) continue;
     const v = layers[scope]?.[def.key];
     if (v !== undefined) return { value: v, from: scope };
   }
   return { value: def.default, from: "default" };
+}
+
+/** What a settings tab shows for a setting: the tab's own value, else what the scopes below it give (the tab's own scope and the ones under it count, never the ones above). */
+export function settingShownIn(def: SettingDef, tab: SettingScope, layers: SettingLayers): SettingValue {
+  const from = SETTING_PRECEDENCE.indexOf(tab);
+  const below: SettingLayers = {};
+  for (const scope of SETTING_PRECEDENCE.slice(from)) below[scope] = layers[scope];
+  return resolveSetting(def, below).value;
 }

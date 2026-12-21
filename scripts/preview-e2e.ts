@@ -4,6 +4,7 @@ import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { Wire } from "./lib/wire.js";
 import WebSocket from "ws";
 
 const PORT = 4400;
@@ -33,7 +34,7 @@ function startDaemon(extra: Record<string, string> = {}): Promise<ChildProcess> 
     let out = "";
     child.stdout!.on("data", (d) => {
       out += d;
-      (child as any).out = out;
+      Object.assign(child, { out });
       if (out.includes("maalem daemon")) (clearTimeout(timer), resolve(child));
     });
   });
@@ -43,72 +44,9 @@ const base = `http://127.0.0.1:${PORT}`;
 const post = (p: string, body: unknown, headers: Record<string, string> = {}) =>
   fetch(base + p, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body) });
 
-class Client {
-  ws: WebSocket;
-  me: any;
-  users: any[] = [];
-  sessions: any[] = [];
-  comments: Record<string, any[]> = {};
-  previews: Record<string, any> = {};
-  repoFiles: any;
-  dirs: any;
-  workspaces: any[] = [];
-  events: Record<string, any[]> = {};
-  quota?: any[];
-  repoFile: any;
-  repos: any[] = [];
-  logs: any[] = [];
-  specs: any[] = [];
-  responses: Record<string, any> = {};
-  handoffs: any[] = [];
-  tokens: any[] = [];
-  errors: string[] = [];
-  closeCode?: number;
+class Client extends Wire {
   constructor(auth: { token?: string; cookie?: string; origin?: string }) {
-    const headers: Record<string, string> = {};
-    if (auth.token) headers.authorization = `Bearer ${auth.token}`;
-    if (auth.cookie) headers.cookie = auth.cookie;
-    if (auth.origin) headers.origin = auth.origin;
-    this.ws = new WebSocket(`ws://127.0.0.1:${PORT}/ws`, { headers });
-    this.ws.on("message", (raw) => {
-      const m = JSON.parse(String(raw));
-      if (m.t === "me") this.me = m.user;
-      else if (m.t === "repos") this.repos = m.list;
-      else if (m.t === "users") this.users = m.list;
-      else if (m.t === "sessions") this.sessions = m.list;
-      else if (m.t === "comments") this.comments[m.session] = m.list;
-      else if (m.t === "dir_list") this.dirs = m;
-      else if (m.t === "workspaces") this.workspaces = m.list;
-      else if (m.t === "event") (this.events[m.session] ??= []).push(m.ev);
-      else if (m.t === "quota") this.quota = m.pools;
-      else if (m.t === "repo_files") this.repoFiles = m;
-      else if (m.t === "repo_file") this.repoFile = m;
-      else if (m.t === "preview") this.previews[m.session] = m;
-      else if (m.t === "container_logs") this.logs.push(m);
-      else if (m.t === "api_spec") this.specs.push(m);
-      else if (m.t === "api_response") this.responses[m.id] = m;
-      else if (m.t === "user_token") this.tokens.push(m);
-      else if (m.t === "error") this.errors.push(m.message);
-    });
-    this.ws.on("close", (code) => (this.closeCode = code));
-  }
-  opened() {
-    return new Promise<boolean>((r) => {
-      this.ws.once("open", () => r(true));
-      this.ws.once("unexpected-response", () => r(false));
-      this.ws.once("error", () => r(false));
-    });
-  }
-  send(o: unknown) {
-    this.ws.send(JSON.stringify(o));
-  }
-  async waitFor(what: string, pred: () => boolean, ms = 30_000) {
-    const end = Date.now() + ms;
-    while (Date.now() < end) {
-      if (pred()) return;
-      await new Promise((r) => setTimeout(r, 50));
-    }
-    throw new Error(`timeout waiting for: ${what}`);
+    super({ port: PORT, ...auth });
   }
   async expectError(what: string, action: () => void, needle: string) {
     this.errors.length = 0;
@@ -134,24 +72,28 @@ try {
   const wt = c.sessions[0].mounts[0].worktree as string;
 
   // ---- agent options: model / effort / mode, usage limits
-  const lastOptions = () => [...(c.events[S] ?? [])].reverse().find((e) => e.kind === "update" && e.data?.sessionUpdate === "config_option_update")?.data.configOptions as any[] | undefined;
+  type Opt = { id: string; currentValue: string; options: { value: string }[] };
+  // the options arrive with the session (`session_created` / `session_resumed`) and again whenever one changes
+  const lastOptions = () => [...(c.events[S] ?? [])].reverse().find((e) => e.kind === "session_created" || e.kind === "session_resumed" || (e.kind === "update" && e.data?.sessionUpdate === "config_option_update"))?.data.configOptions as Opt[] | undefined;
+  c.events[S] = [];
+  c.send({ t: "hello", cursors: {} }); // replays the session's log, which holds the options it started with
   await c.waitFor("config options", () => !!lastOptions(), 20_000);
-  const model = lastOptions()!.find((o) => o.id === "model");
+  const model = lastOptions()!.find((o) => o.id === "model")!;
   check(!!model && model.options.length > 1, "the agent's model list is exposed", `current=${model?.currentValue}`);
-  const other = model.options.find((o: any) => o.value !== model.currentValue && o.value !== "default");
+  const other = model.options.find((o) => o.value !== model.currentValue && o.value !== "default")!;
   c.send({ t: "session_config", session: S, configId: "model", value: other.value });
-  await c.waitFor("model change", () => lastOptions()!.find((o) => o.id === "model").currentValue === other.value, 20_000);
+  await c.waitFor("model change", () => lastOptions()!.find((o) => o.id === "model")!.currentValue === other.value, 20_000);
   check(true, "the model can be changed from Maalem", `${model.currentValue} -> ${other.value}`);
   c.send({ t: "session_config", session: S, configId: "model", value: model.currentValue });
-  await c.waitFor("model restored", () => lastOptions()!.find((o) => o.id === "model").currentValue === model.currentValue, 20_000);
+  await c.waitFor("model restored", () => lastOptions()!.find((o) => o.id === "model")!.currentValue === model.currentValue, 20_000);
   c.send({ t: "session_config", session: S, configId: "effort", value: "low" });
-  await c.waitFor("effort change", () => lastOptions()!.find((o) => o.id === "effort").currentValue === "low", 20_000);
+  await c.waitFor("effort change", () => lastOptions()!.find((o) => o.id === "effort")!.currentValue === "low", 20_000);
   check(true, "the effort level can be changed");
   await c.expectError("an unknown option is refused by the agent", () => c.send({ t: "session_config", session: S, configId: "nope", value: "x" }), "");
   c.errors.length = 0;
   c.send({ t: "quota_status", session: S });
   await c.waitFor("quota", () => !!c.quota, 30_000);
-  check(Array.isArray(c.quota), "the account's usage limits are readable", `${c.quota!.length} pool(s): ${c.quota!.map((p: any) => `${p.poolId}[${(p.meters ?? []).map((m: any) => m.meterId + ":" + m.usedPercent).join(",")}]`).join(" ")}`);
+  check(Array.isArray(c.quota), "the account's usage limits are readable", `${c.quota!.length} pool(s): ${c.quota!.map((p) => `${p.poolId}[${(p.meters ?? []).map((m) => m.meterId + ":" + m.usedPercent).join(",")}]`).join(" ")}`);
 
   // an "app" the agent would have started: a server whose working directory is the worktree, serving an OpenAPI document
   writeFileSync(path.join(wt, "openapi.yaml"), "openapi: 3.0.0\ninfo:\n  title: Demo\n  version: '1'\npaths:\n  /hello:\n    get:\n      summary: Say hello\n      parameters:\n        - {name: who, in: query, schema: {type: string, default: world}}\n");
@@ -168,12 +110,12 @@ try {
   const repoId = c.repos[0].id as string;
   writeFileSync(path.join(repoRoot, "scratch.txt"), "not committed\n");
   c.send({ t: "repo_files", repo: repoId });
-  await c.waitFor("repo files", () => !!c.repoFiles);
-  check(c.repoFiles.files.includes("README.md") && c.repoFiles.files.includes("scratch.txt"), "a registered repository can be browsed", c.repoFiles.files.join(","));
-  check(c.repoFiles.changed["scratch.txt"] === "A" && !("README.md" in c.repoFiles.changed), "uncommitted files are marked, committed ones are not");
+  await c.waitFor("repo files", () => !!c.repoFiles!);
+  check(c.repoFiles!.files.includes("README.md") && c.repoFiles!.files.includes("scratch.txt"), "a registered repository can be browsed", c.repoFiles!.files.join(","));
+  check(c.repoFiles!.changed["scratch.txt"] === "A" && !("README.md" in c.repoFiles!.changed), "uncommitted files are marked, committed ones are not");
   c.send({ t: "repo_file", repo: repoId, path: "README.md" });
-  await c.waitFor("repo file", () => !!c.repoFile);
-  check(c.repoFile.content === "# app\n", "file content is readable");
+  await c.waitFor("repo file", () => !!c.repoFile!);
+  check(c.repoFile!.content === "# app\n", "file content is readable");
   await c.expectError("a path outside the repository is refused", () => c.send({ t: "repo_file", repo: repoId, path: "../../../../etc/hosts" }), "outside");
   await c.expectError("an unknown repository is refused", () => c.send({ t: "repo_files", repo: "nope" }), "unknown repository");
 
@@ -181,16 +123,16 @@ try {
   await c.waitFor("workspaces", () => c.workspaces.length >= 1);
   check(c.workspaces.length === 1 && c.workspaces[0].repoIds.join() === repoId, "the default repository got a workspace", JSON.stringify(c.workspaces));
   c.send({ t: "workspace_create", name: "Second" });
-  await c.waitFor("second workspace", () => c.workspaces.some((w: any) => w.name === "Second"));
-  const second = c.workspaces.find((w: any) => w.name === "Second").id as string;
+  await c.waitFor("second workspace", () => c.workspaces.some((w) => w.name === "Second"));
+  const second = c.workspaces.find((w) => w.name === "Second")!.id as string;
   await c.expectError("a duplicate workspace name is refused", () => c.send({ t: "workspace_create", name: "Second" }), "already exists");
   c.send({ t: "workspace_add_repo", id: second, path: repoRoot });
-  await c.waitFor("repo added to workspace", () => c.workspaces.find((w: any) => w.id === second).repoIds.length === 1);
-  check(c.workspaces.find((w: any) => w.id === second).repoIds[0] === repoId, "a repository is added to a workspace by path (no duplicate registration)");
+  await c.waitFor("repo added to workspace", () => c.workspaces.find((w) => w.id === second)!.repoIds.length === 1);
+  check(c.workspaces.find((w) => w.id === second)!.repoIds[0] === repoId, "a repository is added to a workspace by path (no duplicate registration)");
   await c.expectError("a session needs a workspace with repositories", () => c.send({ t: "create", workspaceId: "nope" }), "unknown workspace");
   c.send({ t: "workspace_remove_repo", id: second, repoId });
   c.send({ t: "workspace_rename", id: second, name: "Renamed" });
-  await c.waitFor("rename", () => c.workspaces.find((w: any) => w.id === second)?.name === "Renamed" && c.workspaces.find((w: any) => w.id === second).repoIds.length === 0);
+  await c.waitFor("rename", () => c.workspaces.find((w) => w.id === second)?.name === "Renamed" && c.workspaces.find((w) => w.id === second)!.repoIds.length === 0);
   await c.expectError("an empty workspace cannot start a session", () => c.send({ t: "create", workspaceId: second }), "no repository");
   c.send({ t: "workspace_delete", id: second });
   await c.waitFor("delete", () => c.workspaces.length === 1);
@@ -198,22 +140,22 @@ try {
 
   // ---- 0b. folder picker
   c.send({ t: "dir_list", path: path.dirname(repoRoot) });
-  await c.waitFor("dir listing", () => !!c.dirs);
-  const me = c.dirs.entries.find((e: any) => e.name === path.basename(repoRoot));
-  check(!!me && me.isRepo === true && c.dirs.parent !== null, "the folder picker lists sub-folders and flags git repositories");
-  check(c.dirs.entries.every((e: any) => !e.name.startsWith(".")), "hidden folders are not offered");
+  await c.waitFor("dir listing", () => !!c.dirs!);
+  const me = c.dirs!.entries.find((e) => e.name === path.basename(repoRoot));
+  check(!!me && me.isRepo === true && c.dirs!.parent !== null, "the folder picker lists sub-folders and flags git repositories");
+  check(c.dirs!.entries.every((e) => !e.name.startsWith(".")), "hidden folders are not offered");
   await c.expectError("a missing folder is reported", () => c.send({ t: "dir_list", path: "/definitely/not/here" }), "ENOENT");
 
   // ---- 1. services
   c.send({ t: "preview_scan", session: S });
   await c.waitFor("preview", () => !!c.previews[S]);
   const pv = c.previews[S];
-  check(pv.mine.some((p: any) => p.port === appPort), "the server started from the worktree is attributed to the session", JSON.stringify(pv.mine.map((p: any) => p.port)));
-  check(!pv.mine.some((p: any) => p.port === strangerPort) && pv.others.some((p: any) => p.port === strangerPort), "a server started elsewhere is listed apart");
-  check(![...pv.mine, ...pv.others].some((p: any) => p.port === PORT), "Maalem's own port is not offered");
+  check(pv.mine.some((p) => p.port === appPort), "the server started from the worktree is attributed to the session", JSON.stringify(pv.mine.map((p) => p.port)));
+  check(!pv.mine.some((p) => p.port === strangerPort) && pv.others.some((p) => p.port === strangerPort), "a server started elsewhere is listed apart");
+  check(![...pv.mine, ...pv.others].some((p) => p.port === PORT), "Maalem's own port is not offered");
   check(pv.docker.ok === true || typeof pv.docker.reason === "string", "docker state is reported (containers or a reason)", pv.docker.ok ? `${pv.docker.containers.length} container(s)` : pv.docker.reason);
   if (pv.docker.ok) {
-    check(pv.docker.containers.every((k: any) => k.mine === false), "none of the machine's own containers is attributed to this session");
+    check(pv.docker.containers.every((k) => k.mine === false), "none of the machine's own containers is attributed to this session");
     const other = pv.docker.containers[0];
     if (other) {
       await c.expectError("logs of a container that is not the session's are refused", () => c.send({ t: "docker_logs", session: S, container: other.id }), "not started from this session");

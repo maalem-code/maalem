@@ -1,6 +1,8 @@
 import type { ClientMessage, ExtensionSummary, AgentSummary, HandoffInfo, RepoInfo, ReviewComment, ServerMessage, SessionEvent, SessionSummary, TaskInfo, UserInfo, WorkspaceInfo, ApprovalRule, CheckDef, Recipe } from "../../packages/protocol/src/index.js";
 import WebSocket from "ws";
 
+type Msg<T extends ServerMessage["t"]> = Extract<ServerMessage, { t: T }>;
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type LooseEvent = Omit<SessionEvent, "data"> & { data: Record<string, any> };
 
@@ -25,6 +27,14 @@ export class Wire {
   repos: RepoInfo[] = [];
   extensions?: { list: ExtensionSummary[]; agents: AgentSummary[] };
   diffs: Record<string, string> = {};
+  dirs?: Msg<"dir_list">;
+  repoFiles?: Msg<"repo_files">;
+  repoFile?: Msg<"repo_file">;
+  previews: Record<string, Msg<"preview">> = {};
+  quota?: Msg<"quota">["pools"];
+  logs: Msg<"container_logs">[] = [];
+  specs: Msg<"api_spec">[] = [];
+  responses: Record<string, Msg<"api_response">> = {};
   /** Every `user_token` message received, in order (a token is shown once). */
   tokens: Extract<ServerMessage, { t: "user_token" }>[] = [];
   /** The last token issued to this page. */
@@ -64,7 +74,16 @@ export class Wire {
       case "extensions": this.extensions = { list: m.list, agents: m.agents }; break;
       case "diff": this.diffs[m.session] = m.parts.map((p: { diff: string }) => p.diff).join(""); break;
       case "user_token": this.tokens.push(m); this.issued = m.token; break;
+      case "dir_list": this.dirs = m; break;
+      case "repo_files": this.repoFiles = m; break;
+      case "repo_file": this.repoFile = m; break;
+      case "preview": this.previews[m.session] = m; break;
+      case "quota": this.quota = m.pools; break;
+      case "container_logs": this.logs.push(m); break;
+      case "api_spec": this.specs.push(m); break;
+      case "api_response": this.responses[m.id] = m; break;
       case "error": this.errors.push(m.message); break;
+      case "events": (this.events[m.session] ??= []).push(...(m.list as LooseEvent[])); break;
       case "event": (this.events[m.session] ??= []).push(m.ev as LooseEvent); break;
       default: break;
     }
