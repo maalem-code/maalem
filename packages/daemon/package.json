@@ -20,7 +20,7 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/maalem-code/maalem.git",
+    "url": "git+https://github.com/sntns/maalem.git",
     "directory": "packages/daemon"
   }
 }

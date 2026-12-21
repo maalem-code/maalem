@@ -75,7 +75,7 @@ server is turned off there (coturn answers STUN). Secrets live in `.env` only (g
 
 The deployment follows seniortech's model: Atmos + OpenTofu on the OVH project `sntns-application`, a Flatcar machine whose Docker daemon
 answers on 2376 to TLS clients of the shared PKI (the certificate of the `sntns-application` state), and Docker Compose run from GitHub
-Actions against that daemon. Nothing is copied to the machine: the images (`ghcr.io/maalem-code/maalem-relay`, `maalem-caddy`) are built
+Actions against that daemon. Nothing is copied to the machine: the images (`ghcr.io/sntns/maalem-relay`, `maalem-caddy`) are built
 by the workflow, pulled with the workflow's own credentials, and the secrets only exist in the job's environment.
 
 - `infrastructure/deployment/` (Atmos stack `production`): floating IP, security groups (SSH and Docker TLS, 80/443, STUN/TURN), the

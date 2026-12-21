@@ -10,7 +10,7 @@ import { app, BrowserWindow, dialog, net, session, shell } from "electron";
 import { autoUpdater } from "electron-updater";
 import { type Available, newestRelease, updateMode } from "./updatecheck.js";
 
-const REPO = "maalem-code/maalem";
+const REPO = "sntns/maalem";
 const EVERY = 6 * 60 * 60 * 1000;
 
 /** True for builds that were code-signed (set by the release workflow when it has signing secrets). */

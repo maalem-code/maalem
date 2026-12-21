@@ -4,7 +4,7 @@ The installers are built by CI (release `v0.1.2`: `Maalem-0.1.2-win-x64.exe`, `-
 but have only ever been **built**, never **launched** on those systems. This is the checklist to run them once.
 Write the result of each step (pass / fail and what you saw) in the table at the bottom, then commit it.
 
-Download from <https://github.com/maalem-code/maalem/releases/latest>. Nothing is signed: expect the warnings below.
+Download from <https://github.com/sntns/maalem/releases/latest>. Nothing is signed: expect the warnings below.
 
 ## What to check on every system
 

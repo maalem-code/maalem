@@ -20,14 +20,14 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/maalem-code/maalem.git",
+    "url": "git+https://github.com/sntns/maalem.git",
     "directory": "packages/desktop"
   },
   "author": {
     "name": "Maalem contributors",
     "email": "maalem-code@users.noreply.github.com"
   },
-  "homepage": "https://github.com/maalem-code/maalem",
+  "homepage": "https://github.com/sntns/maalem",
   "build": {
     "appId": "org.maalem.app",
     "productName": "Maalem",
@@ -81,7 +81,7 @@
     "publish": [
       {
         "provider": "github",
-        "owner": "maalem-code",
+        "owner": "sntns",
         "repo": "maalem"
       }
     ],

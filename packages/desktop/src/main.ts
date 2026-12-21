@@ -132,7 +132,7 @@ function menu() {
       { role: "editMenu" },
       { label: "View", submenu: [{ role: "reload" }, { role: "forceReload" }, { role: "toggleDevTools" }, { type: "separator" }, { role: "resetZoom" }, { role: "zoomIn" }, { role: "zoomOut" }, { type: "separator" }, { role: "togglefullscreen" }] },
       { role: "windowMenu" },
-      { label: "Aide", submenu: [{ label: "Rechercher les mises à jour…", click: () => void updates.check(true) }, { label: "Notes de version", click: () => void shell.openExternal("https://github.com/maalem-code/maalem/releases") }] },
+      { label: "Aide", submenu: [{ label: "Rechercher les mises à jour…", click: () => void updates.check(true) }, { label: "Notes de version", click: () => void shell.openExternal("https://github.com/sntns/maalem/releases") }] },
     ]),
   );
 }

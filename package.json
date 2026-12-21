@@ -51,11 +51,11 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/maalem-code/maalem.git"
+    "url": "git+https://github.com/sntns/maalem.git"
   },
-  "homepage": "https://github.com/maalem-code/maalem#readme",
+  "homepage": "https://github.com/sntns/maalem#readme",
   "bugs": {
-    "url": "https://github.com/maalem-code/maalem/issues"
+    "url": "https://github.com/sntns/maalem/issues"
   },
   "keywords": [
     "acp",
