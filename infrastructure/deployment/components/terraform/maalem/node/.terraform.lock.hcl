@@ -7,6 +7,7 @@ provider "registry.terraform.io/poseidon/ct" {
   hashes = [
     "h1:2B5G8Y8n7nBHQhquxtyJrKW3vpXZQ1uxdMA1TIH+dik=",
     "h1:LWEVGhL+EZF+r5/QvMPxVgG0XEyz/bxDDV2rstpefoU=",
+    "h1:viq2/tZwdK1/f9vQEOpdD55BC3IqZCM6vJD9UAqRU1Q=",
     "zh:167f43428cea07a70dc3ee1827c07a8cf86078412abc744d9484e3428b54ff06",
     "zh:57bd3063684aef8739ba1b0af2db10d469b0298788807ba4d52c2b502feccab5",
     "zh:7243b662fe480ad310d37625efd1df4e94b1ed551d9f863ab75d77e0ac960ed7",

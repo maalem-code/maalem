@@ -5,7 +5,9 @@ provider "registry.terraform.io/terraform-provider-openstack/openstack" {
   version     = "3.6.0"
   constraints = "~> 3.0"
   hashes = [
+    "h1:AkuIM8XupgtbwbRtnZp0yo42dCpwW0mfnFyMSrywBSQ=",
     "h1:NAfg2hN0bfnmlmwGr3BvNdPKS+usD1x5lCTNc2/sLCU=",
+    "h1:aH8EQQp9DZ3t9EBiFMRHy8wlIQLogDfIIRoORsxqSXQ=",
     "zh:180e197d4109e6a30a958b384f622d726121dd22605500f21056b3a1001c41ae",
     "zh:1c3e89cf19118fc07d7b04257251fc9897e722c16e0a0df7b07fcd261f8c12e7",
     "zh:2ed747f7970177df40519fc5fdcac0ef4c78835ee5c4e9366ca6270f7786de7f",

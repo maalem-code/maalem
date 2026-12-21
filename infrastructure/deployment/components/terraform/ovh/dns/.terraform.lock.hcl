@@ -5,7 +5,9 @@ provider "registry.terraform.io/ovh/ovh" {
   version     = "2.25.0"
   constraints = "~> 2.25.0"
   hashes = [
+    "h1:0g2hoXFZLHFA7jkwDUn66OGi60FJLBqQPeX1rPB6Hts=",
     "h1:LjehjX0PAfhID9PtnWR1G9W5IGrS/ThvcU2zznpDuA8=",
+    "h1:ah1X9su4JTL/14+a0DjA+4jy8owqQu6sNjgjGMP/ilw=",
     "zh:0429f66ef6aa18a4263baf12b25aac82c7538575c8a5aa1fa4545567200e8a80",
     "zh:069b25b00e4dc965c779f5e78783198b5facd0a8dc79191002a719c37f7097a7",
     "zh:1d61ab420215412a99d26cd53571bcb7ebfd3ede1df52ee23a08932f5993a24b",
