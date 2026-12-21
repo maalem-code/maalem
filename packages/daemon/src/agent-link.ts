@@ -71,7 +71,7 @@ function mergeCaps(a: Record<string, unknown>, b?: Record<string, unknown>): Rec
 
 /** What this client can do, plus whatever the agent's provider asks for (e.g. prompt suggestions). */
 export function clientCapabilities(provider: AgentProvider): acp.ClientCapabilities {
-  return mergeCaps({ fs: { readTextFile: true, writeTextFile: true } }, provider.clientCapabilities) as acp.ClientCapabilities;
+  return mergeCaps({ fs: { readTextFile: true, writeTextFile: true }, _meta: { "terminal-auth": true } }, provider.clientCapabilities) as acp.ClientCapabilities;
 }
 
 /** The real thing: the provider's process (confined if the workspace asks) spoken to over stdio. Every way to spawn an agent goes through here. */

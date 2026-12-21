@@ -41,7 +41,7 @@ export type TranscriptItem =
       reason?: string;
     }
   | { kind: "plan"; key: string; entries: { content: string; status: string }[] }
-  | { kind: "note"; key: string; text: string; tone?: "error" | "warn"; /** a button the reader can press on this note */ action?: "continue" }
+  | { kind: "note"; key: string; text: string; tone?: "error" | "warn"; /** a button the reader can press on this note */ action?: "continue" | "login"; /** the logins the agent offers (action "login") */ logins?: { id: string; name: string }[]; /** where a login stands (the notes `auth_login` writes) */ login?: "started" | "output" | "done" | "failed" }
   /** Something the agent runtime says about itself (not the model): shown small and dismissible. */
   | { kind: "notice"; key: string; title: string; url?: string };
 
@@ -215,6 +215,17 @@ export function buildTranscript(events: SessionEvent[]): TranscriptItem[] {
       case "error":
         out.push({ kind: "note", key, text: String(d.message), tone: "error" });
         break;
+      case "auth_required": {
+        const methods = Array.isArray(d.methods) ? (d.methods as { id?: unknown; name?: unknown }[]).filter((m) => typeof m.id === "string").map((m) => ({ id: String(m.id), name: String(m.name ?? m.id) })) : [];
+        out.push({ kind: "note", key, text: t("transcriptLib.authRequired"), tone: "warn", action: "login", logins: methods });
+        break;
+      }
+      case "auth_login": {
+        const state = String(d.state) as "started" | "output" | "done" | "failed";
+        const text = state === "started" ? t("transcriptLib.loginStarted") : state === "done" ? t("transcriptLib.loginDone") : state === "failed" ? t("transcriptLib.loginFailed", { reason: String(d.text ?? "") }) : String(d.text ?? "");
+        if (text) out.push({ kind: "note", key, text, login: state, ...(state === "failed" ? { tone: "error" as const } : {}) });
+        break;
+      }
       case "interrupted":
         streaming = null;
         out.push(interruptedNote(key, String(d.reason)));

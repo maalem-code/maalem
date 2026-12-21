@@ -13,7 +13,7 @@ function ownQueued(s: Session, id: string, me: UserInfo): void {
 }
 
 /** Starting, driving and closing sessions, and reading what they produced. */
-export const sessionHandlers: Handlers<"hello" | "create" | "race_keep" | "prompt" | "prompt_cancel" | "prompt_move" | "check_run" | "permission" | "cancel" | "resume" | "diff" | "files" | "search" | "file" | "session_config" | "ping" | "quota_status" | "session_task" | "session_rename" | "close"> = {
+export const sessionHandlers: Handlers<"hello" | "create" | "race_keep" | "prompt" | "prompt_cancel" | "prompt_move" | "check_run" | "permission" | "cancel" | "resume" | "agent_login" | "diff" | "files" | "search" | "file" | "session_config" | "ping" | "quota_status" | "session_task" | "session_rename" | "close"> = {
   hello(m, { app, ws, reply }) {
     // a page built for another protocol must not be served: it would misread what it gets (no version = a script, accepted)
     if (m.protocol !== undefined && m.protocol !== PROTOCOL_VERSION) {
@@ -88,6 +88,10 @@ export const sessionHandlers: Handlers<"hello" | "create" | "race_keep" | "promp
   },
   resume(_m, { s, fail }) {
     s.resume().catch(fail);
+  },
+  agent_login(m, { me, s }) {
+    if (!isAdminRole(me.role)) throw forbidden("only an admin can sign an agent in on this machine");
+    s.startLogin(m.method, me.id);
   },
   async diff(_m, { s, reply }) {
     reply({ t: "diff", session: s.id, parts: await s.diff() });

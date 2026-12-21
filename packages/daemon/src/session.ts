@@ -9,6 +9,7 @@ import { DEFAULT_AGENT, applyQueueEvent, describeGate, foldSessionFacts, type Ev
 import type { CheckoutFiles } from "./browse.js";
 import type { SearchOpts } from "./search.js";
 import { clientCapabilities, launchProcess, type AgentLink, type AgentLauncher, type ClientSide, type LaunchedAgent } from "./agent-link.js";
+import { isAuthRequired, isOwnLogin, loginMethods, runLogin, type LoginMethod, type LoginRun } from "./agent-login.js";
 import { decidePermission } from "./permission-policy.js";
 import { WorktreeFiles, type Mount } from "./worktree-files.js";
 import { runCommand } from "./checks.js";
@@ -82,6 +83,9 @@ export class Session {
   private link?: AgentLink;
   private acpSessionId?: string;
   private agentCaps?: acp.AgentCapabilities;
+  /** The logins the agent advertised at `initialize` (run again from the page when it asks to be signed in). */
+  private logins: LoginMethod[] = [];
+  private loginRun?: LoginRun;
   private expectedExit = false;
   private replaying = false; // true while `session/load` re-sends history we already have
   private deleted = false;
@@ -189,7 +193,7 @@ export class Session {
       s.setState("idle");
     } catch (err) {
       s.kill();
-      s.emit("error", { message: errMsg(err) });
+      s.reportFailure(err);
       s.setState("failed");
     }
     return s;
@@ -354,6 +358,7 @@ export class Session {
       clientInfo: { name: "maalem", version: "0.0.0" },
     });
     this.agentCaps = init.agentCapabilities ?? undefined;
+    this.logins = loginMethods(init.authMethods);
     this.emit("initialized", { agentInfo: init.agentInfo, agentCapabilities: init.agentCapabilities, authMethods: init.authMethods });
   }
 
@@ -512,7 +517,7 @@ export class Session {
         this.setState("idle");
       } catch (err) {
         this.kill();
-        this.emit("error", { message: errMsg(err) });
+        this.reportFailure(err);
         this.setState("failed");
         throw err;
       } finally {
@@ -628,7 +633,7 @@ export class Session {
       this.setState("idle");
     } catch (err) {
       if (this.expectedExit) return; // we stopped the agent on purpose (suspend / close)
-      this.emit("error", { message: errMsg(err) });
+      this.reportFailure(err);
       this.setState("failed");
     }
   }
@@ -692,6 +697,44 @@ export class Session {
         }
       }
     }
+  }
+
+  /** An error of the agent's, in the log; when it is the agent asking to be signed in again, the ways to do it as well. */
+  private reportFailure(err: unknown): void {
+    this.emit("error", { message: errMsg(err) });
+    if (this.logins.length && isAuthRequired(err)) this.emit("auth_required", { methods: this.logins.map((m) => ({ id: m.id, name: m.name, ...(m.description ? { description: m.description } : {}) })) });
+  }
+
+  /**
+   * Signs the agent in again: runs the login it advertised (its own program, see `isOwnLogin`) on this machine, shows what it prints, and
+   * brings the session back when it worked. The caller checked that a person with the right may ask.
+   */
+  startLogin(methodId: string, by: string): void {
+    const m = this.logins.find((x) => x.id === methodId);
+    if (!m) throw new Error("this agent offers no such login (is the session's agent up to date?)");
+    const provider = this.services.agentFor(this.agentId);
+    const launch = provider?.launch({ cwd: this.cwd });
+    if (!provider || !launch || !isOwnLogin(m, launch)) throw new Error("this login is not the agent's own program: it is not run");
+    if (this.loginRun) throw new Error("a login is already running for this session");
+    this.note("auth_login", { method: m.id, state: "started", by });
+    let lines = 0;
+    const run = runLogin(m, {
+      env: { ...process.env, ...launch.env },
+      cwd: this.cwd,
+      onText: (text) => {
+        if (lines++ < 60) this.note("auth_login", { method: m.id, state: "output", text: text.trim().slice(0, 600) });
+      },
+    });
+    this.loginRun = run;
+    void run.done.then(({ code }) => {
+      this.loginRun = undefined;
+      this.note("auth_login", { method: m.id, state: code === 0 ? "done" : "failed", ...(code === 0 ? {} : { text: code === null ? "the login could not be started or was stopped" : `exit code ${code}` }), by });
+      if (code === 0 && this.state === "failed") {
+        // a fresh agent process reads the new credentials; its session is resumed where it was
+        this.kill();
+        void this.resume().catch(() => {});
+      }
+    });
   }
 
   /** Records a human action in the session's log (review comment, delivery step, handoff decision…) so the audit timeline can tell who did what. */

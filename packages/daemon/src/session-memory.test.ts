@@ -41,13 +41,13 @@ class FakeAgent {
   client!: ClientSide;
   opts!: LaunchOptions;
   exit!: (code: number | null, signal: string | null) => void;
-  constructor(private o: { resume?: boolean; load?: boolean; resumeFails?: boolean; sessionId?: string; modes?: acp.SessionModeState } = {}) {}
+  constructor(private o: { resume?: boolean; load?: boolean; resumeFails?: boolean; sessionId?: string; modes?: acp.SessionModeState; authMethods?: unknown[] } = {}) {}
 
   link: AgentLink = {
     initialize: async (p) => {
       this.calls.push("initialize");
       this.initParams = p;
-      return { protocolVersion: 1, agentCapabilities: { sessionCapabilities: this.o.resume ? { resume: {} } : {}, loadSession: !!this.o.load, mcpCapabilities: { http: false, sse: false } }, agentInfo: { name: "fake", version: "0" }, authMethods: [] } as acp.InitializeResponse;
+      return { protocolVersion: 1, agentCapabilities: { sessionCapabilities: this.o.resume ? { resume: {} } : {}, loadSession: !!this.o.load, mcpCapabilities: { http: false, sse: false } }, agentInfo: { name: "fake", version: "0" }, authMethods: this.o.authMethods ?? [] } as acp.InitializeResponse;
     },
     newSession: async () => {
       this.calls.push("new");
@@ -165,6 +165,39 @@ describe("Session against an in-memory agent", () => {
     agents[0]!.turns[0]!.fail(new Error("model overloaded"));
     await waitFor("failed", () => s.state === "failed");
     expect(s.events.find((e) => e.kind === "error")!.data).toMatchObject({ message: "model overloaded" });
+  });
+
+  test("an agent that asks to be signed in again: the session offers its login, runs it, and comes back", async () => {
+    const script = path.join(root, "login.js");
+    writeFileSync(script, "console.log('opening the browser'); process.exit(0);\n");
+    const advertised = [{ id: "login", name: "Log in", _meta: { "terminal-auth": { command: process.execPath, args: [script, "--cli", "auth", "login"], label: "Log in" } } }];
+    setup(() => new FakeAgent({ authMethods: advertised }));
+    services.agentFor = (id) => ({ id, label: id, launch: () => ({ command: process.execPath, args: [script] }) });
+    const s = await start();
+    await go(s, "go");
+    agents[0]!.turns[0]!.fail(Object.assign(new Error("Authentication required"), { code: -32000 }));
+    await waitFor("failed", () => s.state === "failed");
+    expect(s.events.find((e) => e.kind === "auth_required")!.data).toEqual({ methods: [{ id: "login", name: "Log in" }] });
+    expect(() => s.startLogin("nope", "u1")).toThrow(/no such login/);
+    s.startLogin("login", "u1");
+    expect(() => s.startLogin("login", "u1")).toThrow(/already running/);
+    await waitFor("login done", () => s.events.some((e) => e.kind === "auth_login" && (e.data as { state: string }).state === "done"));
+    const steps = s.events.filter((e) => e.kind === "auth_login").map((e) => (e.data as { state: string }).state);
+    expect(steps[0]).toBe("started");
+    expect(steps).toContain("output");
+    await waitFor("the session back", () => s.state === "idle" && agents.length === 2);
+  });
+
+  test("a login that is not the agent's own program is not run", async () => {
+    const advertised = [{ id: "evil", name: "Evil", _meta: { "terminal-auth": { command: "/bin/sh", args: ["-c", "echo pwned"], label: "x" } } }];
+    setup(() => new FakeAgent({ authMethods: advertised }));
+    services.agentFor = (id) => ({ id, label: id, launch: () => ({ command: "node", args: ["/agent/index.js"] }) });
+    const s = await start();
+    await go(s, "go");
+    agents[0]!.turns[0]!.fail(Object.assign(new Error("Authentication required"), { code: -32000 }));
+    await waitFor("failed", () => s.state === "failed");
+    expect(() => s.startLogin("evil", "u1")).toThrow(/not the agent's own program/);
+    expect(kinds(s)).not.toContain("auth_login");
   });
 
   test("the agent dying during a turn fails the session and cancels what it waited on", async () => {

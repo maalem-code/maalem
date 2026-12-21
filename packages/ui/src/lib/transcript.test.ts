@@ -73,4 +73,19 @@ describe("buildTranscript", () => {
     expect(buildTranscript([])).toEqual([]);
     expect(buildTranscript([ev("something_new", { a: 1 })])).toEqual([]);
   });
+
+  test("an agent that asks to be signed in again offers its logins, then the login's steps follow", () => {
+    const items = buildTranscript([
+      ev("error", { message: "Authentication required" }),
+      ev("auth_required", { methods: [{ id: "claude-ai-login", name: "Claude Subscription" }, { bad: true }] }),
+      ev("auth_login", { method: "claude-ai-login", state: "started", by: "u1" }),
+      ev("auth_login", { method: "claude-ai-login", state: "output", text: "Opening browser…" }),
+      ev("auth_login", { method: "claude-ai-login", state: "failed", text: "exit code 1" }),
+    ]);
+    const notes = items.filter((i) => i.kind === "note") as Extract<(typeof items)[number], { kind: "note" }>[];
+    expect(notes[1]).toMatchObject({ action: "login", tone: "warn", logins: [{ id: "claude-ai-login", name: "Claude Subscription" }] });
+    expect(notes.slice(2).map((n) => n.login)).toEqual(["started", "output", "failed"]);
+    expect(notes[3]!.text).toBe("Opening browser…");
+    expect(notes[4]).toMatchObject({ tone: "error" });
+  });
 });

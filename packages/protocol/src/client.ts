@@ -183,6 +183,8 @@ export const ClientMessage = z.discriminatedUnion("t", [
   z.object({ t: z.literal("prompt_move"), session: sessionId, id: z.string().min(1).max(100), to: z.number().int().min(0).max(100) }),
   /** Restart the agent of a suspended/failed session and restore its context. */
   z.object({ t: z.literal("resume"), session: sessionId }),
+  /** Admins: sign the session's agent in again by running the login method it advertised (see the `auth_required` event). */
+  z.object({ t: z.literal("agent_login"), session: sessionId, method: z.string().min(1).max(100) }),
   z.object({ t: z.literal("diff"), session: sessionId }),
   /** Read-only code browsing, always scoped to the session's worktree. */
   z.object({ t: z.literal("files"), session: sessionId }),

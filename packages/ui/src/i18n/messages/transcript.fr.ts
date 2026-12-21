@@ -1,6 +1,7 @@
 /** French messages of the "transcript" area (see docs/I18N.md). Top-level keys are namespaces owned by this file only. */
 export const transcriptFr = {
   transcriptView: {
+    loginAdminOnly: "Seul un administrateur peut relancer la connexion.",
     empty: "Aucun événement pour l'instant.",
     hiddenTurns: "{count} échange plus ancien masqué | {count} échanges plus anciens masqués",
     showMore: "Voir 10 de plus",
@@ -164,6 +165,10 @@ export const transcriptFr = {
     windowHours: "{n} h",
   },
   transcriptLib: {
+    authRequired: "L'agent demande à être reconnecté (connexion expirée ou absente). Choisissez comment vous connecter :",
+    loginStarted: "Connexion lancée sur cette machine : terminez-la dans le navigateur qui s'ouvre.",
+    loginDone: "Connecté. La session reprend avec le nouvel accès.",
+    loginFailed: "La connexion a échoué ({reason}). Réessayez ou connectez-vous avec la commande de l'agent dans un terminal.",
     action: "action",
     interrupted: "Tour interrompu : le démon a été arrêté pendant que l'agent travaillait. Ce qu'il avait déjà fait est conservé.",
     interruptedWith: "Tour interrompu ({reason})",

@@ -58,6 +58,18 @@ const resumable = computed(() => {
   const last = items[items.length - 1];
   return last?.kind === "note" && last.action === "continue" && !working.value ? last.key : "";
 });
+// The agent's logins are offered on the last request only, until a login was started after it
+const loginOffer = computed(() => {
+  const items = store.transcript;
+  let at = -1;
+  for (let i = 0; i < items.length; i++) {
+    const it = items[i]!;
+    if (it.kind === "note" && it.action === "login") at = i;
+  }
+  if (at < 0 || !store.isAdmin) return "";
+  const later = items.slice(at + 1).some((it) => it.kind === "note" && it.login);
+  return later ? "" : items[at]!.key;
+});
 const working = computed(() => store.selected?.state === "working");
 // when the turn began: the last prompt of the session
 const turnStart = computed(() => {
@@ -130,6 +142,10 @@ const planIcon = (s: string) => (s === "completed" ? CheckCircle2 : s === "in_pr
           </div>
           <div v-else-if="b.item.kind === 'note'" :class="cn('text-center text-xs text-muted-foreground', b.item.tone === 'error' && 'text-red-400', b.item.tone === 'warn' && 'text-amber-300')">
             {{ b.item.text }}
+            <template v-if="b.item.action === 'login' && b.item.key === loginOffer">
+              <button v-for="m in b.item.logins" :key="m.id" type="button" class="ml-2 rounded border border-amber-300/40 px-2 py-0.5 text-amber-200 hover:bg-amber-300/10" @click="store.agentLogin(m.id)">{{ m.name }}</button>
+            </template>
+            <span v-else-if="b.item.action === 'login' && !store.isAdmin" class="ml-1">{{ t("transcriptView.loginAdminOnly") }}</span>
             <button v-if="b.item.action === 'continue' && b.item.key === resumable" type="button" class="ml-2 rounded border border-amber-300/40 px-2 py-0.5 text-amber-200 hover:bg-amber-300/10" @click="store.prompt(t('transcriptView.resumePrompt'))">{{ t("transcriptView.resumeTurn") }}</button>
           </div>
         </template>

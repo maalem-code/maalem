@@ -3,6 +3,7 @@ import type { transcriptFr } from "./transcript.fr";
 /** English messages of the "transcript" area. Same shape as `transcript.fr.ts`. */
 export const transcriptEn: typeof transcriptFr = {
   transcriptView: {
+    loginAdminOnly: "Only an admin can start the login again.",
     empty: "No events yet.",
     hiddenTurns: "{count} older exchange hidden | {count} older exchanges hidden",
     showMore: "Show 10 more",
@@ -166,6 +167,10 @@ export const transcriptEn: typeof transcriptFr = {
     windowHours: "{n} h",
   },
   transcriptLib: {
+    authRequired: "The agent asks to be signed in again (the login expired or is missing). Choose how to sign in:",
+    loginStarted: "Login started on this machine: finish it in the browser that opens.",
+    loginDone: "Signed in. The session continues with the new access.",
+    loginFailed: "The login failed ({reason}). Try again, or sign in with the agent's own command in a terminal.",
     action: "action",
     interrupted: "Turn interrupted: the daemon was stopped while the agent was working. What it had already done is kept.",
     interruptedWith: "Turn interrupted ({reason})",
