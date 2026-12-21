@@ -1,12 +1,16 @@
 name: Deploy · Hosted service
 
-# https://maalem.dev (docs/RELAY.md, deploy/relay/). By hand, from master, once approved (the `production` environment):
-#   service         the images of this commit built and run on the machine (the usual deployment)
+# https://maalem.dev (docs/RELAY.md, deploy/relay/), once approved (the `production` environment).
+# Pushing a tag `v*` deploys the service: the images of that tag, built and run on the machine. The tag must be on master.
+# By hand (Run workflow, on master or on a tag):
+#   service         the images of this commit built and run on the machine
 #   infrastructure  the machine itself: floating IP, security groups, certificates, DNS, the VM `maalem-1` (infrastructure/deployment)
 #   stack           both, infrastructure first
 # The model is seniortech's: Atmos + OpenTofu on OVH project sntns-application, a Flatcar machine whose Docker daemon answers
 # on 2376 to TLS clients of the shared PKI, and Docker Compose run from here against that daemon.
 on:
+  push:
+    tags: ["v*"]
   workflow_dispatch:
     inputs:
       deploy:
@@ -40,12 +44,25 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Only master is deployed
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Only what is on master is deployed
         run: |
-          if [[ "$GITHUB_REF" != "refs/heads/master" ]]; then
-            echo "::error::Run it from master, not $GITHUB_REF_NAME: production runs what was merged."
-            exit 1
-          fi
+          case "$GITHUB_REF" in
+            refs/heads/master) ;;
+            refs/tags/v*)
+              # a tag deploys only a commit that was merged
+              if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/master; then
+                echo "::error::The tag $GITHUB_REF_NAME is not on master: production runs what was merged."
+                exit 1
+              fi ;;
+            *)
+              echo "::error::Run it from master or from a v* tag, not $GITHUB_REF_NAME."
+              exit 1 ;;
+          esac
 
   infrastructure:
     name: Infrastructure
@@ -84,7 +101,7 @@ jobs:
   images:
     name: Build the images
     needs: check
-    if: ${{ inputs.deploy == 'service' || inputs.deploy == 'stack' }}
+    if: ${{ github.event_name == 'push' || inputs.deploy == 'service' || inputs.deploy == 'stack' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -123,7 +140,7 @@ jobs:
     name: Service
     needs: [infrastructure, images]
     # After the infrastructure when it ran, after the images when they did, never after a failure
-    if: ${{ !cancelled() && !failure() && (inputs.deploy == 'service' || inputs.deploy == 'stack') }}
+    if: ${{ !cancelled() && !failure() && (github.event_name == 'push' || inputs.deploy == 'service' || inputs.deploy == 'stack') }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment: production
