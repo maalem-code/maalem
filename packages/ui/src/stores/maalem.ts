@@ -7,6 +7,7 @@ import { errorLevel } from "@/lib/errorlevel";
 import { RtcSocket } from "@/lib/rtcsocket";
 import { createBrowse } from "./slices/browse";
 import { createGovernance } from "./slices/governance";
+import { createRelay } from "./slices/relay";
 import { createReview } from "./slices/review";
 import { createTasks } from "./slices/tasks";
 import { createWorkspaces } from "./slices/workspaces";
@@ -58,15 +59,7 @@ export const useMaalem = defineStore("maalem", () => {
   const view = ref<{ kind: "session" } | { kind: "task"; id: string } | { kind: "workspace" } | { kind: "team" } | { kind: "settings" } | { kind: "race"; id: string } | { kind: "usage" } | { kind: "help" } | { kind: "history" } | { kind: "ext"; key: string } | { kind: "audit"; scope: { session: string } | { task: string } }>({ kind: "session" });
   // accounts
   const auth = ref<"checking" | "anonymous" | "daemons" | "ready">("checking");
-  /** Set when this page is served by the hosted service: the signed-in person and their daemons (the page then reaches one daemon through the service). */
-  const relay = ref<{ user: RelayUserInfo; daemons: RelayDaemonInfo[] }>();
-  /** This daemon's own link to a hosted service (admins only receive it). */
-  const relayLink = ref<RelayLinkStatus>({ state: "off" });
-  const connectRelay = (url: string) => send({ t: "relay_connect", url });
-  const disconnectRelay = () => send({ t: "relay_disconnect" });
-  const RELAY_KEY = "maalem.relayDaemon";
-  let relayDaemon: string | undefined;
-  let relayTimer: ReturnType<typeof setInterval> | undefined;
+  const { relay, relayLink, connectRelay, disconnectRelay, refreshDaemons, init: initRelayList, choose: rememberDaemon, leave: forgetDaemon, chosen: chosenDaemon } = createRelay({ send });
   const loginError = ref("");
   const me = ref<UserInfo>();
   const users = ref<UserInfo[]>([]);
@@ -302,7 +295,7 @@ export const useMaalem = defineStore("maalem", () => {
     // "wait": the person is typing; asked again within a minute
   }
   function connect() {
-    const viaDaemon = relayDaemon;
+    const viaDaemon = chosenDaemon();
     conn ??= new Connection({
       url: () => `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}${viaDaemon ? "/app/ws" : "/ws"}`,
       ...(viaDaemon ? { makeSocket: (u: string) => new RtcSocket(u, viaDaemon) } : {}),
@@ -353,14 +346,8 @@ export const useMaalem = defineStore("maalem", () => {
     await start();
     return true;
   }
-  async function refreshDaemons() {
-    const r = await fetch("/api/daemons").catch(() => undefined);
-    if (r?.status === 401) return void (location.href = "/auth/github");
-    if (r?.ok && relay.value) relay.value.daemons = ((await r.json()) as { daemons: RelayDaemonInfo[] }).daemons;
-  }
   function chooseDaemon(id: string) {
-    relayDaemon = id;
-    sessionStorage.setItem(RELAY_KEY, id);
+    rememberDaemon(id);
     conn?.close();
     conn = undefined;
     auth.value = "ready";
@@ -368,8 +355,7 @@ export const useMaalem = defineStore("maalem", () => {
   }
   /** Back to the list of daemons. */
   function leaveDaemon() {
-    relayDaemon = undefined;
-    sessionStorage.removeItem(RELAY_KEY);
+    forgetDaemon();
     conn?.close();
     conn = undefined;
     connected.value = false;
@@ -378,18 +364,15 @@ export const useMaalem = defineStore("maalem", () => {
     void refreshDaemons();
   }
   async function initRelay(user: RelayUserInfo) {
-    relay.value = { user, daemons: [] };
-    await refreshDaemons();
-    relayTimer ??= setInterval(() => auth.value === "daemons" && void refreshDaemons(), 5000);
-    const again = sessionStorage.getItem(RELAY_KEY);
-    if (again && relay.value.daemons.some((d) => d.id === again)) chooseDaemon(again);
+    const again = await initRelayList(user, () => auth.value === "daemons");
+    if (again) chooseDaemon(again);
     else auth.value = "daemons";
   }
   async function logout() {
     if (relay.value) {
       conn?.close();
       await fetch("/auth/logout", { method: "POST" }).catch(() => {});
-      sessionStorage.removeItem(RELAY_KEY);
+      forgetDaemon();
       return void location.assign("/");
     }
     await fetch("/api/logout", { method: "POST" }).catch(() => {});
