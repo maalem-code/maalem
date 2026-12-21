@@ -52,6 +52,7 @@ class Client {
       if (m.t === "sessions") this.sessions = m.list;
       else if (m.t === "diff") this.diffs[m.session] = m.parts.map((p: any) => p.diff).join("");
       else if (m.t === "error") log("daemon error:", m.message);
+      else if (m.t === "events") (this.events[m.session] ??= []).push(...m.list); // the replay arrives in batches
       else if (m.t === "event") {
         (this.events[m.session] ??= []).push(m.ev);
         if (m.ev.kind === "permission" && this.autoApprove) {
@@ -93,6 +94,7 @@ class Client {
 }
 
 // ---------- scenario ----------
+const foreignAgents = await pgrep(); // agents of other daemons on this machine (the maintainer's own): not ours to judge
 let daemon = await startDaemon();
 let c = new Client();
 await c.ready();
@@ -109,6 +111,9 @@ const sid = c.sessions[0].id as string;
 await c.waitFor("turn_end", () => c.has(sid, "turn_end"));
 const before = c.last(sid);
 log(`session ${sid} has ${before} events`);
+// this script checks what a restart leaves behind, so the daemon must not bring the session back by itself (the default)
+c.send({ t: "setting_set", scope: "workspace", key: "sessions.resumeOnStart", value: false, workspaceId: c.sessions[0].workspaceId });
+await new Promise((r) => setTimeout(r, 500));
 
 log("== phase 2: clean shutdown (SIGINT) and restart");
 c.close();
@@ -144,7 +149,7 @@ c.autoApprove = false;
 mark = c.last(sid);
 c.send({ t: "prompt", session: sid, text: "Use the Write tool (not the shell) to create other.txt containing: x" });
 await c.waitFor("approval pending", () => c.has(sid, "permission", mark));
-const agentPidsBefore = await pgrep();
+const agentPidsBefore = (await pgrep()).filter((p) => !foreignAgents.includes(p));
 c.close();
 daemon.kill("SIGKILL");
 await exited(daemon);
