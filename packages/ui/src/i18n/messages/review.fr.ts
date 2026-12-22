@@ -75,6 +75,8 @@ export const reviewFr = {
     splitLeft: "Fractionner à gauche",
     splitTop: "Fractionner vers le haut",
     noTab: "Aucun onglet. Ouvrez un fichier dans la barre latérale.",
+    closeGroup: "Fermer ce groupe",
+    allShown: "Aucune autre vue à afficher",
   },
   contextMenu: {
     copied: "Copié",

@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { Columns2, Eye, GitCompareArrows, MessageSquare, Rows2, X } from "@lucide/vue";
+import { previewSub } from "@/lib/preview";
+import { sessionViews } from "@/lib/sessionviews";
 import { computed, provide, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import TabContent from "./TabContent.vue";
@@ -29,13 +31,28 @@ const meta = (t: Tab) => {
   return { label: name, icon, color, title: t.path };
 };
 const active = computed(() => props.group.tabs.find((t) => t.id === props.group.active));
-// The views (Transcript, Review, Aperçu) are picked in the session list on the left: this strip only holds files.
-const shown = computed(() => props.group.tabs.filter((t) => t.kind === "file"));
+// Every tab of the group is listed, views included: the strip is where the layout shows (and where it is changed).
+const shown = computed(() => props.group.tabs);
+const many = computed(() => editor.groupCount() > 1);
 const focused = computed(() => editor.state.focused === props.group.id);
 const focus = () => (editor.state.focused = props.group.id);
 
 function split(side: Side, tabId = props.group.active) {
   if (tabId) editor.split(props.group.id, side, tabId);
+}
+/** The split buttons: with two tabs or more the active one moves to the new group, with one a menu offers a view to show beside it. */
+function splitButton(e: MouseEvent, side: Side) {
+  if (props.group.tabs.length > 1) return split(side);
+  const open = new Set(props.group.tabs.flatMap((t) => (t.kind === "panel" ? [t.panel] : [])));
+  const items = sessionViews.value.filter((v) => !open.has(v.panel)).map((v) => ({
+    label: v.label,
+    icon: v.icon,
+    action: () => {
+      if (v.sub) previewSub.value = v.sub;
+      editor.openBeside(props.group.id, side, { kind: "panel", panel: v.panel });
+    },
+  }));
+  openMenu(e, items.length ? items : [{ label: tr("editor.allShown"), disabled: true, action: () => {} }]);
 }
 function tabMenu(e: MouseEvent, t: Tab) {
   const many = props.group.tabs.length > 1;
@@ -84,7 +101,7 @@ function dragStart(e: DragEvent, t: Tab) {
 
 <template>
   <section :class="cn('flex h-full min-h-0 min-w-0 flex-col bg-background', focused && 'ring-1 ring-inset ring-ring/30')" @mousedown.capture="focus">
-    <div v-if="shown.length" class="flex shrink-0 items-stretch border-b bg-muted/30" @dragover.prevent @drop.prevent="(e) => { const id = e.dataTransfer?.getData('application/x-maalem-tab'); editor.dragging = null; if (id) editor.move(id, group.id); }">
+    <div class="flex h-8 shrink-0 items-stretch border-b bg-muted/30" @dragover.prevent @drop.prevent="(e) => { const id = e.dataTransfer?.getData('application/x-maalem-tab'); editor.dragging = null; if (id) editor.move(id, group.id); }">
       <div class="flex min-w-0 flex-1 items-stretch overflow-x-auto" role="tablist">
         <button
           v-for="t in shown"
@@ -107,8 +124,9 @@ function dragStart(e: DragEvent, t: Tab) {
         </button>
       </div>
       <div class="flex shrink-0 items-center gap-0.5 px-1 text-muted-foreground">
-        <button type="button" class="rounded p-1 hover:bg-accent disabled:opacity-30" :disabled="group.tabs.length < 2" :title="tr('editor.splitRight')" @click="split('right')"><Columns2 class="size-3.5" /></button>
-        <button type="button" class="rounded p-1 hover:bg-accent disabled:opacity-30" :disabled="group.tabs.length < 2" :title="tr('editor.splitBottom')" @click="split('bottom')"><Rows2 class="size-3.5" /></button>
+        <button type="button" class="rounded p-1 hover:bg-accent" :title="tr('editor.splitRight')" @click="splitButton($event, 'right')"><Columns2 class="size-3.5" /></button>
+        <button type="button" class="rounded p-1 hover:bg-accent" :title="tr('editor.splitBottom')" @click="splitButton($event, 'bottom')"><Rows2 class="size-3.5" /></button>
+        <button v-if="many" type="button" class="rounded p-1 hover:bg-accent" :title="tr('editor.closeGroup')" @click="editor.closeGroup(group.id)"><X class="size-3.5" /></button>
       </div>
     </div>
     <div ref="body" class="relative min-h-0 flex-1">
