@@ -74,7 +74,7 @@ const confirmDelete = ref(false);
         >
           <StateBadge :state="s.state" />
           <span class="min-w-0 flex-1 truncate text-sm">{{ s.title }}</span>
-          <Badge v-for="m in s.mounts" :key="m.name" variant="outline" class="font-mono text-[10px]">{{ m.name }}</Badge>
+          <Badge v-for="m in s.mounts" :key="m.name" variant="outline" class="font-mono text-[0.625rem]">{{ m.name }}</Badge>
           <span v-if="s.pendingApprovals" class="text-xs text-amber-400">{{ t("taskView.approvals", { count: s.pendingApprovals }, s.pendingApprovals) }}</span>
         </button>
         <div v-if="free.length" class="flex items-center gap-2 pt-1 text-xs text-muted-foreground">

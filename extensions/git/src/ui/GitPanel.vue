@@ -192,9 +192,9 @@ const blameStart = (i: number) => i === 0 || blame.value[i]!.hash !== blame.valu
       <select v-model="repoId" class="h-7 rounded-md border bg-background px-2 text-xs" :disabled="!repos.length">
         <option v-for="r in repos" :key="r.id" :value="r.id">{{ r.name }}</option>
       </select>
-      <span v-for="u in remoteUrls" :key="u" class="max-w-[28rem] truncate font-mono text-[11px] text-muted-foreground" :title="u">{{ u }}</span>
-      <span v-if="repoId && !remoteUrls.length && !loading" class="text-[11px] text-muted-foreground">{{ t("gitPanel.noRemote") }}</span>
-      <span class="ml-auto text-[11px] text-muted-foreground">{{ t("gitPanel.commitCount", { count: commits.length, plus: hasMore ? "+" : "" }, commits.length) }} · {{ t("gitPanel.autoUpdated") }}</span>
+      <span v-for="u in remoteUrls" :key="u" class="max-w-[28rem] truncate font-mono text-[0.6875rem] text-muted-foreground" :title="u">{{ u }}</span>
+      <span v-if="repoId && !remoteUrls.length && !loading" class="text-[0.6875rem] text-muted-foreground">{{ t("gitPanel.noRemote") }}</span>
+      <span class="ml-auto text-[0.6875rem] text-muted-foreground">{{ t("gitPanel.commitCount", { count: commits.length, plus: hasMore ? "+" : "" }, commits.length) }} · {{ t("gitPanel.autoUpdated") }}</span>
       <Button size="sm" variant="ghost" :title="t('gitPanel.refresh')" class="h-7 px-2" @click="reload"><RefreshCw :class="cn('size-3.5', loading && 'animate-spin')" /></Button>
     </div>
 
@@ -217,7 +217,7 @@ const blameStart = (i: number) => i === 0 || blame.value[i]!.hash !== blame.valu
               <line v-for="(s, k) in graph.rows[i]!.segments" :key="k" :x1="x(s.x1)" :y1="s.y1 * ROW" :x2="x(s.x2)" :y2="s.y2 * ROW" :stroke="color(s.lane)" stroke-width="2" stroke-linecap="round" />
               <circle :cx="x(graph.rows[i]!.col)" :cy="ROW / 2" r="4" :fill="c.parents.length > 1 ? 'var(--background, #0a0a0a)' : color(graph.rows[i]!.col)" :stroke="color(graph.rows[i]!.col)" stroke-width="2" />
             </svg>
-            <span class="flex min-w-0 shrink gap-1 overflow-hidden"><span v-for="r in c.refs" :key="r.name" :class="cn('shrink-0 rounded border px-1.5 text-[10px] leading-4', refClass(r))">{{ r.name }}</span></span>
+            <span class="flex min-w-0 shrink gap-1 overflow-hidden"><span v-for="r in c.refs" :key="r.name" :class="cn('shrink-0 rounded border px-1.5 text-[0.625rem] leading-4', refClass(r))">{{ r.name }}</span></span>
             <span class="min-w-0 truncate">{{ c.subject }}</span>
             <span class="ml-auto max-w-32 shrink-0 truncate pl-3 text-xs text-muted-foreground">{{ c.author }}</span>
             <span class="w-14 shrink-0 text-right text-xs text-muted-foreground" :title="full(c.time)">{{ ago(c.time) }}</span>
@@ -237,7 +237,7 @@ const blameStart = (i: number) => i === 0 || blame.value[i]!.hash !== blame.valu
               <div class="min-w-0 flex-1">
                 <div class="whitespace-pre-wrap break-words font-medium">{{ detail?.body.split("\n")[0] ?? current?.subject }}</div>
                 <div v-if="detail && detail.body.includes('\n')" class="mt-1 max-h-32 overflow-y-auto whitespace-pre-wrap break-words text-xs text-muted-foreground">{{ detail.body.split("\n").slice(1).join("\n").trim() }}</div>
-                <div class="mt-1 flex flex-wrap items-center gap-x-3 text-[11px] text-muted-foreground">
+                <div class="mt-1 flex flex-wrap items-center gap-x-3 text-[0.6875rem] text-muted-foreground">
                   <button class="inline-flex items-center gap-1 font-mono hover:text-foreground" :title="t('gitPanel.copyHash')" @click="copy(selected)"><Copy class="size-3" />{{ short(selected) }}</button>
                   <span v-if="current">{{ current.author }} &lt;{{ current.email }}&gt; · {{ full(current.time) }}</span>
                   <span v-if="current?.parents.length">{{ t("gitPanel.parents", current.parents.length) }} :

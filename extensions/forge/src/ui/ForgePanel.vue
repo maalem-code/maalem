@@ -177,7 +177,7 @@ const lineTarget = (l: { type: string; oldNo?: number; newNo?: number }): { side
       <select v-model="state" class="h-7 rounded-md border bg-background px-2 text-xs">
         <option value="open">{{ t("forgePanel.filterOpen") }}</option><option value="closed">{{ t("forgePanel.filterClosed") }}</option><option value="all">{{ t("forgePanel.filterAll") }}</option>
       </select>
-      <span class="ml-auto text-[11px] text-muted-foreground" :title="t('forgePanel.accountHint')">{{ t("forgePanel.accountNote") }}</span>
+      <span class="ml-auto text-[0.6875rem] text-muted-foreground" :title="t('forgePanel.accountHint')">{{ t("forgePanel.accountNote") }}</span>
       <Button size="sm" variant="ghost" class="h-7 px-2" :title="t('forgePanel.refresh')" @click="loadList"><RefreshCw :class="cn('size-3.5', loading && 'animate-spin')" /></Button>
     </div>
 
@@ -189,9 +189,9 @@ const lineTarget = (l: { type: string; oldNo?: number; newNo?: number }): { side
         <div v-if="listed && !prs.length && !loading" class="p-4 text-xs text-muted-foreground">{{ t("forgePanel.noPr") }}</div>
         <ul>
           <li v-for="p in prs" :key="p.number" :class="cn('flex cursor-pointer items-center gap-2 px-3 py-1.5 hover:bg-muted/50', p.number === selected && 'bg-primary/15')" @click="open(p.number)">
-            <span :class="cn('shrink-0 rounded border px-1.5 text-[10px] leading-4', STATE_CLASS[p.state])">{{ p.draft ? t("forgePanel.draft") : stateLabel(p.state) }}</span>
-            <span class="min-w-0 flex-1 truncate">{{ p.title }} <span class="font-mono text-[11px] text-muted-foreground">#{{ p.number }}</span></span>
-            <span class="hidden min-w-0 max-w-[28%] truncate font-mono text-[11px] text-muted-foreground lg:inline" :title="`${p.head} → ${p.base}`">{{ p.head }} → {{ p.base }}</span>
+            <span :class="cn('shrink-0 rounded border px-1.5 text-[0.625rem] leading-4', STATE_CLASS[p.state])">{{ p.draft ? t("forgePanel.draft") : stateLabel(p.state) }}</span>
+            <span class="min-w-0 flex-1 truncate">{{ p.title }} <span class="font-mono text-[0.6875rem] text-muted-foreground">#{{ p.number }}</span></span>
+            <span class="hidden min-w-0 max-w-[28%] truncate font-mono text-[0.6875rem] text-muted-foreground lg:inline" :title="`${p.head} → ${p.base}`">{{ p.head }} → {{ p.base }}</span>
             <span class="max-w-24 shrink-0 truncate text-xs text-muted-foreground">{{ p.author }}</span>
             <span class="w-14 shrink-0 text-right text-xs text-muted-foreground" :title="full(p.updatedAt)">{{ ago(p.updatedAt) }}</span>
           </li>
@@ -205,10 +205,10 @@ const lineTarget = (l: { type: string; oldNo?: number; newNo?: number }): { side
         <template v-else>
           <div class="border-b px-3 py-2">
             <div class="flex items-start gap-2">
-              <span :class="cn('mt-0.5 shrink-0 rounded border px-1.5 text-[10px] leading-4', STATE_CLASS[pr.state])">{{ pr.draft ? t("forgePanel.draft") : stateLabel(pr.state) }}</span>
+              <span :class="cn('mt-0.5 shrink-0 rounded border px-1.5 text-[0.625rem] leading-4', STATE_CLASS[pr.state])">{{ pr.draft ? t("forgePanel.draft") : stateLabel(pr.state) }}</span>
               <div class="min-w-0 flex-1">
                 <div class="break-words font-medium">{{ pr.title }} <span class="font-mono text-xs font-normal text-muted-foreground">#{{ pr.number }}</span></div>
-                <div class="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-muted-foreground">
+                <div class="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[0.6875rem] text-muted-foreground">
                   <span>{{ pr.author }}</span>
                   <span class="font-mono">{{ pr.head }} → {{ pr.base }}</span>
                   <span v-if="pr.labels.length">{{ pr.labels.join(", ") }}</span>
@@ -217,7 +217,7 @@ const lineTarget = (l: { type: string; oldNo?: number; newNo?: number }): { side
                   <span v-if="pr.state === 'open'" :class="pr.mergeable === false ? 'text-red-400' : ''">{{ pr.mergeable === null ? t("forgePanel.mergeComputing") : pr.mergeable ? t("forgePanel.mergeable") : t("forgePanel.notMergeable") }}</span>
                   <a :href="pr.url" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 hover:text-foreground"><ExternalLink class="size-3" />{{ t("forgePanel.openLink") }}</a>
                 </div>
-                <details v-if="pr.checks.length" class="mt-1 text-[11px]">
+                <details v-if="pr.checks.length" class="mt-1 text-[0.6875rem]">
                   <summary :class="cn('cursor-pointer select-none', checksSummary.failed ? 'text-red-400' : checksSummary.pending ? 'text-amber-400' : 'text-emerald-400')">{{ checksSummary.failed ? t("forgePanel.checksFailed", { count: checksSummary.failed }, checksSummary.failed) : checksSummary.pending ? t("forgePanel.checksPending", { count: checksSummary.pending }, checksSummary.pending) : t("forgePanel.checksOk") }} ({{ pr.checks.length }})</summary>
                   <div class="mt-1 flex max-h-28 flex-wrap gap-x-3 gap-y-0.5 overflow-y-auto">
                     <a v-for="(c, i) in pr.checks" :key="i" :href="c.url" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 text-muted-foreground hover:text-foreground"><span :class="cn('size-2 rounded-full', CHECK_DOT[c.status])" />{{ c.name }}</a>
@@ -263,7 +263,7 @@ const lineTarget = (l: { type: string; oldNo?: number; newNo?: number }): { side
                     <Button size="sm" :disabled="busy || pr.mergeable === false" @click="merge"><GitMerge class="size-4" /> {{ t("forgePanel.merge") }}</Button>
                     <Button size="sm" variant="ghost" class="text-red-400" :disabled="busy" @click="close">{{ t("forgePanel.close") }}</Button>
                   </template>
-                  <span v-else class="text-[11px] text-muted-foreground">{{ t("forgePanel.adminOnly") }}</span>
+                  <span v-else class="text-[0.6875rem] text-muted-foreground">{{ t("forgePanel.adminOnly") }}</span>
                 </div>
               </div>
             </div>

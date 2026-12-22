@@ -63,7 +63,7 @@ function submit() {
 <template>
   <div class="px-3 pb-2 pt-1">
     <ul v-if="store.queue.length" class="mx-auto mb-1 max-w-3xl space-y-0.5" :aria-label="t('composer.queueLabel')">
-      <li v-for="(q, i) in store.queue" :key="q.id" class="flex items-center gap-1.5 rounded-lg border border-dashed bg-card/30 px-2 py-1 text-[12px] text-muted-foreground">
+      <li v-for="(q, i) in store.queue" :key="q.id" class="flex items-center gap-1.5 rounded-lg border border-dashed bg-card/30 px-2 py-1 text-[0.75rem] text-muted-foreground">
         <span class="shrink-0 tabular-nums">{{ i + 1 }}</span>
         <span class="min-w-0 flex-1 truncate text-foreground/80" :title="q.text">{{ q.text }}</span>
         <span v-if="q.by" class="shrink-0">{{ store.userName(q.by) }}</span>
@@ -74,7 +74,7 @@ function submit() {
     <div class="mx-auto max-w-3xl rounded-xl border bg-card/60 px-2 pb-1 pt-1.5 focus-within:ring-1 focus-within:ring-ring">
       <div class="relative">
       <!-- the suggestion is drawn over the empty field, with its button right after the text -->
-      <div v-if="suggestion && !text" class="pointer-events-none absolute inset-x-0 top-0 flex items-center gap-1 px-1.5 py-0.5 text-[13px] leading-5">
+      <div v-if="suggestion && !text" class="pointer-events-none absolute inset-x-0 top-0 flex items-center gap-1 px-1.5 py-0.5 text-[0.8125rem] leading-5">
         <span class="min-w-0 truncate text-foreground/60">{{ suggestion }}</span>
         <button type="button" class="pointer-events-auto grid h-6 w-9 shrink-0 place-items-center rounded-full border text-muted-foreground hover:bg-accent hover:text-foreground" :title="t('composer.takeSuggestionTitle')" :aria-label="t('composer.takeSuggestion')" @click="takeAndFocus"><ChevronRight class="size-3.5" /></button>
       </div>
@@ -82,7 +82,7 @@ function submit() {
         ref="area"
         v-model="text"
         rows="1"
-        class="block max-h-56 w-full resize-none bg-transparent px-1.5 py-0.5 text-[13px] leading-5 outline-none placeholder:text-muted-foreground disabled:opacity-50"
+        class="block max-h-56 w-full resize-none bg-transparent px-1.5 py-0.5 text-[0.8125rem] leading-5 outline-none placeholder:text-muted-foreground disabled:opacity-50"
         :placeholder="placeholder"
         :disabled="!store.selected"
         @keydown.enter.exact.prevent="submit"
@@ -91,7 +91,7 @@ function submit() {
       />
       </div>
       <div class="flex items-center gap-0.5">
-        <kbd v-if="suggestion && !text && !touch" class="mr-1 rounded border px-1 text-[10px] leading-4 text-muted-foreground">{{ t("composer.tabToAccept") }}</kbd>
+        <kbd v-if="suggestion && !text && !touch" class="mr-1 rounded border px-1 text-[0.625rem] leading-4 text-muted-foreground">{{ t("composer.tabToAccept") }}</kbd>
         <SessionOptions v-if="store.selected" part="left" />
         <AgentMap v-if="store.selected" />
         <div class="ml-auto flex items-center gap-0.5">

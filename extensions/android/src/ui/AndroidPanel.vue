@@ -236,7 +236,7 @@ const kb = (n: number) => (n > 1e6 ? t("androidPanel.sizeMb", { n: (n / 1e6).toF
         <input v-model="url" placeholder="http://localhost:3000" :title="t('androidPanel.urlHint')" class="h-7 min-w-0 flex-1 rounded-md border bg-background px-2 text-xs" />
         <Button size="sm" type="submit" variant="outline" class="h-7">{{ t("androidPanel.open") }}</Button>
       </form>
-      <pre v-if="device?.booted && panel === 'log'" class="max-h-40 shrink-0 overflow-auto rounded border bg-muted/30 p-2 text-[10px] leading-4">{{ log || "…" }}</pre>
+      <pre v-if="device?.booted && panel === 'log'" class="max-h-40 shrink-0 overflow-auto rounded border bg-muted/30 p-2 text-[0.625rem] leading-4">{{ log || "…" }}</pre>
     </div>
   </div>
 </template>

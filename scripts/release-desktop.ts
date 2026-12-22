@@ -49,7 +49,7 @@ function pack(v: string, old: boolean) {
       writeFileSync(file, env.APPLE_API_KEY, { mode: 0o600 });
       env.APPLE_API_KEY = file;
     }
-    run([process.execPath, "x", "electron-builder", ...targets, "--publish", "never", `-c.extraMetadata.version=${v}`, `-c.directories.output=${out}`, ...feed, ...signing.args, ...(old ? ["-c.mac.notarize=false", "-c.extraMetadata.maalemUpdateTest=true"] : [])], env);
+    run([process.execPath, "x", "electron-builder", ...targets, "--publish", "never", `-c.extraMetadata.version=${v}`, `-c.directories.output=${out}`, ...feed, ...signing.args, ...(signing.signed && !old ? [] : ["-c.mac.notarize=false"]), ...(old ? ["-c.extraMetadata.maalemUpdateTest=true"] : [])], env);
   } finally {
     rmSync(keyDir, { recursive: true, force: true });
   }

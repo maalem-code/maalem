@@ -44,7 +44,7 @@ const SIGN = { add: "+", del: "-", ctx: " " } as const;
         {{ store.sessionLabel(h.from) }}
         <template v-if="h.kind === 'message'"><ArrowRight class="mx-1 inline size-3" />{{ store.sessionLabel(h.to) }}</template>
       </span>
-      <Badge v-if="!pending" variant="outline" class="ml-auto text-[10px]">{{ h.status === "approved" ? t("handoff.approved") : t("handoff.refused") }}</Badge>
+      <Badge v-if="!pending" variant="outline" class="ml-auto text-[0.625rem]">{{ h.status === "approved" ? t("handoff.approved") : t("handoff.refused") }}</Badge>
     </div>
 
     <div class="flex flex-col gap-2 p-3">

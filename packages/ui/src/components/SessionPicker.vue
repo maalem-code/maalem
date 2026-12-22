@@ -39,18 +39,18 @@ function sessionMenu(e: MouseEvent, s: (typeof store.wsSessions)[number]) {
 <template>
   <div class="flex min-h-0 flex-col">
     <section v-if="store.attention.length" class="shrink-0 border-b bg-amber-500/5" :aria-label="t('sessionPicker.attention')">
-      <div class="flex items-center gap-1.5 px-3 pb-0.5 pt-1.5 text-[11px] uppercase tracking-wide text-amber-300">
+      <div class="flex items-center gap-1.5 px-3 pb-0.5 pt-1.5 text-[0.6875rem] uppercase tracking-wide text-amber-300">
         <BellRing class="size-3.5" /> {{ t("sessionPicker.attention") }} <span class="tabular-nums">{{ store.attention.length }}</span>
       </div>
-      <button v-for="i in store.attention" :key="i.sessionId" type="button" class="flex min-h-8 w-full items-center gap-2 px-3 py-1 text-left text-[12px] hover:bg-accent/50" @click="pick(i.sessionId)">
+      <button v-for="i in store.attention" :key="i.sessionId" type="button" class="flex min-h-8 w-full items-center gap-2 px-3 py-1 text-left text-[0.75rem] hover:bg-accent/50" @click="pick(i.sessionId)">
         <span :class="cn('size-1.5 shrink-0 rounded-full', i.kind === 'approval' && 'bg-amber-400', i.kind === 'error' && 'bg-red-400', i.kind === 'handoff' && 'bg-sky-400', i.kind === 'done' && 'bg-emerald-400')" />
         <span class="min-w-0 flex-1 truncate">{{ i.title }}</span>
-        <span class="shrink-0 text-[11px] text-muted-foreground">{{ i.count > 1 ? `${i.count} · ` : "" }}{{ ATTENTION_LABEL[i.kind] }}</span>
+        <span class="shrink-0 text-[0.6875rem] text-muted-foreground">{{ i.count > 1 ? `${i.count} · ` : "" }}{{ ATTENTION_LABEL[i.kind] }}</span>
       </button>
     </section>
-    <div class="flex items-center gap-1 px-3 pb-1 pt-1.5 text-[11px] uppercase tracking-wide text-muted-foreground">
+    <div class="flex items-center gap-1 px-3 pb-1 pt-1.5 text-[0.6875rem] uppercase tracking-wide text-muted-foreground">
       {{ t("sessionPicker.sessions") }} <span class="tabular-nums">{{ listed.length }}</span>
-      <button v-if="reviewerCount" type="button" :class="cn('ml-1 rounded px-1 text-[10px] normal-case hover:bg-accent', showReviewers && 'bg-accent')" :title="showReviewers ? t('sessionPicker.hideReviewers') : t('sessionPicker.showReviewers')" @click="showReviewers = !showReviewers">{{ t("sessionPicker.reviewers", { count: reviewerCount }, reviewerCount) }}</button>
+      <button v-if="reviewerCount" type="button" :class="cn('ml-1 rounded px-1 text-[0.625rem] normal-case hover:bg-accent', showReviewers && 'bg-accent')" :title="showReviewers ? t('sessionPicker.hideReviewers') : t('sessionPicker.showReviewers')" @click="showReviewers = !showReviewers">{{ t("sessionPicker.reviewers", { count: reviewerCount }, reviewerCount) }}</button>
       <button type="button" :class="cn('ml-auto rounded p-0.5 hover:bg-accent', newSession && 'bg-accent')" :title="t('sessionPicker.newSession')" :aria-label="t('sessionPicker.newSession')" @click="newSession = !newSession"><Plus class="size-3.5" /></button>
     </div>
     <NewSessionForm v-if="newSession" class="max-h-[60%] shrink-0 overflow-y-auto border-y" @created="newSession = false" />
@@ -66,12 +66,12 @@ function sessionMenu(e: MouseEvent, s: (typeof store.wsSessions)[number]) {
       >
         <StateBadge :state="s.state" class="mt-0.5" />
         <span class="min-w-0 flex-1">
-          <span class="block truncate text-[13px]">{{ s.title }}</span>
-          <span class="flex items-center gap-1 text-[11px] text-muted-foreground">
+          <span class="block truncate text-[0.8125rem]">{{ s.title }}</span>
+          <span class="flex items-center gap-1 text-[0.6875rem] text-muted-foreground">
             <span class="truncate font-mono">{{ s.mounts.map((m) => m.name).join(" + ") }}</span>
             <template v-if="s.taskId && store.taskOf(s.taskId)"><ListChecks class="ml-1 size-3 shrink-0" /><span class="truncate">{{ store.taskOf(s.taskId)!.title }}</span></template>
           </span>
-          <span v-if="s.inboxPending" class="block text-[11px] text-sky-300">{{ t("sessionPicker.inbox", { count: s.inboxPending }) }}</span>
+          <span v-if="s.inboxPending" class="block text-[0.6875rem] text-sky-300">{{ t("sessionPicker.inbox", { count: s.inboxPending }) }}</span>
         </span>
         <Check v-if="s.id === store.selectedId && store.view.kind === 'session'" class="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
       </button>

@@ -207,9 +207,9 @@ const isCurrent = (id: string, path: string) => {
     <section v-if="mode === 'session'" v-show="!searching" class="flex min-h-0 flex-1 flex-col">
       <p v-if="!store.selected" class="px-3 py-3 text-xs text-muted-foreground">{{ t("explorer.noSession") }}</p>
       <template v-else>
-        <div class="flex items-center gap-1 px-3 pb-1 pt-2 text-[11px] uppercase tracking-wide text-muted-foreground">
+        <div class="flex items-center gap-1 px-3 pb-1 pt-2 text-[0.6875rem] uppercase tracking-wide text-muted-foreground">
           <span class="min-w-0 truncate" :title="store.selected.title">{{ store.selected.title }}</span>
-          <span v-if="sessionChanges" class="ml-auto grid h-4 min-w-4 shrink-0 place-items-center rounded-full bg-amber-500/25 px-1 text-[10px] text-amber-200" :title="t('explorer.changedByTitle', { count: sessionChanges })">{{ sessionChanges }}</span>
+          <span v-if="sessionChanges" class="ml-auto grid h-4 min-w-4 shrink-0 place-items-center rounded-full bg-amber-500/25 px-1 text-[0.625rem] text-amber-200" :title="t('explorer.changedByTitle', { count: sessionChanges })">{{ sessionChanges }}</span>
           <button type="button" :class="cn('rounded p-0.5 hover:bg-accent', !sessionChanges && 'ml-auto')" :title="t('explorer.refresh')" @click="store.loadFiles()"><RefreshCw class="size-3" /></button>
         </div>
         <div class="min-h-0 flex-1 overflow-y-auto pb-1 outline-none" tabindex="0" role="tree" @keydown="onSessionKey">
@@ -223,7 +223,7 @@ const isCurrent = (id: string, path: string) => {
             role="treeitem"
             :aria-expanded="row.node.dir ? row.open : undefined"
             :title="row.node.path"
-            :class="cn('relative flex h-[22px] w-full items-center gap-1 pr-2 text-left text-[13px] hover:bg-accent/40', isCurrentSession(row.node.path) && 'bg-accent', sCursor === row.node.path && 'ring-1 ring-inset ring-ring/60')"
+            :class="cn('relative flex h-[22px] w-full items-center gap-1 pr-2 text-left text-[0.8125rem] hover:bg-accent/40', isCurrentSession(row.node.path) && 'bg-accent', sCursor === row.node.path && 'ring-1 ring-inset ring-ring/60')"
             :style="{ paddingLeft: `${row.depth * 12 + 8}px` }"
             @click="activateSession(row)"
             @contextmenu="sessionMenu($event, row)"
@@ -233,7 +233,7 @@ const isCurrent = (id: string, path: string) => {
             <span v-else class="size-3.5 shrink-0" />
             <component :is="fileIcon(row.node.name).icon" v-if="!row.node.dir" :class="cn('size-3.5 shrink-0', fileIcon(row.node.name).color)" />
             <span :class="cn('truncate', (row.node.change === 'M' || (row.node.dir && row.node.changes)) && 'text-amber-300', row.node.change === 'A' && 'text-emerald-300')">{{ row.node.name }}</span>
-            <span v-if="row.node.change" :class="cn('ml-auto shrink-0 text-[11px] font-medium', row.node.change === 'A' ? 'text-emerald-300' : 'text-amber-300')">{{ row.node.change === "A" ? "A" : "M" }}</span>
+            <span v-if="row.node.change" :class="cn('ml-auto shrink-0 text-[0.6875rem] font-medium', row.node.change === 'A' ? 'text-emerald-300' : 'text-amber-300')">{{ row.node.change === "A" ? "A" : "M" }}</span>
             <span v-else-if="row.node.dir && row.node.changes" class="ml-auto size-1.5 shrink-0 rounded-full bg-amber-300" />
           </button>
         </div>
@@ -241,7 +241,7 @@ const isCurrent = (id: string, path: string) => {
     </section>
 
   <section v-else v-show="!searching" :class="cn('flex flex-col', reposOpen ? 'min-h-0 flex-1' : 'shrink-0')">
-    <div class="flex items-center gap-1 px-2 pb-1 pt-2 text-[11px] uppercase tracking-wide text-muted-foreground">
+    <div class="flex items-center gap-1 px-2 pb-1 pt-2 text-[0.6875rem] uppercase tracking-wide text-muted-foreground">
       <button type="button" class="flex items-center gap-1.5 rounded px-1 uppercase tracking-wide hover:bg-accent/50" :aria-expanded="reposOpen" @click="reposOpen = !reposOpen">
         <ChevronRight :class="cn('size-3 transition-transform', reposOpen && 'rotate-90')" /><FolderGit2 class="size-3.5" /> {{ t("explorer.repos") }}
         <span class="tabular-nums">{{ store.wsRepos.length }}</span>
@@ -252,12 +252,12 @@ const isCurrent = (id: string, path: string) => {
     <div v-show="reposOpen" class="min-h-0 flex-1 overflow-y-auto pb-1">
       <div v-for="r in store.wsRepos" :key="r.id">
         <div class="group flex h-[22px] items-center hover:bg-accent/40" @contextmenu="repoMenu($event, r.id)">
-          <button type="button" class="flex min-w-0 flex-1 items-center gap-0.5 pl-1.5 text-left text-[11px] font-semibold uppercase tracking-wide" @click="toggleRepo(r.id)">
+          <button type="button" class="flex min-w-0 flex-1 items-center gap-0.5 pl-1.5 text-left text-[0.6875rem] font-semibold uppercase tracking-wide" @click="toggleRepo(r.id)">
             <ChevronRight :class="cn('size-3.5 shrink-0 transition-transform', openRepos.has(r.id) && 'rotate-90')" />
             <span class="truncate">{{ r.name }}</span>
           </button>
           <button type="button" class="mr-1 hidden rounded p-0.5 text-muted-foreground hover:bg-accent group-hover:block" :title="t('explorer.refresh')" @click="store.refreshRepo(r.id)"><RefreshCw class="size-3" /></button>
-          <span v-if="changes(r.id)" class="mr-2 grid h-4 min-w-4 place-items-center rounded-full bg-amber-500/25 px-1 text-[10px] text-amber-200" :title="t('explorer.uncommitted', { count: changes(r.id) })">{{ changes(r.id) }}</span>
+          <span v-if="changes(r.id)" class="mr-2 grid h-4 min-w-4 place-items-center rounded-full bg-amber-500/25 px-1 text-[0.625rem] text-amber-200" :title="t('explorer.uncommitted', { count: changes(r.id) })">{{ changes(r.id) }}</span>
         </div>
         <div v-if="openRepos.has(r.id)" class="outline-none" tabindex="0" role="tree" @keydown="onKey($event, r.id)">
           <p v-if="!store.repoFiles[r.id]" class="px-7 py-0.5 text-xs text-muted-foreground">{{ t("explorer.reading") }}</p>
@@ -271,7 +271,7 @@ const isCurrent = (id: string, path: string) => {
             role="treeitem"
             :aria-expanded="row.node.dir ? row.open : undefined"
             :title="row.node.path"
-            :class="cn('relative flex h-[22px] w-full items-center gap-1 pr-2 text-left text-[13px] hover:bg-accent/40', isCurrent(r.id, row.node.path) && 'bg-accent', cursor === key(r.id, row.node.path) && 'ring-1 ring-inset ring-ring/60')"
+            :class="cn('relative flex h-[22px] w-full items-center gap-1 pr-2 text-left text-[0.8125rem] hover:bg-accent/40', isCurrent(r.id, row.node.path) && 'bg-accent', cursor === key(r.id, row.node.path) && 'ring-1 ring-inset ring-ring/60')"
             :style="{ paddingLeft: `${row.depth * 12 + 8}px` }"
             @click="activate(r.id, row)"
             @contextmenu="rowMenu($event, r.id, row)"
@@ -282,7 +282,7 @@ const isCurrent = (id: string, path: string) => {
             <span v-else class="size-3.5 shrink-0" />
             <component :is="fileIcon(row.node.name).icon" v-if="!row.node.dir" :class="cn('size-3.5 shrink-0', fileIcon(row.node.name).color)" />
             <span :class="cn('truncate', (row.node.change === 'M' || (row.node.dir && row.node.changes)) && 'text-amber-300', row.node.change === 'A' && 'text-emerald-300')">{{ row.node.name }}</span>
-            <span v-if="row.node.change" :class="cn('ml-auto shrink-0 text-[11px] font-medium', row.node.change === 'A' ? 'text-emerald-300' : 'text-amber-300')">{{ row.node.change === "A" ? "U" : "M" }}</span>
+            <span v-if="row.node.change" :class="cn('ml-auto shrink-0 text-[0.6875rem] font-medium', row.node.change === 'A' ? 'text-emerald-300' : 'text-amber-300')">{{ row.node.change === "A" ? "U" : "M" }}</span>
             <span v-else-if="row.node.dir && row.node.changes" class="ml-auto size-1.5 shrink-0 rounded-full bg-amber-300" />
           </button>
         </div>

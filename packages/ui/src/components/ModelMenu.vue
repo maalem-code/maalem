@@ -50,29 +50,29 @@ const pickModel = (v: string) => v !== String(model.value?.currentValue) && stor
 
 <template>
   <div v-if="model || effort || others.length" ref="root" class="relative" @keydown.esc="open = false">
-    <button type="button" :disabled="busy" :title="busy ? t('modelMenu.busyTitle') : t('modelMenu.title')" :aria-expanded="open" :class="cn('inline-flex h-6 max-w-56 items-center gap-1 rounded px-1.5 text-[11px] text-foreground/80 hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50', open && 'bg-accent')" @click="open = !open">
+    <button type="button" :disabled="busy" :title="busy ? t('modelMenu.busyTitle') : t('modelMenu.title')" :aria-expanded="open" :class="cn('inline-flex h-6 max-w-56 items-center gap-1 rounded px-1.5 text-[0.6875rem] text-foreground/80 hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50', open && 'bg-accent')" @click="open = !open">
       <span class="truncate">{{ triggerLabel }}</span>
       <ChevronDown class="size-2.5 shrink-0 opacity-60" />
     </button>
 
     <div v-if="open" class="absolute bottom-8 left-0 z-30 max-h-[70vh] w-72 overflow-y-auto rounded-xl border bg-popover p-1.5 text-popover-foreground shadow-xl">
       <template v-if="model">
-        <div class="px-2.5 pb-1 pt-1 text-[11px] text-muted-foreground">{{ t("modelMenu.model") }}</div>
+        <div class="px-2.5 pb-1 pt-1 text-[0.6875rem] text-muted-foreground">{{ t("modelMenu.model") }}</div>
         <button v-for="c in shownModels" :key="c.value" type="button" class="flex w-full items-start gap-2 rounded-lg px-2.5 py-1.5 text-left hover:bg-accent" @click="pickModel(c.value)">
           <span class="min-w-0 flex-1">
-            <span class="block text-[13px] leading-5">{{ modelLabel(c) }}</span>
-            <span v-if="c.description && c.value !== 'default'" class="block text-[11px] leading-4 text-muted-foreground">{{ c.description }}</span>
+            <span class="block text-[0.8125rem] leading-5">{{ modelLabel(c) }}</span>
+            <span v-if="c.description && c.value !== 'default'" class="block text-[0.6875rem] leading-4 text-muted-foreground">{{ c.description }}</span>
           </span>
           <Check v-if="c.value === String(model.currentValue)" class="mt-1 size-3.5 shrink-0" />
         </button>
-        <button v-if="hiddenCount > 0 || all" type="button" class="flex w-full items-center gap-1 rounded-lg px-2.5 py-1.5 text-left text-[13px] text-muted-foreground hover:bg-accent" @click="all = !all">
+        <button v-if="hiddenCount > 0 || all" type="button" class="flex w-full items-center gap-1 rounded-lg px-2.5 py-1.5 text-left text-[0.8125rem] text-muted-foreground hover:bg-accent" @click="all = !all">
           {{ all ? t("modelMenu.fewer") : t("modelMenu.more") }}
           <ChevronDown :class="cn('size-3', all && 'rotate-180')" />
         </button>
       </template>
 
       <div v-if="effort" class="mt-1 border-t px-2.5 pb-1.5 pt-2">
-        <div class="mb-2 flex items-center justify-between text-[13px]">
+        <div class="mb-2 flex items-center justify-between text-[0.8125rem]">
           <span>{{ t("modelMenu.effort") }}</span>
           <span class="text-xs text-muted-foreground">{{ effortName }}</span>
         </div>
@@ -83,7 +83,7 @@ const pickModel = (v: string) => v !== String(model.value?.currentValue) && stor
         </div>
       </div>
 
-      <div v-for="o in others" :key="o.id" class="flex items-center justify-between gap-2 border-t px-2.5 py-2 text-[13px]" :title="o.description">
+      <div v-for="o in others" :key="o.id" class="flex items-center justify-between gap-2 border-t px-2.5 py-2 text-[0.8125rem]" :title="o.description">
         <span>{{ optionLabel(o) }}</span>
         <button v-if="isSwitch(o)" type="button" role="switch" :aria-checked="isOn(o)" :aria-label="optionLabel(o)" :class="cn('relative h-4 w-7 rounded-full transition-colors', isOn(o) ? 'bg-primary' : 'bg-muted')" @click="toggle(o)">
           <span :class="cn('absolute top-0.5 size-3 rounded-full bg-background shadow transition-all', isOn(o) ? 'left-3.5' : 'left-0.5')" />

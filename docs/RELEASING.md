@@ -97,9 +97,9 @@ Released builds ignore it (`package-old` alone sets `maalemUpdateTest`).
 
 ## Known limits
 
-- **No signing secrets are set up yet.** The macOS build is signed ad hoc: `codesign --verify` passes, but it is not notarized, so Gatekeeper
-  says it cannot verify the developer (on macOS 15 and later: System Settings → Privacy & Security → Open Anyway, or
-  `xattr -dr com.apple.quarantine Maalem.app`). Windows SmartScreen warns. The signed path has therefore never run with an Apple certificate.
+- **macOS is signed and notarized only on a `v*` tag** (secrets of the `release` environment). Manual runs and local builds are signed ad hoc:
+  Gatekeeper says it cannot verify the developer (on macOS 15 and later: System Settings → Privacy & Security → Open Anyway, or
+  `xattr -dr com.apple.quarantine Maalem.app`). Windows is not signed: SmartScreen warns (needs `WIN_CSC_LINK` / `WIN_CSC_KEY_PASSWORD`).
 - No default icon (Electron's is used): add `build/icon.*` to `packages/desktop`.
 - The update test skips macOS while the build is signed ad hoc, and never clicks the real dialogs (it answers them).
 - The Claude agent needs **Node** on the machine (the adapter is a Node program) and a signed-in Claude Code.

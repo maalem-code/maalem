@@ -111,12 +111,12 @@ const planIcon = (s: string) => (s === "completed" ? CheckCircle2 : s === "in_pr
         <ToolGroup v-if="b.kind === 'tools'" :tools="b.tools" :roots="roots" :live="working && b.key === lastKey || (working && b.tools.some((t) => t.key === lastKey))" />
         <template v-else>
           <div v-if="b.item.kind === 'user'" class="flex flex-col items-end gap-1 self-end" @contextmenu="textMenu($event, (b.item as { text: string }).text, 'message')" style="max-width: 85%">
-            <span v-if="b.item.by" class="text-[11px] text-muted-foreground">{{ store.userName(b.item.by) }}</span>
-            <div class="rounded-xl bg-muted px-3 py-1.5 text-[13px] leading-relaxed whitespace-pre-wrap break-words">{{ b.item.text }}</div>
+            <span v-if="b.item.by" class="text-[0.6875rem] text-muted-foreground">{{ store.userName(b.item.by) }}</span>
+            <div class="rounded-xl bg-muted px-3 py-1.5 text-[0.8125rem] leading-relaxed whitespace-pre-wrap break-words">{{ b.item.text }}</div>
           </div>
           <div v-else-if="b.item.kind === 'agent'" @contextmenu="textMenu($event, (b.item as { text: string }).text, 'reply')">
             <Markdown :text="b.item.text" />
-            <p v-if="!(working && b.item.key === lastKey) && ago(b.item.ts, now)" class="mt-0.5 text-[11px] text-muted-foreground/70" :title="new Date(b.item.ts).toLocaleString(formatTag)">{{ ago(b.item.ts, now) }}</p>
+            <p v-if="!(working && b.item.key === lastKey) && ago(b.item.ts, now)" class="mt-0.5 text-[0.6875rem] text-muted-foreground/70" :title="new Date(b.item.ts).toLocaleString(formatTag)">{{ ago(b.item.ts, now) }}</p>
           </div>
           <div v-else-if="b.item.kind === 'thought'" class="text-sm">
             <button type="button" class="flex items-center gap-1.5 text-muted-foreground hover:text-foreground" @click="openThoughts[b.item.key] = !openThoughts[b.item.key]">
@@ -133,7 +133,7 @@ const planIcon = (s: string) => (s === "completed" ? CheckCircle2 : s === "in_pr
             </li>
           </ul>
           <div v-else-if="b.item.kind === 'notice'" v-show="!dismissed.has(b.item.key)" class="flex">
-            <span class="inline-flex max-w-full items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] text-muted-foreground">
+            <span class="inline-flex max-w-full items-center gap-1.5 rounded-full border px-2 py-0.5 text-[0.6875rem] text-muted-foreground">
               <Info class="size-3 shrink-0" />
               <span>{{ b.item.title }}</span>
               <a v-if="b.item.url" :href="b.item.url" target="_blank" rel="noopener noreferrer" class="underline-offset-2 hover:text-foreground hover:underline" :title="t('transcriptView.openTitle')">{{ t("transcriptView.open") }}</a>

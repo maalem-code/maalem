@@ -22,7 +22,7 @@ const command = computed(() => (cat.value === "run" ? String(props.tool.input?.c
 </script>
 
 <template>
-  <div class="text-[13px]">
+  <div class="text-[0.8125rem]">
     <button type="button" :class="cn('flex w-full items-center gap-2 rounded px-1.5 py-0.5 text-left', hasDetails ? 'hover:bg-accent/50' : 'cursor-default')" :aria-expanded="shown" @click="hasDetails && (open = !shown)">
       <ChevronRight :class="cn('size-3 shrink-0 text-muted-foreground transition-transform', shown && 'rotate-90', !hasDetails && 'opacity-0')" />
       <component :is="icon" class="size-3.5 shrink-0 text-muted-foreground" />

@@ -80,8 +80,8 @@ const reset = (d: SettingDef) => store.setSetting(scope.value, d.key, null);
             <div class="flex items-center gap-2">
               <span v-if="modified(d)" class="size-1.5 shrink-0 rounded-full bg-primary" :title="t('settingsView.modifiedHere')" />
               <span class="font-medium">{{ labelOf(d) }}</span>
-              <code class="text-[11px] text-muted-foreground">{{ d.key }}</code>
-              <button v-if="modified(d) && canEdit" type="button" class="ml-1 inline-flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground" :title="t('settingsView.resetTitle')" @click="reset(d)"><RotateCcw class="size-3" /> {{ t("settingsView.reset") }}</button>
+              <code class="text-[0.6875rem] text-muted-foreground">{{ d.key }}</code>
+              <button v-if="modified(d) && canEdit" type="button" class="ml-1 inline-flex items-center gap-1 text-[0.6875rem] text-muted-foreground hover:text-foreground" :title="t('settingsView.resetTitle')" @click="reset(d)"><RotateCcw class="size-3" /> {{ t("settingsView.reset") }}</button>
             </div>
             <p class="mt-0.5 text-sm text-muted-foreground">{{ descriptionOf(d) }}</p>
             <p v-if="overridden(d)" class="mt-0.5 text-xs text-amber-400">{{ t("settingsView.overridden", { name: store.workspace!.name }) }}</p>

@@ -35,7 +35,7 @@ function pick(v: string) {
       :title="title"
       :aria-label="title"
       :aria-expanded="open"
-      :class="cn('inline-flex h-6 items-center gap-1 rounded px-1.5 text-[11px] hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50', open && 'bg-accent', props.class)"
+      :class="cn('inline-flex h-6 items-center gap-1 rounded px-1.5 text-[0.6875rem] hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50', open && 'bg-accent', props.class)"
       @click="open = !open"
     >
       <component :is="icon ?? current()?.icon" v-if="icon ?? current()?.icon" class="size-3" />
@@ -43,15 +43,15 @@ function pick(v: string) {
       <ChevronDown class="size-2.5 shrink-0 opacity-60" />
     </button>
     <div v-if="open" :class="cn('absolute bottom-8 z-30 w-72 rounded-xl border bg-popover p-1.5 text-popover-foreground shadow-xl', align === 'right' ? 'right-0' : 'left-0')" role="listbox">
-      <div class="flex items-center justify-between px-2.5 pb-1 pt-1 text-[11px] text-muted-foreground">
+      <div class="flex items-center justify-between px-2.5 pb-1 pt-1 text-[0.6875rem] text-muted-foreground">
         <span>{{ title }}</span>
         <span v-if="hint">{{ hint }}</span>
       </div>
       <button v-for="i in items" :key="i.value" type="button" role="option" :aria-selected="i.value === modelValue" class="flex w-full items-start gap-2.5 rounded-lg px-2.5 py-1.5 text-left hover:bg-accent" @click="pick(i.value)">
         <component :is="i.icon" v-if="i.icon" class="mt-0.5 size-4 shrink-0 text-muted-foreground" />
         <span class="min-w-0 flex-1">
-          <span class="block text-[13px] leading-5">{{ i.label }}</span>
-          <span v-if="i.description" class="block text-[11px] leading-4 text-muted-foreground">{{ i.description }}</span>
+          <span class="block text-[0.8125rem] leading-5">{{ i.label }}</span>
+          <span v-if="i.description" class="block text-[0.6875rem] leading-4 text-muted-foreground">{{ i.description }}</span>
         </span>
         <Check v-if="i.value === modelValue" class="mt-1 size-3.5 shrink-0" />
       </button>

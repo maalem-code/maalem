@@ -58,7 +58,7 @@ const finish = () => {
     <section class="grid gap-3 sm:grid-cols-2" :aria-label="t('gettingStarted.know')">
       <article v-for="tip in TIPS" :key="tip.title" class="rounded-lg border p-3">
         <h3 class="mb-1 flex items-center gap-2 text-sm font-medium"><component :is="tip.icon" class="size-4 text-muted-foreground" />{{ tip.title }}</h3>
-        <p class="text-[13px] leading-relaxed text-muted-foreground">{{ tip.text }}</p>
+        <p class="text-[0.8125rem] leading-relaxed text-muted-foreground">{{ tip.text }}</p>
       </article>
     </section>
 

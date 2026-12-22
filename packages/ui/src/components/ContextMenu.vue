@@ -56,7 +56,7 @@ onBeforeUnmount(() => {
 
 <template>
   <Teleport to="body">
-    <div v-if="menu" ref="el" role="menu" class="fixed z-50 min-w-48 max-w-80 rounded-lg border bg-popover p-1 text-[13px] text-popover-foreground shadow-xl" :style="{ left: `${pos.x}px`, top: `${pos.y}px` }" @contextmenu.prevent>
+    <div v-if="menu" ref="el" role="menu" class="fixed z-50 min-w-48 max-w-80 rounded-lg border bg-popover p-1 text-[0.8125rem] text-popover-foreground shadow-xl" :style="{ left: `${pos.x}px`, top: `${pos.y}px` }" @contextmenu.prevent>
       <template v-for="(it, i) in menu.items" :key="i">
         <div v-if="'separator' in it" class="my-1 h-px bg-border" role="separator" />
         <button
@@ -71,7 +71,7 @@ onBeforeUnmount(() => {
           <component :is="it.icon" v-if="it.icon" class="size-3.5 shrink-0 text-muted-foreground" />
           <span v-else class="size-3.5 shrink-0" />
           <span class="min-w-0 flex-1 truncate">{{ it.label }}</span>
-          <span v-if="it.hint" class="shrink-0 text-[11px] text-muted-foreground">{{ it.hint }}</span>
+          <span v-if="it.hint" class="shrink-0 text-[0.6875rem] text-muted-foreground">{{ it.hint }}</span>
         </button>
       </template>
     </div>

@@ -67,7 +67,7 @@ const resets = (iso?: string | null) => (iso ? new Date(iso).toLocaleString(form
               </span>
             </div>
             <span v-if="mt.usedPercent != null" class="h-1.5 overflow-hidden rounded-full bg-muted"><span :class="cn('block h-full', bar(mt.usedPercent))" :style="{ width: `${Math.min(100, mt.usedPercent)}%` }" /></span>
-            <span v-if="mt.resetsAt" class="text-[11px] text-muted-foreground">{{ t("usageChip.resets", { when: resets(mt.resetsAt) }) }}</span>
+            <span v-if="mt.resetsAt" class="text-[0.6875rem] text-muted-foreground">{{ t("usageChip.resets", { when: resets(mt.resetsAt) }) }}</span>
           </div>
         </div>
       </section>

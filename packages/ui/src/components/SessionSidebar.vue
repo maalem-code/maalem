@@ -68,7 +68,7 @@ const pendingOf = (id: string) => store.pendingHandoffs.filter((h) => h.taskId =
 
     <!-- tasks -->
     <section v-else-if="activePanel === 'tasks'" class="flex min-h-0 flex-1 flex-col">
-      <div class="flex items-center gap-1 px-3 pb-1 pt-2 text-[11px] uppercase tracking-wide text-muted-foreground">
+      <div class="flex items-center gap-1 px-3 pb-1 pt-2 text-[0.6875rem] uppercase tracking-wide text-muted-foreground">
         <ListChecks class="size-3.5" /> {{ t("sessionSidebar.tasks") }} <span class="tabular-nums">{{ store.wsTasks.length }}</span>
         <button type="button" :class="cn('ml-auto rounded p-0.5 hover:bg-accent', adding && 'bg-accent')" :title="t('sessionSidebar.newTask')" @click="adding = !adding"><Plus class="size-3.5" /></button>
       </div>

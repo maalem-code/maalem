@@ -47,7 +47,7 @@ const lineClass = (t: string) => (t === "add" ? "bg-emerald-500/10 text-emerald-
             <Button size="sm" class="h-6 px-2" :disabled="r.state === 'working'" :title="r.state === 'working' ? t('race.wait') : t('race.keepTitle')" @click="keep(r.id)"><Check class="size-3.5" /> {{ t("race.keep") }}</Button>
           </div>
         </div>
-        <div class="min-h-0 flex-1 overflow-auto p-2 text-[11px] leading-snug">
+        <div class="min-h-0 flex-1 overflow-auto p-2 text-[0.6875rem] leading-snug">
           <p v-if="!files(r.id).length" class="p-2 text-muted-foreground">{{ r.state === "working" ? t("race.working") : t("race.noChanges") }}</p>
           <div v-for="f in files(r.id)" :key="f.path" class="mb-2 overflow-hidden rounded border">
             <div class="flex items-center gap-2 bg-muted/40 px-2 py-1 font-mono"><span class="min-w-0 flex-1 truncate">{{ f.path }}</span><span class="text-emerald-400">+{{ f.adds }}</span><span class="text-red-400">-{{ f.dels }}</span></div>
