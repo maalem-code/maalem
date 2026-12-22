@@ -5,11 +5,12 @@
  * `update.autoCheck` (and `update.prerelease`), read through the daemon the window is open on.
  */
 import { execFile } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
 import { app, autoUpdater as squirrel, BrowserWindow, dialog, net, session, shell } from "electron";
 import { autoUpdater } from "electron-updater";
+import { quitToInstall } from "./quit-to-install.js";
 import { type Available, feedRepository, hasLastingSignature, newestRelease, testFeed, updateMode } from "./updatecheck.js";
 
 const TEST_FEED = testFeed(process.env.MAALEM_UPDATE_FEED, isTestBuild());
@@ -36,11 +37,13 @@ async function isSigned(): Promise<boolean> {
 
 const openPage = (url: string) => void (TEST_FEED ? console.log(`[update] page: ${url}`) : shell.openExternal(url));
 
-function repository(): string {
-  const repo = feedRepository(readFileSync(path.join(process.resourcesPath, "app-update.yml"), "utf8"));
-  if (!repo) throw new Error("app-update.yml names no repository");
-  return repo;
+/** The repository that built this app. None from the sources and in unpacked builds, where electron-builder writes no such file. */
+function repository(): string | undefined {
+  const file = path.join(process.resourcesPath, "app-update.yml");
+  return existsSync(file) ? (feedRepository(readFileSync(file, "utf8")) ?? undefined) : undefined;
 }
+
+export const releasesPage = () => `https://github.com/${repository() ?? "sntns/maalem"}/releases`;
 
 /**
  * macOS: `downloadUpdate` ends when Squirrel has the archive, before it has checked its signature. A refusal must be known before the
@@ -60,8 +63,13 @@ export function setupUpdates(opts: {
   stopDaemon: () => Promise<void>;
   restartDaemon: () => Promise<void>;
 }) {
-  const modeOf = async () => updateMode({ packaged: app.isPackaged, platform: process.platform, appImage: !!process.env.APPIMAGE, signed: await isSigned() });
+  const modeOf = async () => {
+    const mode = updateMode({ packaged: app.isPackaged && !!repository(), platform: process.platform, appImage: !!process.env.APPIMAGE, signed: await isSigned() });
+    return mode === "auto" && failed ? "notify" : mode;
+  };
   let busy = false;
+  let ready = false; // downloaded: it installs when the app quits, unless the person restarts at once
+  let failed = false; // electron-updater ignores a second `quitAndInstall` in the same run
   let offered = ""; // the version already proposed: automatic checks do not nag
 
   async function prefs(): Promise<{ autoCheck: boolean; prerelease: boolean }> {
@@ -95,23 +103,21 @@ export function setupUpdates(opts: {
       if (TEST_FEED && process.platform === "darwin") autoUpdater.autoRunAppAfterInstall = false;
       autoUpdater.on("download-progress", (p) => opts.window()?.setProgressBar(p.percent / 100));
       await autoUpdater.checkForUpdates();
-      await Promise.all([autoUpdater.downloadUpdate(), squirrelAccepts()]);
+      const [files] = await Promise.all([autoUpdater.downloadUpdate(), squirrelAccepts()]);
+      ready = true;
       opts.window()?.setProgressBar(-1);
       const done = await box({ type: "info", message: `Maalem ${a.version} est prête`, detail: "Redémarrer maintenant pour l'installer ?", buttons: ["Redémarrer", "Plus tard"], defaultId: 0, cancelId: 1 });
       if (done.response !== 0) {
         autoUpdater.autoInstallOnAppQuit = true;
         return;
       }
-      // The installer starts before the app quits, and on Windows it kills what still runs from the install folder: the daemon stops first.
-      await opts.stopDaemon();
-      // Success ends the app; only a failure comes back here.
-      await new Promise<never>((_, reject) => {
-        autoUpdater.once("error", reject);
-        autoUpdater.quitAndInstall();
-      });
+      // an antivirus may have taken it since: electron-updater would quit without a word
+      if (process.platform === "win32" && files[0] && !existsSync(files[0])) throw new Error("Le fichier téléchargé a disparu (antivirus ?).");
+      failed = true; // unless the app ends here
+      await quitToInstall({ app, updater: autoUpdater, pages: BrowserWindow.getAllWindows().map((w) => w.webContents), stopDaemon: opts.stopDaemon, restartDaemon: opts.restartDaemon });
     } catch (e) {
+      ready = false;
       opts.window()?.setProgressBar(-1);
-      await opts.restartDaemon().catch((err) => console.error("maalem: the daemon did not restart:", err));
       const r = await box({ type: "error", message: "La mise à jour automatique a échoué", detail: `${e instanceof Error ? e.message : e}\n\nVous pouvez la télécharger à la main.`, buttons: ["Ouvrir la page de la version", "Fermer"], defaultId: 0, cancelId: 1 });
       if (r.response === 0) openPage(a.url);
     }
@@ -120,15 +126,15 @@ export function setupUpdates(opts: {
   /** `manual`: asked from the menu, so answer even when there is nothing new. */
   async function check(manual: boolean) {
     if (busy) return;
-    const mode = await modeOf();
-    if (mode === "off") {
-      if (manual) await box({ type: "info", message: "Les mises à jour ne s'appliquent qu'à l'application installée.", buttons: ["OK"] });
-      return;
-    }
-    const p = await prefs();
-    if (!manual && !p.autoCheck) return;
     busy = true;
     try {
+      const mode = await modeOf();
+      if (mode === "off") {
+        if (manual) await box({ type: "info", message: "Les mises à jour ne s'appliquent qu'à l'application installée.", buttons: ["OK"] });
+        return;
+      }
+      const p = await prefs();
+      if (!manual && !p.autoCheck) return;
       const res = await net.fetch(`${TEST_FEED ?? "https://api.github.com"}/repos/${repository()}/releases?per_page=20`, { headers: { accept: "application/vnd.github+json", "user-agent": "maalem-desktop" } });
       if (!res.ok) throw new Error(`GitHub a répondu ${res.status}`);
       const found = newestRelease((await res.json()) as never, app.getVersion(), p.prerelease);
@@ -153,9 +159,23 @@ export function setupUpdates(opts: {
     }
   }
 
+  /**
+   * The person opened the app again while it quits with an update waiting. The installer has to start it: on Windows it closes whatever
+   * runs from the install folder. False when nothing is waiting.
+   */
+  function installAndReopen(onFailure: () => void): boolean {
+    if (!ready) return false;
+    autoUpdater.once("error", () => {
+      autoUpdater.autoInstallOnAppQuit = false;
+      onFailure();
+    });
+    autoUpdater.quitAndInstall(true, true);
+    return true;
+  }
+
   if (app.isPackaged) {
     setTimeout(() => void check(false), TEST_FEED ? 0 : 15_000);
     setInterval(() => void check(false), EVERY).unref();
   }
-  return { check };
+  return { check, installAndReopen };
 }

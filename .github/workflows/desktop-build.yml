@@ -6,6 +6,8 @@ on:
     paths:
       - "packages/desktop/**"
       - "scripts/stage-desktop.ts"
+      - "scripts/release-desktop.ts"
+      - "scripts/desktop-*-e2e.ts"
       - "packages/daemon/**"
       - "extensions/**"
       - "bun.lock"
@@ -25,10 +27,7 @@ jobs:
       - run: bun run build:ui
       - run: bun run build && bun run stage
         working-directory: packages/desktop
-      - run: bunx electron-builder --linux --dir
-        working-directory: packages/desktop
-        env:
-          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      - run: bun scripts/release-desktop.ts package 0.0.2
       - name: The packaged resources are complete
         working-directory: packages/desktop/release/linux-unpacked/resources
         run: |

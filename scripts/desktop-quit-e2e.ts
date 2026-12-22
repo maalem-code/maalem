@@ -81,7 +81,9 @@ try {
   first.kill("SIGTERM"); // Electron quits the app on it, as the menu does
   await wait(1000);
   check(!gone(first), "the app waits for its daemon");
-  launch(slowBun); // the person opens the app again meanwhile
+  // the person opens the app again meanwhile; on macOS that reaches the running app instead of starting a second one
+  if (packaged && process.platform === "darwin") execFileSync("open", ["--env", `PORT=${PORT}`, "--env", `MAALEM_DATA=${data}`, path.resolve(packaged, "../../.."), "--args", `--user-data-dir=${profile}`]);
+  else launch(slowBun);
   await until("quit", () => gone(first));
   check(readFileSync(exits, "utf8").trim() === "exit 0", "it quits once the daemon has stopped cleanly", readFileSync(exits, "utf8"));
   await until("the app to come back", up);

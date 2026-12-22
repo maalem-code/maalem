@@ -1,10 +1,10 @@
 # Testing the installers (Windows and Linux)
 
-The installers are built by CI (release `v0.1.2`: `Maalem-0.1.2-win-x64.exe`, `-win-x64.zip`, `-linux-amd64.deb`, `-linux-x86_64.AppImage`)
-but have only ever been **built**, never **launched** on those systems. This is the checklist to run them once.
+CI installs the Windows `.exe` and the Linux AppImage, launches them and updates them. It does not see what a person sees, and the `.deb` and
+the Windows `.zip` have only ever been **built**. This is the checklist to run them once by hand.
 Write the result of each step (pass / fail and what you saw) in the table at the bottom, then commit it.
 
-Download from <https://github.com/sntns/maalem/releases/latest>. Nothing is signed with a Developer ID or a code-signing certificate (the macOS app is only signed ad hoc): expect the warnings below.
+Download from <https://github.com/sntns/maalem/releases/latest>. The Windows and Linux files are not signed: expect the warnings below.
 
 ## What to check on every system
 
@@ -38,8 +38,8 @@ Download from <https://github.com/sntns/maalem/releases/latest>. Nothing is sign
 
 ## Updates (needs two published releases)
 
-Install the older version, publish a newer release (`v0.1.3`), then use *Aide → Rechercher les mises à jour…*:
-Windows installer and Linux AppImage download and restart on the new version; `.deb` and unsigned macOS only open the release page.
+Install the latest version, turn on `update.prerelease` in its settings, publish the next version as a pre-release, then use *Aide → Rechercher les mises à jour…*:
+Windows installer and Linux AppImage download and restart on the new version; so does signed macOS; `.deb` and unsigned macOS only open the release page.
 
 ## Results
 

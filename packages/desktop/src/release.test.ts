@@ -34,7 +34,8 @@ describe("release version", () => {
 describe("release files", () => {
   const V = "0.3.0";
   const all = ["win-x64.exe", "win-x64.zip", "mac-arm64.zip", "mac-x64.zip", "mac-arm64.dmg", "mac-x64.dmg", "linux-x86_64.AppImage", "linux-amd64.deb"].map((s) => `Maalem-${V}-${s}`);
-  const files = () => Object.fromEntries(all.map((n, i) => [n, { size: i + 1, sha512: `hash${i}==` }]));
+  const blockmaps = ["win-x64.exe", "mac-arm64.zip", "mac-x64.zip"].map((s) => `Maalem-${V}-${s}.blockmap`);
+  const files = () => Object.fromEntries([...all, ...blockmaps].map((n, i) => [n, { size: i + 1, sha512: `hash${i}==` }]));
   const manifest = (match: RegExp) => `version: ${V}\nfiles:\n${all.flatMap((n, i) => (match.test(n) ? [`  - url: ${n}\n    sha512: hash${i}==\n    size: ${i + 1}\n`] : [])).join("")}path: x\n`;
   const manifests = (): Record<string, string> => ({ "latest.yml": manifest(/exe$/), "latest-mac.yml": manifest(/mac/), "latest-linux.yml": manifest(/linux/) });
 
@@ -45,11 +46,13 @@ describe("release files", () => {
     m["latest-mac.yml"] = manifest(/mac-x64/);
     const f = files();
     delete f[`Maalem-${V}-linux-amd64.deb`];
+    delete f[`Maalem-${V}-mac-x64.zip.blockmap`];
     expect(releaseProblems(V, m, f)).toEqual([
       "latest.yml is missing",
       `latest-mac.yml does not offer Maalem-${V}-mac-arm64.zip`,
       `latest-linux.yml offers Maalem-${V}-linux-amd64.deb, which is not there`,
       `Maalem-${V}-linux-amd64.deb is missing`,
+      `Maalem-${V}-mac-x64.zip.blockmap is missing`,
     ]);
   });
   it("notices a file changed after its manifest, and another version", () => {

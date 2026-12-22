@@ -25,15 +25,17 @@ The tag must be a plain `v1.2.3`, newer than every published release; the instal
 
 1. runs the type check and the unit tests;
 2. packages the app on each OS, signed if the repository has the secrets (below);
-3. packages an older version too, installs it, and lets it **update for real** to the new one (`scripts/desktop-update-e2e.ts`);
+3. packages the same code as an older version too, installs it, and lets it **update for real** to the new one (`scripts/desktop-update-e2e.ts`).
+   The versions already published are not tried;
 4. checks that the files are complete and match the `latest*.yml` manifests (`scripts/release-desktop.ts check`);
 5. creates a draft pre-release with generated notes.
 
 You then publish in two steps. Publish the draft as a **pre-release**: only the apps with `update.prerelease` on are offered it. Once it has
 proved itself, untick "pre-release" (`gh release edit v0.3.0 --prerelease=false --latest`): everybody gets the very same files, nothing is rebuilt.
 
-**A bad release** cannot be taken back from the machines that have it, because the app never goes to a lower version. Delete it or mark it as a
-pre-release again so that nobody else gets it, then publish a higher version with the fix.
+**A bad release** cannot be taken back from the machines that have it, because the app never goes to a lower version. Delete it or turn it
+back into a draft (`gh release edit v0.3.0 --draft`) so that nobody else gets it, then publish a higher version with the fix. Marking it as a
+pre-release is not enough: the apps with `update.prerelease` on would still be offered it.
 
 "Run workflow" on the *Release* workflow does steps 1 to 4 without a release (download the files from the run).
 `Desktop build check` packages the Linux app on pull requests that touch what the app ships.
@@ -85,7 +87,7 @@ A release must be **published** (a draft is invisible to the updater) and contai
 The app reads its own signature to know whether macOS will accept an update: Squirrel.Mac only takes one that meets the running app's designated
 requirement, and an ad-hoc requirement names the exact build. An app signed ad hoc therefore needs one last manual download to reach a signed version.
 
-Versions up to 0.2.2 quit without waiting for their daemon. Say in the notes of the next release: finish the running sessions before
+Versions up to 0.2.3 quit without waiting for their daemon. Say in the notes of the next release: finish the running sessions before
 updating, and if the page stays blank afterwards, quit Maalem and open it again.
 
 `MAALEM_UPDATE_FEED=http://127.0.0.1:<port>` makes the older build of the update test take a local server for GitHub and answer its own dialogs.
@@ -103,6 +105,5 @@ Released builds ignore it (`package-old` alone sets `maalemUpdateTest`).
 - No default icon (Electron's is used): add `build/icon.*` to `packages/desktop`.
 - The update test skips macOS while the build is signed ad hoc, and never clicks the real dialogs (it answers them).
 - The Claude agent needs **Node** on the machine (the adapter is a Node program) and a signed-in Claude Code.
-- Only the **macOS arm64** package was built and run here. The other three targets are configured but untested until
-  the first workflow run; the Windows build in particular is unverified.
+- CI launches the Windows installer and the Linux AppImage; the `.deb` and the Windows `.zip` are only built, and no Intel Mac has run the app.
 - The installers are big (about 300 MB of the Claude native binary per platform).

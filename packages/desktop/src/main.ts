@@ -14,7 +14,7 @@ import os from "node:os";
 import path from "node:path";
 import { app, BrowserWindow, dialog, Menu, session, shell } from "electron";
 import { DAEMON_STDIO, STDIN_CONTROL, stopDaemon } from "./daemon-process.js";
-import { setupUpdates } from "./updater.js";
+import { releasesPage, setupUpdates } from "./updater.js";
 
 const dataDir = process.env.MAALEM_DATA ?? path.join(os.homedir(), ".maalem");
 // Packaged app: electron-builder puts the bundled daemon, the UI and a Bun binary in resources/ (see scripts/stage-desktop.ts).
@@ -28,9 +28,10 @@ if (!app.requestSingleInstanceLock()) app.quit();
 let daemon: ChildProcess | undefined;
 let stopping = false; // we asked the daemon to stop: its exit is expected
 let quitting = false;
+let wantedAgain = false; // opened again while it quits
 let win: BrowserWindow | undefined;
 let appBase: string | undefined;
-const updates = { check: (_manual: boolean): Promise<void> | void => {} };
+let updates: ReturnType<typeof setupUpdates> | undefined;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -161,7 +162,7 @@ function menu() {
       { role: "editMenu" },
       { label: "View", submenu: [{ role: "reload" }, { role: "forceReload" }, { role: "toggleDevTools" }, { type: "separator" }, { role: "resetZoom" }, { role: "zoomIn" }, { role: "zoomOut" }, { type: "separator" }, { role: "togglefullscreen" }] },
       { role: "windowMenu" },
-      { label: "Aide", submenu: [{ label: "Rechercher les mises à jour…", click: () => void updates.check(true) }, { label: "Notes de version", click: () => void shell.openExternal("https://github.com/sntns/maalem/releases") }] },
+      { label: "Aide", submenu: [{ label: "Rechercher les mises à jour…", click: () => void updates?.check(true) }, { label: "Notes de version", click: () => void shell.openExternal(releasesPage()) }] },
     ]),
   );
 }
@@ -174,28 +175,44 @@ app.whenReady().then(async () => {
     if (!remote) await signInLocally(base);
     appBase = base;
     createWindow(base);
-    updates.check = setupUpdates({ base: () => appBase, window: () => win, stopDaemon: stopLocalDaemon, restartDaemon: restartLocalDaemon }).check;
+    updates = setupUpdates({ base: () => appBase, window: () => win, stopDaemon: stopLocalDaemon, restartDaemon: restartLocalDaemon });
   } catch (e) {
     console.error("maalem: startup failed:", e);
     dialog.showErrorBox("Maalem", e instanceof Error ? e.message : String(e));
     app.quit();
   }
 });
-let relaunching = false;
+/** Starts the app over once this process has ended. */
+function relaunch() {
+  const image = process.env.APPIMAGE;
+  if (!image) return app.relaunch();
+  // `app.relaunch` would start the program inside the AppImage's mount, which goes away with this process, and Electron's helper may not mount again
+  app.once("quit", () => {
+    app.releaseSingleInstanceLock();
+    spawn(image, process.argv.slice(1), { detached: true, stdio: "ignore" }).unref();
+  });
+}
+
 app.on("second-instance", () => {
-  // opened again while the last daemon stops, with no window left to show: start over once it is gone
-  if (quitting && !relaunching) {
-    relaunching = true;
-    app.relaunch();
-  }
+  wantedAgain = quitting;
   if (win?.isMinimized()) win.restore();
   win?.focus();
 });
+// macOS: the Dock, Finder and `open` come here instead, whether or not the app is quitting
+app.on("activate", () => (wantedAgain = quitting));
 app.on("window-all-closed", () => app.quit());
 // Quitting waits for our daemon: it has to suspend its sessions, and the next start must not find it still answering.
 app.on("will-quit", (e) => {
   quitting = true;
   if (!daemon) return;
   e.preventDefault();
-  void stopLocalDaemon().finally(() => app.quit());
+  const startOver = () => {
+    relaunch();
+    app.quit();
+  };
+  void stopLocalDaemon().finally(() => {
+    // opened again meanwhile, with no window left to show
+    if (!wantedAgain) app.quit();
+    else if (!updates?.installAndReopen(startOver)) startOver();
+  });
 });

@@ -227,6 +227,29 @@ describe("Session against an in-memory agent", () => {
     agents[1]!.turns[0]!.end();
   });
 
+  test("a stop while the agent starts, or before the session's turn to be resumed, still brings it back at the next start", async () => {
+    setup(() => new FakeAgent({ resume: true }));
+    const s = await start();
+    await s.suspend();
+    next = () => {
+      const a = new FakeAgent({ resume: true });
+      a.link.initialize = () => new Promise(() => {});
+      return a;
+    };
+    void s.resume().catch(() => {});
+    expect(s.state).toBe("starting");
+    await s.suspend();
+    expect(s.wasActiveAtShutdown).toBe(true);
+
+    s.resumeDue = true;
+    await s.suspend();
+    expect(s.wasActiveAtShutdown).toBe(true);
+    expect(s.resumeDue).toBe(false);
+    // nobody was bringing it back any more: it stays suspended until its next message
+    await s.suspend();
+    expect(s.wasActiveAtShutdown).toBe(false);
+  });
+
   test("without `resume`, `load` restores the context and the replayed history is not stored twice", async () => {
     setup(() => new FakeAgent({ load: true }));
     const s = await start();

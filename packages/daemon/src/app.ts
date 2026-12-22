@@ -375,8 +375,12 @@ export async function createApp(opts: { port: number; defaultRepo: string }): Pr
   const toResume = [...sessions.values()].filter((s) => s.state === "suspended" && s.wasActiveAtShutdown && !s.reviewOf && workspaceSetting<boolean>(s.workspaceId, "sessions.resumeOnStart") !== false);
   const lastTs = (s: Session) => s.events[s.events.length - 1]?.ts ?? 0;
   toResume.sort((a, b) => lastTs(b) - lastTs(a));
+  const due = toResume.slice(0, RESUME_MAX);
+  for (const s of due) s.resumeDue = true;
   void (async () => {
-    for (const s of toResume.slice(0, RESUME_MAX)) {
+    for (const s of due) {
+      if (!s.resumeDue) continue; // the daemon is stopping
+      s.resumeDue = false;
       await s.resume().catch((e) => console.warn(`could not bring back session ${s.id.slice(0, 8)}: ${e instanceof Error ? e.message : e}`));
     }
   })();

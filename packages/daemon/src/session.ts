@@ -93,6 +93,9 @@ export class Session {
 
   private readonly files: WorktreeFiles;
 
+  /** The daemon is about to bring this session back (it does so one by one): a stop before its turn must not make it forget. */
+  resumeDue = false;
+
   private constructor(
     private store: Store,
     private services: SessionServices,
@@ -531,7 +534,8 @@ export class Session {
   async suspend(): Promise<void> {
     if (this.state === "closed") return;
     // remembered in the log: after the next start, a session that had an agent running is brought back on its own
-    const active = wasActive(this.state);
+    const active = wasActive(this.state) || this.resumeDue;
+    this.resumeDue = false;
     if (turnRunning(this.state, false)) {
       this.emit("interrupted", { reason: "daemon shutdown during a turn" });
     }

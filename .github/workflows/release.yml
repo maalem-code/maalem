@@ -1,7 +1,7 @@
 name: Release
 
-# Pushing a tag like v0.1.0 builds the desktop app on each OS, updates the previous version to it for real, checks the files and attaches
-# them to a draft GitHub pre-release (docs/RELEASING.md). "Run workflow" does the same without a release (download the files from the run page).
+# Pushing a tag like v0.1.0 builds the desktop app on each OS, updates an older build of the same code to it for real, checks the
+# files and attaches them to a draft GitHub pre-release (docs/RELEASING.md). "Run workflow" does the same without a release (download the files from the run page).
 # It works in a fork as it is: the app updates from the repository that built it, and is signed only if that repository has the secrets.
 on:
   push:
@@ -58,7 +58,7 @@ jobs:
           - { name: Linux x64, os: ubuntu-latest }
           - { name: Windows x64, os: windows-latest }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 90
+    timeout-minutes: 240 # Apple took 75 minutes to notarize one of the two macOS apps of v0.2.3
     # The signing secrets live in this environment, open to v* tags only: a branch cannot read them. "Run workflow" therefore builds unsigned.
     environment: ${{ startsWith(github.ref, 'refs/tags/v') && 'release' || '' }}
     env:
@@ -93,6 +93,9 @@ jobs:
       - name: Update the older version for real
         shell: bash
         run: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} bun scripts/desktop-update-e2e.ts packages/desktop/release-old packages/desktop/release
+      - name: Quit the AppImage and open it again meanwhile
+        if: runner.os == 'Linux'
+        run: MAALEM_APP="$(ls "$PWD"/packages/desktop/release/*.AppImage)" xvfb-run -a bun scripts/desktop-quit-e2e.ts
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: maalem-${{ runner.os }}-${{ runner.arch }}

@@ -103,6 +103,14 @@ const installed = () => {
   }
 };
 
+const environmentOf = (pid: string) => {
+  try {
+    return readFileSync(`/proc/${pid}/environ`, "utf8").split("\0");
+  } catch {
+    return []; // gone, or somebody else's
+  }
+};
+
 let app = launch();
 try {
   await until(`${from.version} to run`, async () => (await running()) === from.version, 60_000);
@@ -115,6 +123,7 @@ try {
   await until("the app to quit for the update", () => gone(app) || output.includes("[update] error"), 240_000);
   if (!gone(app)) throw new Error(`the update was refused, and the app ${(await running()) === from.version ? "goes on" : "lost its daemon"}`);
   check(asked.some((a) => a.endsWith(path.basename(to.file))), "it downloaded the new version", asked.join(" "));
+  check(!output.includes("did not stop cleanly"), "its daemon stopped cleanly, so its sessions come back");
   if (platform === "linux") await until("the app to start again by itself", async () => (await running()) === to.version, 60_000);
   else {
     await until("the installer to finish", installed, 180_000);
@@ -141,8 +150,8 @@ try {
   if (platform === "win32") spawnSync("taskkill", ["/F", "/T", "/IM", "Maalem.exe"]);
   else {
     app.kill("SIGTERM");
-    // the one Linux started again is not our child
-    for (const l of execFileSync("ps", ["-axo", "pid=,command="], { encoding: "utf8" }).split("\n")) if (platform === "linux" && /Maalem.*\.AppImage|\.mount_Maalem/.test(l)) spawnSync("kill", [String(Number.parseInt(l, 10))]);
+    // the one Linux started again is not our child: it is known by our data folder in its environment
+    if (platform === "linux") for (const pid of readdirSync("/proc").filter((d) => /^\d+$/.test(d) && Number(d) !== process.pid)) if (environmentOf(pid).includes(`MAALEM_DATA=${data}`)) spawnSync("kill", [pid]);
     await wait(3000);
     if (!gone(app)) app.kill("SIGKILL");
   }

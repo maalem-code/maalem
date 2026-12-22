@@ -52,6 +52,8 @@ const MANIFESTS: Record<string, string[]> = {
   "latest-mac.yml": ["mac-arm64.zip", "mac-x64.zip"],
   "latest-linux.yml": ["linux-x86_64.AppImage"],
 };
+/** Without them an update downloads everything instead of what changed. The AppImage carries its own. */
+const BLOCKMAPS = ["win-x64.exe", "mac-arm64.zip", "mac-x64.zip"].map((f) => `${f}.blockmap`);
 const INSTALLERS = ["mac-arm64.dmg", "mac-x64.dmg", "linux-amd64.deb", "win-x64.zip"];
 
 /** What is wrong with the files about to be released; empty when an installed app can update from them. */
@@ -74,6 +76,6 @@ export function releaseProblems(version: string, manifests: Record<string, strin
       else if (real.size !== f.size || real.sha512 !== f.sha512) problems.push(`${f.url} is not the file ${name} describes`);
     }
   }
-  for (const suffix of INSTALLERS) if (!files[named(suffix)]) problems.push(`${named(suffix)} is missing`);
+  for (const suffix of [...INSTALLERS, ...BLOCKMAPS]) if (!files[named(suffix)]) problems.push(`${named(suffix)} is missing`);
   return problems;
 }
