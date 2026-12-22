@@ -77,6 +77,8 @@ export const reviewEn: typeof reviewFr = {
     splitLeft: "Split left",
     splitTop: "Split up",
     noTab: "No tab. Open a file from the sidebar.",
+    closeGroup: "Close this group",
+    allShown: "No other view to show",
   },
   contextMenu: {
     copied: "Copied",

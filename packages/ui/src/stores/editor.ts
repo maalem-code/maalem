@@ -61,6 +61,16 @@ export const useEditor = defineStore("editor", () => {
     closeOthers: (t: string) => L.closeOthers(state.value, t),
     move: (t: string, g: string, i?: number) => L.moveTab(state.value, t, g, i),
     split: (g: string, side: L.Side, t: string) => L.splitTab(state.value, g, side, t),
+    /** Show a view (or file) in a new group next to `g`: opens it first when it is not open anywhere. */
+    openBeside: (g: string, side: L.Side, spec: L.TabSpec) => {
+      const tab = L.openTab(state.value, spec, g);
+      L.splitTab(state.value, g, side, tab.id);
+    },
+    /** Close every tab of a group, which removes the group when it is not the last one. */
+    closeGroup: (g: string) => {
+      for (const t of [...(L.findGroup(state.value, g)?.tabs ?? [])]) L.closeTab(state.value, t.id);
+    },
+    groupCount: () => L.groups(state.value.root).length,
     reset: () => (state.value = L.defaultState()),
   };
 });
