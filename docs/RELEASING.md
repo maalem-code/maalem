@@ -49,7 +49,7 @@ The application settings `update.autoCheck` (default on) and `update.prerelease`
 | Linux `.deb` | a dialog opens the release page |
 
 A release must be **published** (a draft is invisible to the updater) and contain the `latest*.yml` and `.blockmap` files; the workflow uploads them.
-Once signing secrets exist, build with `-c.extraMetadata.maalemSigned=true` so that macOS switches to in-app updates.
+The macOS job on a `v*` tag signs (Developer ID Application: Sentiens) and notarizes with the secrets of the `release` environment (`CSC_LINK` = the .p12 in base64, `CSC_KEY_PASSWORD`, `APPLE_API_KEY` = the App Store Connect .p8, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER`) and sets `maalemSigned` so that macOS switches to in-app updates. Without the secrets the build stays unsigned.
 
 ## Testing the installers
 
@@ -57,10 +57,9 @@ Once signing secrets exist, build with `-c.extraMetadata.maalemSigned=true` so t
 
 ## Known limits
 
-- **Not signed.** macOS Gatekeeper will say the app is damaged or from an unidentified developer (right-click → Open, or
-  `xattr -dr com.apple.quarantine Maalem.app`); Windows SmartScreen warns. Signing needs secrets that are not set up:
-  macOS `CSC_LINK` / `CSC_KEY_PASSWORD` plus `APPLE_ID` / `APPLE_APP_SPECIFIC_PASSWORD` / `APPLE_TEAM_ID` (notarization),
-  Windows `WIN_CSC_LINK` / `WIN_CSC_KEY_PASSWORD`; then drop `CSC_IDENTITY_AUTO_DISCOVERY: "false"` from the workflow.
+- **macOS is signed and notarized only on a tag** (secrets of the `release` environment). Manual runs and local builds are unsigned: Gatekeeper
+  says the app is damaged (right-click → Open, or `xattr -dr com.apple.quarantine Maalem.app`). Windows is not signed: SmartScreen warns
+  (needs `WIN_CSC_LINK` / `WIN_CSC_KEY_PASSWORD`).
 - No default icon (Electron's is used): add `build/icon.*` to `packages/desktop`.
 - The in-app update flow (download, install, restart) has not been run against a real published release yet: only the version logic and the metadata files are tested.
 - The Claude agent needs **Node** on the machine (the adapter is a Node program) and a signed-in Claude Code.
