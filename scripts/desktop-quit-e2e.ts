@@ -3,7 +3,7 @@
 // usage: bun run e2e:desktop   (opens a window for a few seconds; needs `bun run build:ui` and the Electron binary)
 //        MAALEM_APP=<path of a packaged executable> tests that one instead of the sources (without the failed start)
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
@@ -47,8 +47,15 @@ async function until(what: string, ok: () => boolean | Promise<boolean>, ms = 20
   for (const t = Date.now(); !(await ok()); await wait(50)) if (Date.now() - t > ms) throw new Error(`timeout waiting for: ${what}`);
 }
 const gone = (c: ChildProcess) => c.exitCode !== null || c.signalCode !== null;
-/** The app's main processes on our profile (a relaunched one is not our child). */
-const mains = () => execFileSync("ps", ["-axo", "pid=,command="], { encoding: "utf8" }).split("\n").filter((l) => l.includes(`--user-data-dir=${profile}`) && !l.includes("--type=")).map((l) => Number.parseInt(l, 10));
+/**
+ * The app's main processes on our profile (a relaunched one is not our child). An AppImage also has a process that serves its files, with the
+ * same arguments under the image's own name: ending that one takes the files away from the running app, which crashes or hangs.
+ */
+const mains = () =>
+  execFileSync("ps", ["-axo", "pid=,command="], { encoding: "utf8" })
+    .split("\n")
+    .filter((l) => l.includes(`--user-data-dir=${profile}`) && !l.includes("--type=") && !/^\s*\d+ \S+\.AppImage /.test(l))
+    .map((l) => Number.parseInt(l, 10));
 const page = async () => {
   const p = new Wire({ port: PORT, token: readFileSync(path.join(data, "owner.token"), "utf8").trim() });
   await p.opened();
@@ -97,10 +104,12 @@ try {
   check(false, e instanceof Error ? e.message : String(e));
 } finally {
   for (const pid of mains()) process.kill(pid, "SIGTERM");
-  await until("every app process to end", () => mains().length === 0, 10_000).catch((e) => {
+  await until("every app process to end", () => mains().length === 0).catch((e) => {
     check(false, e.message);
     for (const pid of mains()) process.kill(pid, "SIGKILL");
   });
+  const ends = existsSync(exits) ? readFileSync(exits, "utf8").trim().split("\n") : [];
+  check(ends.every((l) => l === "exit 0") && !(await up()), "the app that came back stops its daemon too", ends.join(", "));
 }
 console.log(failed ? `\n${failed} CHECK(S) FAILED` : "\nALL CHECKS PASSED");
 process.exit(failed ? 1 : 0);
