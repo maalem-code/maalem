@@ -20,6 +20,7 @@ describe("session rules", () => {
   });
   test("active at shutdown and interrupted", () => {
     expect(wasActive("idle")).toBe(true);
+    expect(wasActive("starting")).toBe(true);
     expect(wasActive("suspended")).toBe(false);
     expect(interruptedByStop("starting")).toBe(true);
     expect(interruptedByStop("idle")).toBe(false);

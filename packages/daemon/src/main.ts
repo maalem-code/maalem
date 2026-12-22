@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import http from "node:http";
 import path from "node:path";
+import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { ClientMessage, isAdminRole, PROTOCOL_VERSION, errorCode, type UserInfo } from "@maalem/protocol";
 import { WebSocketServer, type WebSocket } from "ws";
@@ -36,10 +37,11 @@ const authed = (req: http.IncomingMessage): UserInfo | undefined => {
 
 async function serveApi(req: http.IncomingMessage, res: http.ServerResponse) {
   const url = (req.url ?? "").split("?")[0];
-  // public: which UI build is on disk (the main script of index.html), so open pages can reload when it changes
+  // public: which UI build is on disk (the main script of index.html), so open pages can reload when it changes;
+  // `app` is the version of the desktop app that started this daemon, empty otherwise
   if (url === "/api/version") {
     const html = await readFile(path.join(UI_DIST, "index.html"), "utf8").catch(() => "");
-    return json(res, 200, { ui: /<script[^>]*type="module"[^>]*src="([^"]+)"/.exec(html)?.[1] ?? "", protocol: PROTOCOL_VERSION }, { "cache-control": "no-store" });
+    return json(res, 200, { ui: /<script[^>]*type="module"[^>]*src="([^"]+)"/.exec(html)?.[1] ?? "", protocol: PROTOCOL_VERSION, app: process.env.MAALEM_VERSION ?? "" }, { "cache-control": "no-store" });
   }
   if (url === "/api/login" && req.method === "POST") {
     if (!sameOrigin(req)) return json(res, 403, { error: "bad origin" });
@@ -203,6 +205,13 @@ async function shutdown() {
 }
 process.on("SIGINT", shutdown);
 process.on("SIGTERM", shutdown);
+// The desktop app stops its daemon this way (packages/desktop/src/daemon-process.ts): Windows has no signal a process can handle.
+// Only the line counts: when the app crashes, its end of the pipe closes and the sessions go on.
+if (process.argv.includes("--stdin-control")) {
+  createInterface({ input: process.stdin }).on("line", (line) => {
+    if (line.trim() === "shutdown") void shutdown();
+  });
+}
 // One misbehaving agent or extension must not take every session down: log it and keep serving.
 process.on("unhandledRejection", (e) => console.error("maalem: unhandled rejection:", e));
 process.on("uncaughtException", (e) => console.error("maalem: uncaught exception:", e));

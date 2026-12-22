@@ -26,9 +26,9 @@ export function isResumable(state: SessionState, worktreesExist: boolean): boole
   return (state === "suspended" || state === "failed") && worktreesExist;
 }
 
-/** Had an agent running when the daemon stopped (remembered in the log so the next start resumes it). */
+/** Had an agent running, or starting, when the daemon stopped (remembered in the log so the next start resumes it). */
 export function wasActive(state: SessionState): boolean {
-  return state === "idle" || state === "working" || state === "waiting-approval";
+  return state === "idle" || state === "starting" || state === "working" || state === "waiting-approval";
 }
 
 /** A turn was cut short by a stop or a restart. */

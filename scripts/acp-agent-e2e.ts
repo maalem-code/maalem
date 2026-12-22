@@ -5,6 +5,7 @@ import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { DAEMON_STDIO, STDIN_CONTROL, stopDaemon } from "../packages/desktop/src/daemon-process.js";
 import { auditMarkdown, buildPrBody, foldAudit, foldUsage } from "../packages/protocol/src/index.js";
 import { Wire } from "./lib/wire.js";
 
@@ -31,13 +32,17 @@ const check = (ok: boolean, what: string, extra = "") => (console.log(`${ok ? "P
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 function startDaemon(): Promise<ChildProcess> {
-  const child = spawn("bun", ["packages/daemon/src/main.ts"], { env: { ...process.env, PORT: String(PORT), MAALEM_DATA: dataDir, MAALEM_OWNER: "Tester" }, stdio: ["ignore", "pipe", "inherit"] });
+  const child = spawn("bun", ["packages/daemon/src/main.ts", STDIN_CONTROL], { env: { ...process.env, PORT: String(PORT), MAALEM_DATA: dataDir, MAALEM_OWNER: "Tester" }, stdio: [DAEMON_STDIO[0], "pipe", "inherit"] });
   return new Promise((resolve, reject) => {
     const t = setTimeout(() => reject(new Error("daemon did not start")), 20_000);
     child.stdout!.on("data", (d) => String(d).includes("maalem daemon") && (clearTimeout(t), resolve(child)));
   });
 }
-const stop = (c: ChildProcess) => new Promise<void>((r) => (c.once("exit", () => r()), c.kill("SIGINT")));
+// as the desktop app does it: the only clean way on Windows
+const stop = async (c: ChildProcess) => {
+  const how = await stopDaemon(c);
+  check(how === "clean", "the daemon stops cleanly when asked over stdin", how);
+};
 
 class Page extends Wire {
   autoAnswer: "allow" | "deny" = "allow";

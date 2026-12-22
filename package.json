@@ -34,6 +34,7 @@
     "e2e:history": "bun scripts/history-e2e.ts",
     "e2e:peers": "bun scripts/peers-e2e.ts",
     "e2e:suggest": "bun scripts/suggest-e2e.ts",
+    "e2e:desktop": "bun run --cwd packages/desktop build && bun scripts/desktop-quit-e2e.ts",
     "i18n:audit": "bun scripts/i18n-audit.ts",
     "relay": "bun packages/relay/src/main.ts",
     "test:relay": "cd packages/relay && bun test"

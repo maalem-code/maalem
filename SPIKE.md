@@ -60,6 +60,8 @@ only and rejects cross-origin WebSocket connections (`MAALEM_ALLOWED_ORIGINS` ad
 
 - Every session row and every event is written to SQLite as it happens (`events` is the append-only log, `seq` per session).
 - Clean shutdown (SIGINT/SIGTERM) *suspends* sessions instead of closing them: agents are stopped, state becomes `suspended`.
+  The desktop app asks for it with a `shutdown` line on the stdin of the daemon it started (`--stdin-control`), because on Windows a signal ends the process at once
+  and the sessions would not come back by themselves. It waits for the exit (killed after 20 s) before quitting or installing an update.
 - On start the daemon restores all sessions from SQLite as `suspended` (history replayable, worktree and diff intact).
   A turn or approval interrupted by a crash is closed explicitly in the log (`interrupted`, `permission_resolved` with a reason).
 - `resume()` (button "Reprendre", or simply sending a message) restarts the adapter and calls **`session/resume`** with the stored
@@ -239,7 +241,7 @@ form are scoped to the current workspace; a session mounts all of the workspace'
 Page hardening: `contextIsolation`, `sandbox`, no `nodeIntegration`, no preload, permission requests denied, window-open/navigation outside the daemon's origin goes to the system browser.
 The owner token is written as an HttpOnly SameSite=Strict cookie (never in a URL). Verified by launching it against a scratch daemon and driving it over the Chromium debugging port: signed in at once,
 `require`/`process` undefined in the page, closing the window stops the daemon it started and leaves another daemon alone.
-Not done: packaging (electron-builder + compiling the daemon with `bun build --compile` so no Bun install is needed; code signing/notarization), auto-update, native menus/notifications, window-state memory,
+Packaging, signing and updates: `docs/RELEASING.md` (the app ships its own Bun). Not done: signing on Windows, native notifications, window-state memory,
 a native folder picker (the daemon may be remote, so the in-app picker stays).
 
 ## Chat: options, usage, approvals
