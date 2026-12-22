@@ -1,4 +1,4 @@
-import { Eye, GitCompareArrows, Globe, MessagesSquare, Send, Server, Smartphone, type LucideIcon } from "@lucide/vue";
+import { Eye, GitCompareArrows, Globe, MessagesSquare, Send, Server, Smartphone, SquareTerminal, type LucideIcon } from "@lucide/vue";
 import { computed } from "vue";
 import * as L from "@/lib/editorlayout";
 import { mobileDetail } from "@/lib/mobile";
@@ -8,7 +8,7 @@ import { useMaalem } from "@/stores/maalem";
 
 /** The views of the selected session, as one flat list: Transcript, Review, then the Aperçu sub-views. */
 export type SessionView = { key: string; panel: L.Panel; sub?: string; label: string; icon: LucideIcon };
-const SUB_ICONS: Record<string, LucideIcon> = { services: Server, web: Globe, api: Send, "ext:android:android": Smartphone };
+const SUB_ICONS: Record<string, LucideIcon> = { services: Server, web: Globe, api: Send, "ext:android:android": Smartphone, "ext:terminal:terminal": SquareTerminal };
 export const sessionViews = computed<SessionView[]>(() => [
   { key: "transcript", panel: "transcript", label: "Transcript", icon: MessagesSquare },
   { key: "review", panel: "review", label: "Review", icon: GitCompareArrows },

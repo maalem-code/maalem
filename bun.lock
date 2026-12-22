@@ -103,6 +103,25 @@
         "@maalem/ext-forge": "workspace:*",
       },
     },
+    "extensions/terminal": {
+      "name": "@maalem/ext-terminal",
+      "version": "0.0.0",
+      "dependencies": {
+        "@maalem/ext-api": "workspace:*",
+        "@xterm/addon-fit": "^0.11.0",
+        "@xterm/xterm": "^6.0.0",
+        "vue-i18n": "^11",
+        "zod": "^4.6.7",
+      },
+      "devDependencies": {
+        "@lucide/vue": "^1.93.0",
+        "vue": "^3.5.44",
+      },
+      "peerDependencies": {
+        "@lucide/vue": "^1.93.0",
+        "vue": "^3.5.44",
+      },
+    },
     "packages/daemon": {
       "name": "@maalem/daemon",
       "version": "0.0.0",
@@ -115,6 +134,7 @@
         "@maalem/ext-git": "workspace:*",
         "@maalem/ext-github": "workspace:*",
         "@maalem/ext-gitlab": "workspace:*",
+        "@maalem/ext-terminal": "workspace:*",
         "@maalem/protocol": "workspace:*",
         "werift": "^0.29.4",
         "ws": "^8.23.2",
@@ -161,6 +181,7 @@
         "@maalem/ext-git": "workspace:*",
         "@maalem/ext-github": "workspace:*",
         "@maalem/ext-gitlab": "workspace:*",
+        "@maalem/ext-terminal": "workspace:*",
         "@maalem/protocol": "workspace:*",
         "@vueuse/core": "^15.1.0",
         "class-variance-authority": "^0.7.1",
@@ -305,6 +326,8 @@
     "@maalem/ext-github": ["@maalem/ext-github@workspace:extensions/github"],
 
     "@maalem/ext-gitlab": ["@maalem/ext-gitlab@workspace:extensions/gitlab"],
+
+    "@maalem/ext-terminal": ["@maalem/ext-terminal@workspace:extensions/terminal"],
 
     "@maalem/protocol": ["@maalem/protocol@workspace:packages/protocol"],
 
@@ -525,6 +548,10 @@
     "@vueuse/shared": ["@vueuse/shared@15.1.0", "", { "peerDependencies": { "vue": "^3.5.0" } }, "sha512-JAbQLO+vOULt8MPR4oRbvstBuztTTMIX4LOfCGeBvp9JSgj5OppZDing3gKDrmlyUQvYYFSPIX4dxkfJgdsxWQ=="],
 
     "@xmldom/xmldom": ["@xmldom/xmldom@0.8.15", "", {}, "sha512-/5NV/vDALVFDXgLmfsy9TRCBlKwO2LNBFzpzvb9iIj+jR+eSc6DLYYvVOdivT/jm7MtU6TebYuRmzEOI7w40UA=="],
+
+    "@xterm/addon-fit": ["@xterm/addon-fit@0.11.0", "", {}, "sha512-jYcgT6xtVYhnhgxh3QgYDnnNMYTcf8ElbxxFzX0IZo+vabQqSPAjC3c1wJrKB5E19VwQei89QCiZZP86DCPF7g=="],
+
+    "@xterm/xterm": ["@xterm/xterm@6.0.0", "", {}, "sha512-TQwDdQGtwwDt+2cgKDLn0IRaSxYu1tSUjgKarSDkUM0ZNiSRXFpjxEsvc/Zgc5kq5omJ+V0a8/kIM2WD3sMOYg=="],
 
     "abbrev": ["abbrev@4.0.0", "", {}, "sha512-a1wflyaL0tHtJSmLSOVybYhy22vRih4eduhhrkcjgrWGnRfrZtovJ2FRjxuTtkkj47O/baf0R86QU5OuYpz8fA=="],
 

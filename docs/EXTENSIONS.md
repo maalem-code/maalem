@@ -11,6 +11,7 @@ extensions/
   claude-code/  agent: Claude Code through its ACP adapter
   acp-custom/   agents: any ACP-speaking CLI, declared in config.json
   android/      Preview tab: adb + emulator (daemon half and UI half)
+  terminal/     Preview tab: a shell (pty) in the session's worktree, xterm.js (admins only, not confined)
   git/          Activity bar icon: commit graph of the workspace repositories, messages, diffs, blame
   forge/        shared library (not an extension): pull request model, daemon handlers, the panel
   github/       Activity bar icon: pull requests through the `gh` CLI

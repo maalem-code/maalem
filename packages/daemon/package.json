@@ -7,6 +7,7 @@
     "@agentclientprotocol/sdk": "2.15.0",
     "@maalem/ext-acp-custom": "workspace:*",
     "@maalem/ext-android": "workspace:*",
+    "@maalem/ext-terminal": "workspace:*",
     "@maalem/ext-api": "workspace:*",
     "@maalem/ext-claude-code": "workspace:*",
     "@maalem/ext-git": "workspace:*",

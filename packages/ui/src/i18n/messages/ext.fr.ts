@@ -60,6 +60,11 @@ export const extFr = {
     commentLinePlaceholder: "Commentaire sur cette ligne",
     diffTruncated: "Diff tronqué (trop volumineux).",
   },
+  terminalPanel: {
+    noSession: "Sélectionnez une session pour ouvrir un terminal dans son worktree.",
+    ended: "Terminal terminé (code {code}).",
+    relaunch: "Relancer",
+  },
   androidPanel: {
     sizeMb: "{n} Mo",
     sizeKb: "{n} ko",
