@@ -93,8 +93,8 @@ const toggle = (i: DeliveryItem, what: string) => {
           <span class="font-medium">{{ i.mount }}</span>
           <code class="rounded bg-muted px-1 text-xs">{{ i.branch }}</code>
           <span class="text-xs text-muted-foreground">→ {{ i.target || "?" }}</span>
-          <Badge :variant="i.state === 'open' ? 'outline' : 'secondary'" class="text-[10px]">{{ t(STATE[i.state]) }}</Badge>
-          <Badge v-if="i.mergeable === 'conflict'" variant="destructive" class="text-[10px]">{{ t("delivery.conflict", { target: i.target }) }}</Badge>
+          <Badge :variant="i.state === 'open' ? 'outline' : 'secondary'" class="text-[0.625rem]">{{ t(STATE[i.state]) }}</Badge>
+          <Badge v-if="i.mergeable === 'conflict'" variant="destructive" class="text-[0.625rem]">{{ t("delivery.conflict", { target: i.target }) }}</Badge>
           <span class="ml-auto text-xs text-muted-foreground">
             {{ i.dirty ? t("delivery.dirtyFiles", { count: i.changedFiles }, i.changedFiles) : t("delivery.clean") }} · {{ t("delivery.commits", { count: i.ahead }, i.ahead) }}
           </span>

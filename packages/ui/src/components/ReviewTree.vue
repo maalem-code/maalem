@@ -72,8 +72,8 @@ const letter = (path: string) => ({ added: "A", deleted: "D", renamed: "R", modi
 </script>
 
 <template>
-  <div class="flex h-full min-h-0 flex-col text-[13px]">
-    <div class="flex shrink-0 items-center gap-1 border-b px-2 py-1.5 text-[11px] uppercase tracking-wide text-muted-foreground">
+  <div class="flex h-full min-h-0 flex-col text-[0.8125rem]">
+    <div class="flex shrink-0 items-center gap-1 border-b px-2 py-1.5 text-[0.6875rem] uppercase tracking-wide text-muted-foreground">
       <span class="mr-auto">{{ mode === "all" ? t("reviewTree.all") : t("reviewTree.changed") }}</span>
       <button type="button" :class="cn('rounded p-1 hover:bg-accent', mode === 'changed' && 'bg-accent text-foreground')" :title="t('reviewTree.changedOnly')" @click="setMode('changed')"><ListTree class="size-3.5" /></button>
       <button type="button" :class="cn('rounded p-1 hover:bg-accent', mode === 'all' && 'bg-accent text-foreground')" :title="t('reviewTree.allColoured')" @click="setMode('all')"><Files class="size-3.5" /></button>
@@ -96,9 +96,9 @@ const letter = (path: string) => ({ added: "A", deleted: "D", renamed: "R", modi
         <component :is="fileIcon(r.node.name).icon" v-if="!r.node.dir" :class="cn('size-3.5 shrink-0', fileIcon(r.node.name).color)" />
         <span :class="cn('truncate', r.node.dir ? (r.node.changes ? 'text-amber-300' : '') : colour(r.node.path))">{{ r.node.name }}</span>
         <template v-if="!r.node.dir && byPath.get(r.node.path)">
-          <span class="ml-auto shrink-0 font-mono text-[10px] text-emerald-400">+{{ byPath.get(r.node.path)!.adds }}</span>
-          <span class="shrink-0 font-mono text-[10px] text-red-400">−{{ byPath.get(r.node.path)!.dels }}</span>
-          <span :class="cn('w-3 shrink-0 text-center text-[11px] font-medium', colour(r.node.path))">{{ letter(r.node.path) }}</span>
+          <span class="ml-auto shrink-0 font-mono text-[0.625rem] text-emerald-400">+{{ byPath.get(r.node.path)!.adds }}</span>
+          <span class="shrink-0 font-mono text-[0.625rem] text-red-400">−{{ byPath.get(r.node.path)!.dels }}</span>
+          <span :class="cn('w-3 shrink-0 text-center text-[0.6875rem] font-medium', colour(r.node.path))">{{ letter(r.node.path) }}</span>
         </template>
         <span v-else-if="r.node.dir && r.node.changes" class="ml-auto size-1.5 shrink-0 rounded-full bg-amber-300" />
       </button>

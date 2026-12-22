@@ -98,7 +98,7 @@ const size = (n: number) => (n < 1024 ? t("apiClient.bytes", { n }) : t("apiClie
       <form class="flex flex-col gap-1.5 border-b p-2" @submit.prevent="source.trim() && store.loadApi(source.trim())">
         <Input v-model="source" class="h-8 font-mono text-xs" :placeholder="t('apiClient.sourcePlaceholder')" />
         <Button type="submit" size="sm" variant="outline" :disabled="!source.trim()">{{ t("apiClient.loadSpec") }}</Button>
-        <p class="text-[11px] text-muted-foreground">{{ t("apiClient.specHint") }}</p>
+        <p class="text-[0.6875rem] text-muted-foreground">{{ t("apiClient.specHint") }}</p>
       </form>
       <template v-if="loaded">
         <div class="border-b px-3 py-2">
@@ -107,7 +107,7 @@ const size = (n: number) => (n < 1024 ? t("apiClient.bytes", { n }) : t("apiClie
         </div>
         <nav class="min-h-0 flex-1 overflow-y-auto pb-2">
           <div v-for="[tag, ops] in groups" :key="tag">
-            <p class="px-3 pt-2 text-[11px] uppercase tracking-wide text-muted-foreground">{{ tag }}</p>
+            <p class="px-3 pt-2 text-[0.6875rem] uppercase tracking-wide text-muted-foreground">{{ tag }}</p>
             <button
               v-for="o in ops"
               :key="o.id"
@@ -116,19 +116,19 @@ const size = (n: number) => (n < 1024 ? t("apiClient.bytes", { n }) : t("apiClie
               :title="o.summary"
               @click="pick(o)"
             >
-              <span :class="cn('w-12 shrink-0 font-mono text-[10px] font-semibold', METHOD_TONE[o.method] ?? 'text-muted-foreground')">{{ o.method }}</span>
+              <span :class="cn('w-12 shrink-0 font-mono text-[0.625rem] font-semibold', METHOD_TONE[o.method] ?? 'text-muted-foreground')">{{ o.method }}</span>
               <span class="truncate font-mono" :class="o.deprecated && 'line-through'">{{ o.path }}</span>
             </button>
           </div>
         </nav>
       </template>
       <div v-else class="min-h-0 flex-1 overflow-y-auto">
-        <p class="px-3 pt-3 text-[11px] uppercase tracking-wide text-muted-foreground">{{ t("apiClient.history") }}</p>
+        <p class="px-3 pt-3 text-[0.6875rem] uppercase tracking-wide text-muted-foreground">{{ t("apiClient.history") }}</p>
         <p v-if="!history.length" class="px-3 py-2 text-xs text-muted-foreground">{{ t("apiClient.noRequests") }}</p>
         <button v-for="(h, i) in history" :key="i" type="button" class="flex w-full items-center gap-2 px-3 py-1 text-left text-xs hover:bg-accent/50" @click="replay(h)">
-          <span :class="cn('w-12 shrink-0 font-mono text-[10px] font-semibold', METHOD_TONE[h.method] ?? '')">{{ h.method }}</span>
+          <span :class="cn('w-12 shrink-0 font-mono text-[0.625rem] font-semibold', METHOD_TONE[h.method] ?? '')">{{ h.method }}</span>
           <span class="truncate font-mono">{{ h.url.replace(/^https?:\/\//, "") }}</span>
-          <span v-if="h.status" :class="cn('ml-auto text-[10px]', tone(h.status))">{{ h.status }}</span>
+          <span v-if="h.status" :class="cn('ml-auto text-[0.625rem]', tone(h.status))">{{ h.status }}</span>
         </button>
       </div>
     </aside>
@@ -149,7 +149,7 @@ const size = (n: number) => (n < 1024 ? t("apiClient.bytes", { n }) : t("apiClie
 
         <div v-if="op?.params.length" class="grid grid-cols-[auto_1fr] items-center gap-x-3 gap-y-1.5 text-xs">
           <template v-for="p in op.params" :key="paramKey(p)">
-            <label class="flex items-center gap-1.5 font-mono"><Badge variant="outline" class="text-[9px]">{{ p.in }}</Badge>{{ p.name }}<span v-if="p.required" class="text-red-400">*</span><span class="text-muted-foreground">{{ p.type }}</span></label>
+            <label class="flex items-center gap-1.5 font-mono"><Badge variant="outline" class="text-[0.5625rem]">{{ p.in }}</Badge>{{ p.name }}<span v-if="p.required" class="text-red-400">*</span><span class="text-muted-foreground">{{ p.type }}</span></label>
             <Input v-model="values[paramKey(p)]" class="h-7 font-mono text-xs" />
           </template>
         </div>
@@ -162,7 +162,7 @@ const size = (n: number) => (n < 1024 ? t("apiClient.bytes", { n }) : t("apiClie
           <Button type="button" size="sm" variant="ghost" class="self-start" @click="headers.push({ name: '', value: '' })"><Plus class="size-3.5" /> {{ t("apiClient.addHeader") }}</Button>
         </div>
         <Textarea v-if="method !== 'GET' && method !== 'HEAD'" v-model="body" rows="6" class="font-mono text-xs" :placeholder="t('apiClient.bodyPlaceholder')" />
-        <p class="text-[11px] text-muted-foreground">{{ t("apiClient.localOnly") }}</p>
+        <p class="text-[0.6875rem] text-muted-foreground">{{ t("apiClient.localOnly") }}</p>
       </div>
 
       <div class="flex min-h-0 flex-1 flex-col gap-2 p-3">
@@ -174,7 +174,7 @@ const size = (n: number) => (n < 1024 ? t("apiClient.bytes", { n }) : t("apiClie
             <span class="text-xs text-muted-foreground">{{ out.result.ms }} ms · {{ size(out.result.size) }}</span>
             <button type="button" class="ml-auto text-xs text-muted-foreground underline" @click="showHeaders = !showHeaders">{{ t(showHeaders ? "apiClient.hideHeaders" : "apiClient.showHeaders", { count: out.result.headers.length }) }}</button>
           </div>
-          <dl v-if="showHeaders" class="grid grid-cols-[auto_1fr] gap-x-3 rounded border p-2 font-mono text-[11px]">
+          <dl v-if="showHeaders" class="grid grid-cols-[auto_1fr] gap-x-3 rounded border p-2 font-mono text-[0.6875rem]">
             <template v-for="h in out.result.headers" :key="h.name + h.value"><dt class="text-muted-foreground">{{ h.name }}</dt><dd class="break-all">{{ h.value }}</dd></template>
           </dl>
           <p v-if="out.result.binary" class="text-sm text-muted-foreground">{{ t("apiClient.binary") }}</p>

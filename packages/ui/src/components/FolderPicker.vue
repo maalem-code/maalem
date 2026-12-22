@@ -27,7 +27,7 @@ const sep = (p: string) => (p.endsWith("/") ? p : p + "/");
             <FolderGit2 v-if="e.isRepo" class="size-4 shrink-0 text-emerald-400" />
             <Folder v-else class="size-4 shrink-0 text-muted-foreground" />
             <span class="truncate">{{ e.name }}</span>
-            <span v-if="e.isRepo" class="ml-auto shrink-0 rounded bg-emerald-500/15 px-1.5 text-[10px] text-emerald-300">{{ t("folderPicker.gitRepo") }}</span>
+            <span v-if="e.isRepo" class="ml-auto shrink-0 rounded bg-emerald-500/15 px-1.5 text-[0.625rem] text-emerald-300">{{ t("folderPicker.gitRepo") }}</span>
           </button>
         </li>
       </ul>

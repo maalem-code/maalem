@@ -20,8 +20,8 @@ const agentsOf = (id: string) => store.agents.filter((a) => a.extension === id);
         <div class="flex flex-wrap items-center gap-2">
           <span class="font-medium">{{ e.name }}</span>
           <span class="text-xs text-muted-foreground">{{ e.id }} · {{ e.version }}</span>
-          <Badge variant="outline" class="text-[10px]">{{ e.builtin ? t("extensionsList.builtin") : t("extensionsList.external") }}</Badge>
-          <Badge v-if="e.error" variant="destructive" class="text-[10px]">{{ t("extensionsList.error") }}</Badge>
+          <Badge variant="outline" class="text-[0.625rem]">{{ e.builtin ? t("extensionsList.builtin") : t("extensionsList.external") }}</Badge>
+          <Badge v-if="e.error" variant="destructive" class="text-[0.625rem]">{{ t("extensionsList.error") }}</Badge>
         </div>
         <p v-if="e.description" class="text-xs text-muted-foreground">{{ e.description }}</p>
         <p v-if="e.error" class="text-xs text-red-400">{{ e.error }}</p>

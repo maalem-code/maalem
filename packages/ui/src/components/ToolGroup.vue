@@ -16,7 +16,7 @@ const open = computed(() => choice.value ?? (props.live && running.value || fail
 <template>
   <ToolRow v-if="tools.length === 1" :tool="tools[0]!" :roots="roots" />
   <div v-else>
-    <button type="button" class="flex w-full items-center gap-2 rounded px-1.5 py-0.5 text-left text-[13px] text-muted-foreground hover:bg-accent/50" :aria-expanded="open" @click="choice = !open">
+    <button type="button" class="flex w-full items-center gap-2 rounded px-1.5 py-0.5 text-left text-[0.8125rem] text-muted-foreground hover:bg-accent/50" :aria-expanded="open" @click="choice = !open">
       <ChevronRight :class="cn('size-3 shrink-0 transition-transform', open && 'rotate-90')" />
       <span class="min-w-0 flex-1 truncate">{{ groupSummary(tools) }}</span>
       <Loader2 v-if="running && live" class="size-3.5 shrink-0 animate-spin" />

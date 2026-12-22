@@ -64,7 +64,7 @@ const pageBtn = (kind: string) => cn('relative grid size-10 place-items-center r
 <template>
   <nav class="flex h-full w-12 shrink-0 flex-col items-center border-r bg-card/60 py-1" :aria-label="t('activityBar.label')">
     <div class="relative flex flex-col items-center gap-0.5 pb-1">
-      <button type="button" :class="cn('grid size-8 place-items-center rounded-md border bg-background text-[11px] font-semibold uppercase text-muted-foreground hover:text-foreground', wsPicker && 'bg-accent text-foreground')" :title="store.workspace ? t('activityBar.workspaceNamed', { name: store.workspace.name }) : t('activityBar.workspace')" :aria-label="t('activityBar.workspace')" aria-haspopup="dialog" :aria-expanded="wsPicker" @click="wsPicker = !wsPicker">{{ (store.workspace?.name ?? "?").slice(0, 2) }}</button>
+      <button type="button" :class="cn('grid size-8 place-items-center rounded-md border bg-background text-[0.6875rem] font-semibold uppercase text-muted-foreground hover:text-foreground', wsPicker && 'bg-accent text-foreground')" :title="store.workspace ? t('activityBar.workspaceNamed', { name: store.workspace.name }) : t('activityBar.workspace')" :aria-label="t('activityBar.workspace')" aria-haspopup="dialog" :aria-expanded="wsPicker" @click="wsPicker = !wsPicker">{{ (store.workspace?.name ?? "?").slice(0, 2) }}</button>
       <template v-if="wsPicker">
         <div class="fixed inset-0 z-30" @click="wsPicker = false" />
         <div class="fixed left-14 top-2 z-40 w-72 overflow-hidden rounded-lg border bg-popover shadow-xl" role="dialog" :aria-label="t('activityBar.workspace')"><WorkspaceSelect /></div>
@@ -74,7 +74,7 @@ const pageBtn = (kind: string) => cn('relative grid size-10 place-items-center r
       <button type="button" :class="cn('relative grid size-10 place-items-center rounded-md text-muted-foreground transition-colors hover:text-foreground', picker && 'bg-accent text-foreground')" :title="current ? t('activityBar.changeSession', { title: current.title }) : t('activityBar.pickSession')" :aria-label="current ? t('activityBar.sessionNamed', { title: current.title }) : t('activityBar.pickSession')" aria-haspopup="dialog" :aria-expanded="picker" @click="showPicker">
         <StateBadge v-if="current" :state="current.state" class="[&_svg]:size-5" />
         <MessagesSquare v-else class="size-5" />
-        <span v-if="store.attention.length" :class="cn('absolute right-0.5 top-0.5 grid min-w-4 place-items-center rounded-full bg-primary px-1 text-[10px] font-medium leading-4 text-primary-foreground', store.pendingTotal > 0 && 'animate-pulse bg-amber-500 text-black')">{{ store.attention.length > 99 ? "99+" : store.attention.length }}</span>
+        <span v-if="store.attention.length" :class="cn('absolute right-0.5 top-0.5 grid min-w-4 place-items-center rounded-full bg-primary px-1 text-[0.625rem] font-medium leading-4 text-primary-foreground', store.pendingTotal > 0 && 'animate-pulse bg-amber-500 text-black')">{{ store.attention.length > 99 ? "99+" : store.attention.length }}</span>
       </button>
       <template v-if="current">
         <button
@@ -109,7 +109,7 @@ const pageBtn = (kind: string) => cn('relative grid size-10 place-items-center r
         @dragend="dragging = over = ''"
       >
         <component :is="i.icon" class="size-5" />
-        <span v-if="i.badge" :class="cn('absolute right-0.5 top-0.5 grid min-w-4 place-items-center rounded-full bg-primary px-1 text-[10px] font-medium leading-4 text-primary-foreground', i.pulse && 'animate-pulse bg-amber-500 text-black')">{{ i.badge > 99 ? "99+" : i.badge }}</span>
+        <span v-if="i.badge" :class="cn('absolute right-0.5 top-0.5 grid min-w-4 place-items-center rounded-full bg-primary px-1 text-[0.625rem] font-medium leading-4 text-primary-foreground', i.pulse && 'animate-pulse bg-amber-500 text-black')">{{ i.badge > 99 ? "99+" : i.badge }}</span>
       </button>
       <template v-if="current">
         <button
@@ -152,7 +152,7 @@ const pageBtn = (kind: string) => cn('relative grid size-10 place-items-center r
         @dragend="dragging = over = ''"
       >
         <component :is="i.icon" class="size-5" />
-        <span v-if="i.badge" :class="cn('absolute right-0.5 top-0.5 grid min-w-4 place-items-center rounded-full bg-primary px-1 text-[10px] font-medium leading-4 text-primary-foreground', i.pulse && 'animate-pulse bg-amber-500 text-black')">{{ i.badge > 99 ? "99+" : i.badge }}</span>
+        <span v-if="i.badge" :class="cn('absolute right-0.5 top-0.5 grid min-w-4 place-items-center rounded-full bg-primary px-1 text-[0.625rem] font-medium leading-4 text-primary-foreground', i.pulse && 'animate-pulse bg-amber-500 text-black')">{{ i.badge > 99 ? "99+" : i.badge }}</span>
       </button>
       <button v-if="activityHidden.length && hiddenItems.length" type="button" class="grid size-10 place-items-center rounded-md text-muted-foreground hover:text-foreground" :title="t('activityBar.hiddenIcons')" @click="overflow"><Ellipsis class="size-5" /></button>
     </div>

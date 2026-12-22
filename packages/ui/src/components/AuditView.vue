@@ -57,10 +57,10 @@ const back = () => (store.view = "task" in scope.value ? { kind: "task", id: (sc
         <h3 v-if="sections.length > 1" class="border-b px-3 py-2 text-sm font-medium">{{ s.title }}</h3>
         <p v-if="!s.entries.length" class="px-3 py-3 text-sm text-muted-foreground">{{ t("auditView.empty") }}</p>
         <ol v-else class="divide-y">
-          <li v-for="e in s.entries" :key="e.seq" class="flex gap-2 px-3 py-1.5 text-[13px]">
+          <li v-for="e in s.entries" :key="e.seq" class="flex gap-2 px-3 py-1.5 text-[0.8125rem]">
             <span :class="cn('mt-1.5 size-1.5 shrink-0 rounded-full', DOT[e.category])" />
             <div class="min-w-0 flex-1">
-              <div class="flex items-baseline gap-2"><span>{{ sentence(e) }}</span><time class="ml-auto shrink-0 text-[11px] text-muted-foreground">{{ when(e.ts) }}</time></div>
+              <div class="flex items-baseline gap-2"><span>{{ sentence(e) }}</span><time class="ml-auto shrink-0 text-[0.6875rem] text-muted-foreground">{{ when(e.ts) }}</time></div>
               <p v-if="e.detail" class="line-clamp-3 whitespace-pre-wrap text-xs text-muted-foreground">{{ e.detail }}</p>
             </div>
           </li>

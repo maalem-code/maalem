@@ -76,11 +76,11 @@ function submit() {
       <button type="button" class="underline" @click="store.showWorkspace()">{{ t("newSession.addRepo") }}</button>
     </div>
     <fieldset v-else class="grid gap-1">
-      <legend class="mb-1 text-[11px] uppercase tracking-wide text-muted-foreground">{{ t("newSession.sessionRepos") }}</legend>
+      <legend class="mb-1 text-[0.6875rem] uppercase tracking-wide text-muted-foreground">{{ t("newSession.sessionRepos") }}</legend>
       <label v-for="r in store.wsRepos" :key="r.id" class="flex cursor-pointer items-center gap-2 text-xs">
         <input type="checkbox" class="accent-primary" :checked="chosen.includes(r.id)" @change="toggle(r.id)" />
         <span class="font-mono">{{ r.name }}</span>
-        <span v-if="task && task.repoIds.includes(r.id)" class="text-[10px] text-muted-foreground">{{ t("newSession.fromTask") }}</span>
+        <span v-if="task && task.repoIds.includes(r.id)" class="text-[0.625rem] text-muted-foreground">{{ t("newSession.fromTask") }}</span>
       </label>
     </fieldset>
     <select
@@ -99,7 +99,7 @@ function submit() {
       <span class="text-muted-foreground">{{ t("newSession.recipe") }}</span>
       <select v-model="recipeId" class="h-8 min-w-0 flex-1 rounded-md border bg-background px-2 text-xs" :title="recipe?.description"><option value="">{{ t("newSession.recipeNone") }}</option><option v-for="r in store.wsRecipes" :key="r.id" :value="r.id">{{ r.name }}</option></select>
     </label>
-    <p v-if="recipe && (recipe.description || recipe.prompt)" class="rounded border bg-muted/30 px-2 py-1 text-[11px] text-muted-foreground">{{ recipe.description }}<template v-if="recipe.prompt"> « {{ recipe.prompt }} »</template></p>
+    <p v-if="recipe && (recipe.description || recipe.prompt)" class="rounded border bg-muted/30 px-2 py-1 text-[0.6875rem] text-muted-foreground">{{ recipe.description }}<template v-if="recipe.prompt"> « {{ recipe.prompt }} »</template></p>
     <input v-if="needsInput" v-model="input" class="h-8 rounded-md border bg-background px-2 text-xs" :placeholder="t('newSession.askInput')" />
     <Textarea v-model="prompt" rows="3" :placeholder="race ? t('newSession.promptRace') : recipe?.prompt ? t('newSession.promptRecipe') : t('newSession.promptInitial')" class="text-sm" />
     <label v-if="!compact" class="flex cursor-pointer items-center gap-2 text-xs"><input v-model="race" type="checkbox" class="accent-primary" /> <Swords class="size-3.5" /> {{ t("newSession.race") }}</label>

@@ -60,7 +60,7 @@ const external = computed(() => shown.value);
       referrerpolicy="no-referrer"
       :title="t('webPreview.frameTitle')"
     />
-    <p class="border-t px-3 py-1.5 text-[11px] text-muted-foreground">
+    <p class="border-t px-3 py-1.5 text-[0.6875rem] text-muted-foreground">
       <I18nT keypath="webPreview.footer" scope="global" tag="span"><template #code><code>ssh -L 3000:127.0.0.1:3000 …</code></template></I18nT>
     </p>
   </div>

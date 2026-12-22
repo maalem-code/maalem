@@ -127,28 +127,28 @@ defineExpose({ clear: () => (query.value = ""), active });
           <button type="button" :class="toggleBtn(regex)" :title="t('explorerSearch.regex')" :aria-label="t('explorerSearch.regex')" :aria-pressed="regex" @click="regex = !regex"><Regex class="size-3.5" /></button>
         </div>
       </div>
-      <button type="button" class="flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground" :aria-expanded="details" @click="details = !details"><Ellipsis class="size-3.5" />{{ t("explorerSearch.includeExclude") }}</button>
+      <button type="button" class="flex items-center gap-1 text-[0.6875rem] text-muted-foreground hover:text-foreground" :aria-expanded="details" @click="details = !details"><Ellipsis class="size-3.5" />{{ t("explorerSearch.includeExclude") }}</button>
       <template v-if="details">
         <input v-model="include" class="h-7 w-full rounded-md border bg-background px-2 text-xs" :placeholder="t('explorerSearch.includePlaceholder')" :aria-label="t('explorerSearch.includeLabel')" />
         <input v-model="exclude" class="h-7 w-full rounded-md border bg-background px-2 text-xs" :placeholder="t('explorerSearch.excludePlaceholder')" :aria-label="t('explorerSearch.excludeLabel')" />
       </template>
     </div>
 
-    <div v-if="active" class="min-h-0 flex-1 overflow-y-auto pb-2 text-[13px]" aria-live="polite">
+    <div v-if="active" class="min-h-0 flex-1 overflow-y-auto pb-2 text-[0.8125rem]" aria-live="polite">
       <p v-if="!places.length" class="px-3 py-2 text-xs text-muted-foreground">{{ mode === "session" ? t("explorerSearch.noSession") : t("explorerSearch.noRepo") }}</p>
       <p v-if="error" class="px-3 py-2 text-xs text-red-400">{{ error }}</p>
 
       <section v-if="nameHits.length">
-        <div class="px-3 pb-0.5 pt-2 text-[11px] uppercase tracking-wide text-muted-foreground">{{ t("explorerSearch.files") }} <span class="tabular-nums">{{ nameHits.length }}</span></div>
+        <div class="px-3 pb-0.5 pt-2 text-[0.6875rem] uppercase tracking-wide text-muted-foreground">{{ t("explorerSearch.files") }} <span class="tabular-nums">{{ nameHits.length }}</span></div>
         <button v-for="n in nameHits" :key="`${n.place.key}\0${n.path}`" type="button" class="flex h-[22px] w-full items-center gap-1.5 px-3 text-left hover:bg-accent/40" :title="n.path" @click="n.place.open(n.path)">
           <component :is="fileIcon(base(n.path)).icon" :class="cn('size-3.5 shrink-0', fileIcon(base(n.path)).color)" />
           <span class="truncate">{{ base(n.path) }}</span>
-          <span class="truncate text-[11px] text-muted-foreground">{{ n.place.label ? `${n.place.label}/` : "" }}{{ dir(n.path) }}</span>
+          <span class="truncate text-[0.6875rem] text-muted-foreground">{{ n.place.label ? `${n.place.label}/` : "" }}{{ dir(n.path) }}</span>
         </button>
       </section>
 
       <section>
-        <div class="flex items-center gap-1 px-3 pb-0.5 pt-2 text-[11px] uppercase tracking-wide text-muted-foreground">
+        <div class="flex items-center gap-1 px-3 pb-0.5 pt-2 text-[0.6875rem] uppercase tracking-wide text-muted-foreground">
           {{ t("explorerSearch.content") }}
           <span v-if="loading">…</span>
           <span v-else class="normal-case tabular-nums">{{ t("explorerSearch.resultsIn", { results: t("explorerSearch.results", { count: total }, total), files: t("explorerSearch.inFiles", { count: groups.length }, groups.length) }) }}</span>
@@ -160,12 +160,12 @@ defineExpose({ clear: () => (query.value = ""), active });
             <ChevronRight :class="cn('size-3.5 shrink-0 transition-transform', !folded.has(gk(g)) && 'rotate-90')" />
             <component :is="fileIcon(base(g.path)).icon" :class="cn('size-3.5 shrink-0', fileIcon(base(g.path)).color)" />
             <span class="truncate">{{ base(g.path) }}</span>
-            <span class="truncate text-[11px] text-muted-foreground">{{ g.place.label ? `${g.place.label}/` : "" }}{{ dir(g.path) }}</span>
-            <span class="ml-auto shrink-0 rounded-full bg-accent px-1.5 text-[10px] tabular-nums">{{ g.hits.length }}</span>
+            <span class="truncate text-[0.6875rem] text-muted-foreground">{{ g.place.label ? `${g.place.label}/` : "" }}{{ dir(g.path) }}</span>
+            <span class="ml-auto shrink-0 rounded-full bg-accent px-1.5 text-[0.625rem] tabular-nums">{{ g.hits.length }}</span>
           </button>
           <template v-if="!folded.has(gk(g))">
-            <button v-for="h in g.hits" :key="h.line" type="button" class="flex h-[22px] w-full items-center gap-2 pl-8 pr-2 text-left font-mono text-[12px] hover:bg-accent/40" :title="`${g.path}:${h.line}`" @click="g.place.open(g.path, h.line)">
-              <span class="w-8 shrink-0 text-right text-[11px] tabular-nums text-muted-foreground">{{ h.line }}</span>
+            <button v-for="h in g.hits" :key="h.line" type="button" class="flex h-[22px] w-full items-center gap-2 pl-8 pr-2 text-left font-mono text-[0.75rem] hover:bg-accent/40" :title="`${g.path}:${h.line}`" @click="g.place.open(g.path, h.line)">
+              <span class="w-8 shrink-0 text-right text-[0.6875rem] tabular-nums text-muted-foreground">{{ h.line }}</span>
               <span class="truncate">{{ h.text.trim() }}</span>
             </button>
           </template>

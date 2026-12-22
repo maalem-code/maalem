@@ -94,7 +94,7 @@ const otherEnd = (l: ReturnType<typeof linksOf>[number]) => (l.from.kind === "ma
       <section v-for="g in groups" :key="g.cwd" class="flex flex-col rounded-lg border" :aria-label="g.name">
         <div class="flex items-baseline gap-2 border-b px-3 py-2">
           <h3 class="text-sm font-semibold">{{ g.name }}</h3>
-          <span class="min-w-0 flex-1 truncate font-mono text-[11px] text-muted-foreground" :title="g.cwd">{{ g.cwd }}</span>
+          <span class="min-w-0 flex-1 truncate font-mono text-[0.6875rem] text-muted-foreground" :title="g.cwd">{{ g.cwd }}</span>
           <span class="shrink-0 text-xs tabular-nums text-muted-foreground">{{ g.sessions.length }} · {{ fmtUsd(g.costUsd) }}</span>
         </div>
         <ul>
@@ -103,7 +103,7 @@ const otherEnd = (l: ReturnType<typeof linksOf>[number]) => (l.from.kind === "ma
               <div class="min-w-0 flex-1">
                 <p class="truncate text-sm font-medium" :title="s.title">{{ s.title }}</p>
                 <p v-if="s.firstPrompt && s.firstPrompt !== s.title" class="truncate text-xs text-muted-foreground" :title="s.firstPrompt">{{ s.firstPrompt }}</p>
-                <p class="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted-foreground">
+                <p class="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[0.6875rem] text-muted-foreground">
                   <span>{{ ago(s.updatedAt) || t("claudeSessions.justNow") }}</span>
                   <span v-if="s.costUsd" class="tabular-nums">{{ fmtUsd(s.costUsd) }}</span>
                   <span v-if="s.branch" class="font-mono">{{ s.branch }}</span>
@@ -125,7 +125,7 @@ const otherEnd = (l: ReturnType<typeof linksOf>[number]) => (l.from.kind === "ma
               <p v-if="!store.wsRepos.length" class="text-muted-foreground">{{ t("claudeSessions.noRepo") }}</p>
               <template v-else>
                 <p class="text-xs text-muted-foreground">{{ t("claudeSessions.importRepos") }}</p>
-                <label v-for="r in store.wsRepos" :key="r.id" class="flex items-center gap-2"><input v-model="repoPick" type="checkbox" :value="r.id" /> {{ r.name }} <span class="truncate font-mono text-[11px] text-muted-foreground">{{ r.path }}</span></label>
+                <label v-for="r in store.wsRepos" :key="r.id" class="flex items-center gap-2"><input v-model="repoPick" type="checkbox" :value="r.id" /> {{ r.name }} <span class="truncate font-mono text-[0.6875rem] text-muted-foreground">{{ r.path }}</span></label>
                 <div><Button type="submit" size="sm" :disabled="!repoPick.length">{{ t("claudeSessions.resume") }}</Button></div>
               </template>
             </form>

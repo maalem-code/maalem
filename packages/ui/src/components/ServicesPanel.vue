@@ -81,7 +81,7 @@ const running = (s: string) => s === "running";
               <span :class="cn('size-2 rounded-full', running(c.state) ? 'bg-emerald-500' : 'bg-muted-foreground/50')" />
               <span class="font-medium">{{ c.name }}</span>
               <span class="text-xs text-muted-foreground">{{ c.image }} · {{ c.status }}</span>
-              <span v-if="c.ports" class="font-mono text-[11px] text-muted-foreground">{{ c.ports }}</span>
+              <span v-if="c.ports" class="font-mono text-[0.6875rem] text-muted-foreground">{{ c.ports }}</span>
               <span class="ml-auto flex gap-1">
                 <Button size="sm" variant="ghost" @click="logs(c.id)">{{ t("services.logs") }}</Button>
                 <Button v-if="!running(c.state)" size="sm" variant="ghost" :title="t('services.start')" @click="store.dockerAction(c.id, 'start')"><Play class="size-3.5" /></Button>
@@ -89,7 +89,7 @@ const running = (s: string) => s === "running";
                 <Button size="sm" variant="ghost" :title="t('services.restart')" @click="store.dockerAction(c.id, 'restart')"><RotateCw class="size-3.5" /></Button>
               </span>
             </div>
-            <pre v-if="logsOf === c.id" class="max-h-72 overflow-auto whitespace-pre-wrap break-all border-t bg-muted/30 p-3 font-mono text-[11px] leading-4">{{ store.containerLogs[key(c.id)] ?? t("common.loading") }}</pre>
+            <pre v-if="logsOf === c.id" class="max-h-72 overflow-auto whitespace-pre-wrap break-all border-t bg-muted/30 p-3 font-mono text-[0.6875rem] leading-4">{{ store.containerLogs[key(c.id)] ?? t("common.loading") }}</pre>
           </li>
         </ul>
         <button v-if="otherC.length" type="button" class="self-start text-xs text-muted-foreground underline" @click="showAllContainers = !showAllContainers">
@@ -98,7 +98,7 @@ const running = (s: string) => s === "running";
         <ul v-if="showAllContainers" class="flex max-h-64 flex-col gap-0.5 overflow-y-auto">
           <li v-for="c in otherC" :key="c.id" class="flex items-center gap-2 px-3 py-0.5 text-xs">
             <span :class="cn('size-1.5 rounded-full', running(c.state) ? 'bg-emerald-500' : 'bg-muted-foreground/50')" />
-            <span class="truncate">{{ c.name }}</span><Badge variant="outline" class="ml-auto text-[10px]">{{ c.state }}</Badge>
+            <span class="truncate">{{ c.name }}</span><Badge variant="outline" class="ml-auto text-[0.625rem]">{{ c.state }}</Badge>
           </li>
         </ul>
       </template>

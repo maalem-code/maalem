@@ -105,11 +105,11 @@ function skip() {
             <input v-model="chosen" type="radio" name="agent" :value="a.id" class="mt-1" @change="result = null" />
             <span class="min-w-0 flex-1">
               <span class="flex items-center gap-2 text-sm font-medium"><AgentIcon :agent="a.id" />{{ a.label }}
-                <span v-if="testedAgents.includes(a.id)" class="rounded bg-emerald-500/15 px-1.5 text-[10px] font-normal text-emerald-300">{{ t("onboarding.tested") }}</span>
-                <span v-else-if="!a.available" class="rounded bg-amber-500/15 px-1.5 text-[10px] font-normal text-amber-300">{{ t("onboarding.unavailable") }}</span>
+                <span v-if="testedAgents.includes(a.id)" class="rounded bg-emerald-500/15 px-1.5 text-[0.625rem] font-normal text-emerald-300">{{ t("onboarding.tested") }}</span>
+                <span v-else-if="!a.available" class="rounded bg-amber-500/15 px-1.5 text-[0.625rem] font-normal text-amber-300">{{ t("onboarding.unavailable") }}</span>
               </span>
-              <span v-if="a.description" class="block text-[13px] text-muted-foreground">{{ a.description }}</span>
-              <span v-if="!a.available && a.reason" class="block text-[13px] text-amber-300">{{ a.reason }}</span>
+              <span v-if="a.description" class="block text-[0.8125rem] text-muted-foreground">{{ a.description }}</span>
+              <span v-if="!a.available && a.reason" class="block text-[0.8125rem] text-amber-300">{{ a.reason }}</span>
             </span>
           </label>
         </div>
@@ -117,7 +117,7 @@ function skip() {
         <div v-if="chosen" class="flex flex-col gap-2 rounded-lg border p-3">
           <div class="flex flex-wrap items-center gap-3">
             <Button :disabled="testing || !store.isAdmin" @click="test"><LoaderCircle v-if="testing" class="size-4 animate-spin" />{{ testing ? t("onboarding.testing") : passed ? t("onboarding.testAgain") : t("onboarding.testAgent") }}</Button>
-            <label class="flex items-center gap-2 text-[13px] text-muted-foreground"><input v-model="full" type="checkbox" />{{ t("onboarding.fullTest") }}</label>
+            <label class="flex items-center gap-2 text-[0.8125rem] text-muted-foreground"><input v-model="full" type="checkbox" />{{ t("onboarding.fullTest") }}</label>
           </div>
           <ul v-if="result && result.agent === chosen" class="flex flex-col gap-1 text-sm" aria-live="polite">
             <li v-for="s in result.steps" :key="s.id" class="flex items-start gap-2">
@@ -125,11 +125,11 @@ function skip() {
               <span><span :class="cn(!s.ok && 'text-red-300')">{{ t(STEP_LABEL[s.id]) }}</span><span v-if="s.detail" class="text-muted-foreground"> · {{ s.detail }}</span></span>
             </li>
             <li v-if="result.error" class="flex items-start gap-2 text-red-300"><CircleAlert class="mt-0.5 size-4 shrink-0" />{{ result.error }}</li>
-            <li v-if="result.reply" class="pl-6 text-[13px] text-muted-foreground">{{ t("onboarding.agentReply", { reply: result.reply }) }}</li>
-            <li v-if="result.ok" class="pl-6 text-[13px] text-emerald-300">{{ t("onboarding.agentWorks") }}</li>
-            <li v-else class="pl-6 text-[13px] text-muted-foreground">{{ t("onboarding.fixRed") }}</li>
+            <li v-if="result.reply" class="pl-6 text-[0.8125rem] text-muted-foreground">{{ t("onboarding.agentReply", { reply: result.reply }) }}</li>
+            <li v-if="result.ok" class="pl-6 text-[0.8125rem] text-emerald-300">{{ t("onboarding.agentWorks") }}</li>
+            <li v-else class="pl-6 text-[0.8125rem] text-muted-foreground">{{ t("onboarding.fixRed") }}</li>
           </ul>
-          <p v-if="!store.isAdmin" class="text-[13px] text-muted-foreground">{{ t("onboarding.adminOnlyTest") }}</p>
+          <p v-if="!store.isAdmin" class="text-[0.8125rem] text-muted-foreground">{{ t("onboarding.adminOnlyTest") }}</p>
         </div>
         <footer class="flex items-center justify-between">
           <Button variant="ghost" size="sm" @click="skip">{{ t("onboarding.skip") }}</Button>
@@ -167,7 +167,7 @@ function skip() {
               <Button type="submit" :disabled="!path.trim()">{{ t("onboarding.add") }}</Button>
             </form>
           </div>
-          <p class="text-[13px] text-muted-foreground">{{ t("onboarding.localNote") }}</p>
+          <p class="text-[0.8125rem] text-muted-foreground">{{ t("onboarding.localNote") }}</p>
         </div>
         <div v-else class="flex flex-col gap-2">
           <form class="flex gap-2" @submit.prevent="clone">
@@ -175,7 +175,7 @@ function skip() {
             <Button type="submit" :disabled="!url.trim() || cloning"><LoaderCircle v-if="cloning" class="size-4 animate-spin" /><GitBranch v-else class="size-4" />{{ cloning ? t("onboarding.cloning") : t("onboarding.clone") }}</Button>
           </form>
           <p v-if="cloneError" class="flex items-start gap-2 text-sm text-red-300" role="alert"><CircleAlert class="mt-0.5 size-4 shrink-0" />{{ cloneError }}</p>
-          <p class="text-[13px] text-muted-foreground">{{ t("onboarding.cloneNote") }}</p>
+          <p class="text-[0.8125rem] text-muted-foreground">{{ t("onboarding.cloneNote") }}</p>
         </div>
         <footer class="flex justify-between"><Button variant="ghost" size="sm" @click="step = 'workspace'">{{ t("onboarding.back") }}</Button><Button variant="ghost" size="sm" @click="skip">{{ t("onboarding.skip") }}</Button></footer>
       </section>

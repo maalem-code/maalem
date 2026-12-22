@@ -160,13 +160,13 @@ const SIGN = { add: "+", del: "-", ctx: " ", hunk: "", meta: "" } as const;
           <div v-for="c in anchored.orphans" :key="c.id" class="flex items-start gap-2 rounded border bg-muted/30 px-2 py-1.5 text-xs">
             <div class="min-w-0 flex-1">
               <p class="truncate font-mono text-muted-foreground">{{ c.path }}:{{ c.line }} · {{ c.lineText.trim() }}</p>
-              <p v-if="c.author" class="text-[11px] text-muted-foreground">{{ store.userName(c.author) }}</p>
+              <p v-if="c.author" class="text-[0.6875rem] text-muted-foreground">{{ store.userName(c.author) }}</p>
               <p class="whitespace-pre-wrap break-words text-sm">{{ c.text }}</p>
             </div>
-            <Badge variant="outline" class="text-[10px]">{{ c.status === "proposed" ? t("diffView.statusProposed") : c.status === "sent" ? t("diffView.statusSent") : c.status === "resolved" ? t("diffView.statusResolved") : t("diffView.statusOpen") }}</Badge>
+            <Badge variant="outline" class="text-[0.625rem]">{{ c.status === "proposed" ? t("diffView.statusProposed") : c.status === "sent" ? t("diffView.statusSent") : c.status === "resolved" ? t("diffView.statusResolved") : t("diffView.statusOpen") }}</Badge>
             <template v-if="c.status === 'proposed'">
-                  <button type="button" class="flex shrink-0 items-center gap-1 self-start whitespace-nowrap rounded border px-1.5 py-0.5 text-[11px] text-emerald-400 hover:bg-accent" :title="t('diffView.acceptTitle')" @click="store.setCommentStatus(c.id, 'open')"><Check class="size-3.5" /> {{ t("diffView.accept") }}</button>
-                  <button type="button" class="flex shrink-0 items-center gap-1 self-start whitespace-nowrap rounded border px-1.5 py-0.5 text-[11px] text-muted-foreground hover:bg-accent" :title="t('diffView.dismissTitle')" @click="store.setCommentStatus(c.id, 'resolved')"><X class="size-3.5" /> {{ t("diffView.dismiss") }}</button>
+                  <button type="button" class="flex shrink-0 items-center gap-1 self-start whitespace-nowrap rounded border px-1.5 py-0.5 text-[0.6875rem] text-emerald-400 hover:bg-accent" :title="t('diffView.acceptTitle')" @click="store.setCommentStatus(c.id, 'open')"><Check class="size-3.5" /> {{ t("diffView.accept") }}</button>
+                  <button type="button" class="flex shrink-0 items-center gap-1 self-start whitespace-nowrap rounded border px-1.5 py-0.5 text-[0.6875rem] text-muted-foreground hover:bg-accent" :title="t('diffView.dismissTitle')" @click="store.setCommentStatus(c.id, 'resolved')"><X class="size-3.5" /> {{ t("diffView.dismiss") }}</button>
                 </template>
                 <button v-else-if="c.status !== 'resolved'" type="button" class="text-muted-foreground hover:text-foreground" :title="t('diffView.markResolved')" @click="store.setCommentStatus(c.id, 'resolved')"><Check class="size-4" /></button>
             <button v-else type="button" class="text-muted-foreground hover:text-foreground" :title="t('diffView.reopen')" @click="store.setCommentStatus(c.id, 'open')"><RotateCcw class="size-4" /></button>
@@ -178,7 +178,7 @@ const SIGN = { add: "+", del: "-", ctx: " ", hunk: "", meta: "" } as const;
         <CollapsibleTrigger class="flex w-full items-center gap-3 border-b px-3 py-2 text-left hover:bg-accent/40">
           <ChevronDown class="size-4 text-muted-foreground" />
           <span class="min-w-0 flex-1 truncate font-mono text-sm">{{ f.path }}</span>
-          <Badge variant="outline" class="text-[10px]">{{ f.status }}</Badge>
+          <Badge variant="outline" class="text-[0.625rem]">{{ f.status }}</Badge>
           <span class="font-mono text-xs text-emerald-400">+{{ f.adds }}</span>
           <span class="font-mono text-xs text-red-400">−{{ f.dels }}</span>
         </CollapsibleTrigger>
@@ -209,14 +209,14 @@ const SIGN = { add: "+", del: "-", ctx: " ", hunk: "", meta: "" } as const;
               >
                 <MessageSquarePlus class="mt-0.5 size-4 shrink-0" :class="c.status === 'proposed' ? 'text-violet-400' : c.status === 'open' ? 'text-amber-400' : c.status === 'sent' ? 'text-sky-400' : 'text-muted-foreground'" />
                 <div class="min-w-0 flex-1">
-                  <p v-if="c.author" class="text-[11px] text-muted-foreground">{{ store.userName(c.author) }}</p>
+                  <p v-if="c.author" class="text-[0.6875rem] text-muted-foreground">{{ store.userName(c.author) }}</p>
                   <p class="whitespace-pre-wrap break-words">{{ c.text }}</p>
-                  <p v-if="moved" class="mt-0.5 text-[11px] text-muted-foreground">{{ t("diffView.lineMoved", { line: c.line }) }}</p>
+                  <p v-if="moved" class="mt-0.5 text-[0.6875rem] text-muted-foreground">{{ t("diffView.lineMoved", { line: c.line }) }}</p>
                 </div>
-                <Badge variant="outline" class="h-5 text-[10px]">{{ c.status === "proposed" ? t("diffView.statusProposed") : c.status === "sent" ? t("diffView.statusSent") : c.status === "resolved" ? t("diffView.statusResolved") : t("diffView.statusOpen") }}</Badge>
+                <Badge variant="outline" class="h-5 text-[0.625rem]">{{ c.status === "proposed" ? t("diffView.statusProposed") : c.status === "sent" ? t("diffView.statusSent") : c.status === "resolved" ? t("diffView.statusResolved") : t("diffView.statusOpen") }}</Badge>
                 <template v-if="c.status === 'proposed'">
-                  <button type="button" class="flex shrink-0 items-center gap-1 self-start whitespace-nowrap rounded border px-1.5 py-0.5 text-[11px] text-emerald-400 hover:bg-accent" :title="t('diffView.acceptTitle')" @click="store.setCommentStatus(c.id, 'open')"><Check class="size-3.5" /> {{ t("diffView.accept") }}</button>
-                  <button type="button" class="flex shrink-0 items-center gap-1 self-start whitespace-nowrap rounded border px-1.5 py-0.5 text-[11px] text-muted-foreground hover:bg-accent" :title="t('diffView.dismissTitle')" @click="store.setCommentStatus(c.id, 'resolved')"><X class="size-3.5" /> {{ t("diffView.dismiss") }}</button>
+                  <button type="button" class="flex shrink-0 items-center gap-1 self-start whitespace-nowrap rounded border px-1.5 py-0.5 text-[0.6875rem] text-emerald-400 hover:bg-accent" :title="t('diffView.acceptTitle')" @click="store.setCommentStatus(c.id, 'open')"><Check class="size-3.5" /> {{ t("diffView.accept") }}</button>
+                  <button type="button" class="flex shrink-0 items-center gap-1 self-start whitespace-nowrap rounded border px-1.5 py-0.5 text-[0.6875rem] text-muted-foreground hover:bg-accent" :title="t('diffView.dismissTitle')" @click="store.setCommentStatus(c.id, 'resolved')"><X class="size-3.5" /> {{ t("diffView.dismiss") }}</button>
                 </template>
                 <button v-else-if="c.status !== 'resolved'" type="button" class="text-muted-foreground hover:text-foreground" :title="t('diffView.markResolved')" @click="store.setCommentStatus(c.id, 'resolved')"><Check class="size-4" /></button>
                 <button v-else type="button" class="text-muted-foreground hover:text-foreground" :title="t('diffView.reopen')" @click="store.setCommentStatus(c.id, 'open')"><RotateCcw class="size-4" /></button>

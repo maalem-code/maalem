@@ -46,7 +46,7 @@ watch(
       <div v-else>
         <div class="sticky top-0 z-10 flex items-center gap-2 border-b bg-background/95 px-4 py-2 font-mono text-xs backdrop-blur">
           <span class="truncate">{{ file.path }}</span>
-          <span v-if="badge" class="shrink-0 rounded bg-amber-500/15 px-1.5 text-[10px] text-amber-300">{{ badge }}</span>
+          <span v-if="badge" class="shrink-0 rounded bg-amber-500/15 px-1.5 text-[0.625rem] text-amber-300">{{ badge }}</span>
         </div>
         <p v-if="file.content == null" class="p-6 text-sm text-muted-foreground">{{ t("fileViewer.loading") }}</p>
         <p v-else-if="file.binary" class="p-6 text-sm text-muted-foreground">{{ t("fileViewer.binary") }}</p>

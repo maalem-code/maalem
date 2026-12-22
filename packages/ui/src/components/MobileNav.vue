@@ -47,14 +47,14 @@ function page(fn: () => void) {
       v-for="c in CORE"
       :key="c.key"
       type="button"
-      :class="cn('relative flex min-h-12 flex-1 flex-col items-center justify-center gap-0.5 text-[11px] text-muted-foreground', onList && activePanel === c.key && 'text-foreground')"
+      :class="cn('relative flex min-h-12 flex-1 flex-col items-center justify-center gap-0.5 text-[0.6875rem] text-muted-foreground', onList && activePanel === c.key && 'text-foreground')"
       :aria-current="onList && activePanel === c.key ? 'page' : undefined"
       @click="go(c.key)"
     >
       <component :is="c.icon" class="size-5" />{{ t(c.label) }}
-      <span v-if="badge(c.key)" :class="cn('absolute right-[28%] top-1 grid min-w-4 place-items-center rounded-full px-1 text-[10px] font-medium leading-4', store.pendingTotal > 0 && c.key === 'sessions' ? 'bg-amber-500 text-black' : 'bg-primary text-primary-foreground')">{{ badge(c.key) }}</span>
+      <span v-if="badge(c.key)" :class="cn('absolute right-[28%] top-1 grid min-w-4 place-items-center rounded-full px-1 text-[0.625rem] font-medium leading-4', store.pendingTotal > 0 && c.key === 'sessions' ? 'bg-amber-500 text-black' : 'bg-primary text-primary-foreground')">{{ badge(c.key) }}</span>
     </button>
-    <button type="button" class="flex min-h-12 flex-1 flex-col items-center justify-center gap-0.5 text-[11px] text-muted-foreground" :aria-label="t('nav.more')" @click="mobileMore = true"><Ellipsis class="size-5" />{{ t("nav.more") }}</button>
+    <button type="button" class="flex min-h-12 flex-1 flex-col items-center justify-center gap-0.5 text-[0.6875rem] text-muted-foreground" :aria-label="t('nav.more')" @click="mobileMore = true"><Ellipsis class="size-5" />{{ t("nav.more") }}</button>
   </nav>
 
   <div v-if="mobileMore" class="fixed inset-0 z-50 flex flex-col justify-end bg-black/50" @click.self="mobileMore = false">

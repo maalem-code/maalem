@@ -51,7 +51,7 @@ const outcome = computed(() => {
 
 <template>
   <!-- decided: one quiet line -->
-  <div v-if="item.resolved" class="flex items-center gap-2 px-1.5 text-[13px] text-muted-foreground">
+  <div v-if="item.resolved" class="flex items-center gap-2 px-1.5 text-[0.8125rem] text-muted-foreground">
     <Check v-if="outcome === 'allowed'" class="size-3.5 text-emerald-400" />
     <X v-else class="size-3.5 text-red-400" />
     <span>{{ t(outcome === "allowed" ? "permission.allowed" : outcome === "denied" ? "permission.denied" : "permission.cancelled") }}</span>
@@ -61,7 +61,7 @@ const outcome = computed(() => {
 
   <!-- waiting for the human -->
   <div v-else class="max-w-3xl overflow-hidden rounded-lg border border-amber-500/50 bg-amber-500/5">
-    <div class="flex items-center gap-2 px-3 pt-2 text-[13px]">
+    <div class="flex items-center gap-2 px-3 pt-2 text-[0.8125rem]">
       <ShieldQuestion class="size-4 shrink-0 text-amber-400" />
       <span>{{ t("permission.asks") }} <strong class="font-medium">{{ what }}</strong></span>
     </div>
@@ -96,7 +96,7 @@ const outcome = computed(() => {
       </Button>
       <Button size="sm" variant="ghost" class="ml-auto text-muted-foreground" @click="store.decide(item.id, null)">{{ t("common.cancel") }}</Button>
     </div>
-    <p v-for="o in item.options.filter((x) => x.kind === 'allow_always' || x.kind === 'reject_always')" :key="o.optionId" class="border-t border-amber-500/10 px-3 py-1 text-[11px] text-muted-foreground">
+    <p v-for="o in item.options.filter((x) => x.kind === 'allow_always' || x.kind === 'reject_always')" :key="o.optionId" class="border-t border-amber-500/10 px-3 py-1 text-[0.6875rem] text-muted-foreground">
       {{ t("permission.optionNote", { label: label(o), name: o.name }) }}
     </p>
   </div>
