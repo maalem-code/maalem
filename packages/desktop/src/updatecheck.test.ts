@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { compareVersions, newestRelease, parseVersion, updateMode } from "./updatecheck.js";
+import { compareVersions, feedRepository, hasLastingSignature, newestRelease, parseVersion, plainNotes, testFeed, updateMode } from "./updatecheck.js";
 
 const v = (s: string) => parseVersion(s)!;
 const rel = (tag: string, over: object = {}) => ({ tag_name: tag, html_url: `https://example.invalid/${tag}`, ...over });
@@ -31,6 +31,64 @@ describe("newest release", () => {
   it("does not offer anything for an unreadable current version, and trims notes", () => {
     expect(newestRelease(releases, "dev", false)).toBeNull();
     expect(newestRelease([rel("v1.0.0", { body: "x".repeat(5000) })], "0.1.0", false)?.notes).toHaveLength(1500);
+  });
+  it("turns the release's markdown into plain text for the dialog", () => {
+    const body = [
+      "<!-- Release notes generated using configuration in .github/release.yml at main -->",
+      "",
+      "## What's Changed",
+      "* Fix the *update* dialog by @alice in https://github.com/sntns/maalem/pull/12",
+      "- **Bold**, `code` and [the docs](https://example.invalid/docs) by @bob",
+      "",
+      "",
+      "",
+      "**Full Changelog**: https://github.com/sntns/maalem/compare/v0.2.1...v0.2.2",
+    ].join("\r\n");
+    expect(newestRelease([rel("v1.0.0", { body })], "0.1.0", false)?.notes).toBe(
+      [
+        "What's Changed",
+        "• Fix the update dialog by @alice in https://github.com/sntns/maalem/pull/12",
+        "• Bold, code and the docs (https://example.invalid/docs) by @bob",
+        "",
+        "Full Changelog: https://github.com/sntns/maalem/compare/v0.2.1...v0.2.2",
+      ].join("\n"),
+    );
+  });
+  it("leaves alone what only looks like markdown", () => {
+    for (const text of [
+      "2 * 3 * 4, snake_case_name, a_b_c and https://x.invalid/a*b",
+      "globs src/**/*.ts, test/** and https://x.invalid/a/**/b/**",
+      "Fix __init__ and __main__.py for @user__name__",
+      "match dir/* or (*.ts)",
+      "globs *.ts,*.js and (*) and (*)",
+    ])
+      expect(plainNotes(text)).toBe(text);
+    expect(plainNotes("Allow `*.ts` and `**/*.js` in **checks**")).toBe("Allow *.ts and **/*.js in checks");
+    expect(plainNotes("* Ignore `<!--` in titles\n* and `-->` too")).toBe("• Ignore <!-- in titles\n• and --> too");
+    expect(plainNotes("Rename `foo`/`bar`, `src`/index.ts and [x](https://a.invalid)/y")).toBe("Rename foo/bar, src/index.ts and x (https://a.invalid)/y");
+    expect(plainNotes("[![img](a/b.png)](c/d)")).not.toContain("\u0000");
+  });
+});
+
+it("ignores a tag that could lead a URL elsewhere", () => {
+  expect(newestRelease([{ tag_name: "v9.9.9+/../../other", html_url: "x" }], "0.1.0", false)).toBeNull();
+});
+
+describe("what the installed app is", () => {
+  it("reads the repository it was built for", () => {
+    expect(feedRepository("owner: some-one\nrepo: my.fork\nprovider: github\nupdaterCacheDirName: '@x-updater'\n")).toBe("some-one/my.fork");
+    expect(feedRepository("provider: github\n")).toBeNull();
+    expect(feedRepository("owner: a/../b\nrepo: c\n")).toBeNull();
+  });
+  it("tells a lasting macOS signature from one tied to the build", () => {
+    expect(hasLastingSignature('designated => identifier "org.maalem.app" and anchor apple generic and certificate leaf[subject.OU] = ABCDE12345')).toBe(true);
+    expect(hasLastingSignature('# designated => cdhash H"02cea0f6"')).toBe(false);
+    expect(hasLastingSignature("code object is not signed at all")).toBe(false);
+  });
+  it("takes a test feed on this machine and in a test build only", () => {
+    expect(testFeed("http://127.0.0.1:4000", true)).toBe("http://127.0.0.1:4000");
+    for (const v of [undefined, "", "https://example.invalid", "http://127.0.0.1:4000@example.invalid", "http://127.0.0.1.example.invalid:80"]) expect(testFeed(v, true)).toBeNull();
+    expect(testFeed("http://127.0.0.1:4000", false)).toBeNull();
   });
 });
 

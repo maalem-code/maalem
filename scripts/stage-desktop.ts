@@ -1,10 +1,12 @@
 /**
  * Prepares what the packaged desktop app ships next to the Electron shell (run from packages/desktop):
  *
- *   stage/daemon/daemon.js        the daemon and all its dependencies, bundled for Bun
- *   stage/daemon/node_modules/    the Claude adapter (a Node program, spawned as a separate process) with its dependencies
- *   stage/ui/                     the built UI
- *   stage/bin/bun[.exe]           the Bun runtime of the machine that runs this script (CI builds each OS natively)
+ *   stage/ui/                            the built UI
+ *   stage/<arch>/daemon/daemon.js        the daemon and all its dependencies, bundled for Bun
+ *   stage/<arch>/daemon/node_modules/    the Claude adapter (a Node program, spawned as a separate process) with its dependencies
+ *   stage/<arch>/bin/bun[.exe]           the Bun runtime
+ *
+ * CI builds each OS natively, but one macOS machine packages both architectures: the adapter and Bun are native programs, so each has its own.
  *
  * electron-builder then copies these into the app's resources/ (see "build.extraResources").
  */
@@ -20,21 +22,41 @@ const run = (cmd: string[], cwd = root) => {
 
 if (!existsSync(path.join(root, "packages/ui/dist/index.html"))) run(["bun", "run", "build:ui"]);
 rmSync(stage, { recursive: true, force: true });
-mkdirSync(path.join(stage, "daemon"), { recursive: true });
-mkdirSync(path.join(stage, "bin"), { recursive: true });
+mkdirSync(stage, { recursive: true });
+const archs = process.platform === "darwin" ? ["arm64", "x64"] : [process.arch];
 
 // 1. the daemon. The adapter stays external: it is spawned as its own process from node_modules.
 const ADAPTER = "@agentclientprotocol/claude-agent-acp";
-run(["bun", "build", "packages/daemon/src/main.ts", "--target=bun", `--external=${ADAPTER}`, "--outfile", path.join(stage, "daemon/daemon.js")]);
+run(["bun", "build", "packages/daemon/src/main.ts", "--target=bun", `--external=${ADAPTER}`, "--outfile", path.join(stage, "daemon.js")]);
 
 // 2. the adapter, installed on its own at the version the claude-code extension pins
 const pin = JSON.parse(readFileSync(path.join(root, "extensions/claude-code/package.json"), "utf8")).dependencies[ADAPTER] as string;
-writeFileSync(path.join(stage, "daemon/package.json"), JSON.stringify({ name: "maalem-daemon-runtime", private: true, dependencies: { [ADAPTER]: pin } }));
-run(["bun", "install", "--production", "--ignore-scripts"], path.join(stage, "daemon"));
-// The adapter is started by its path, never through a command of `.bin`. Those links break once the app is packed (macOS `xattr` and codesign choke on them).
-rmSync(path.join(stage, "daemon/node_modules/.bin"), { recursive: true, force: true });
+for (const arch of archs) {
+  const dir = path.join(stage, arch);
+  mkdirSync(path.join(dir, "bin"), { recursive: true });
+  const install = (to: string, name: string, dependencies: Record<string, string>) => {
+    mkdirSync(to, { recursive: true });
+    writeFileSync(path.join(to, "package.json"), JSON.stringify({ name, private: true, dependencies }));
+    run(["bun", "install", "--production", "--ignore-scripts", `--os=${process.platform}`, `--cpu=${arch}`], to);
+  };
+  install(path.join(dir, "daemon"), "maalem-daemon-runtime", { [ADAPTER]: pin });
+  // The adapter is started by its path, never through a command of `.bin`. Those links break once the app is packed (macOS `xattr` and codesign choke on them).
+  rmSync(path.join(dir, "daemon/node_modules/.bin"), { recursive: true, force: true });
+  cpSync(path.join(stage, "daemon.js"), path.join(dir, "daemon/daemon.js"));
 
-// 3. the UI and the runtime
+  // 3. the runtime: this machine's own, or the same version for the other architecture from Bun's npm package
+  const exe = process.platform === "win32" ? "bun.exe" : "bun";
+  if (arch === process.arch) cpSync(process.execPath, path.join(dir, "bin", exe));
+  else {
+    const name = `@oven/bun-${process.platform}-${arch}`;
+    const tmp = path.join(dir, "runtime");
+    install(tmp, "maalem-bun-runtime", { [name]: Bun.version });
+    cpSync(path.join(tmp, "node_modules", name, "bin", exe), path.join(dir, "bin", exe));
+    rmSync(tmp, { recursive: true, force: true });
+  }
+}
+rmSync(path.join(stage, "daemon.js"));
+
+// 4. the UI
 cpSync(path.join(root, "packages/ui/dist"), path.join(stage, "ui"), { recursive: true });
-cpSync(process.execPath, path.join(stage, "bin", process.platform === "win32" ? "bun.exe" : "bun"));
 console.log(`staged in ${stage}`);

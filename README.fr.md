@@ -50,7 +50,7 @@ MAALEM_DEBUG_PORT=9333 bun run desktop       # débogage Chromium sur 127.0.0.1:
 La fenêtre est une simple coque : aucune API Node dans la page, pas de preload, navigation limitée à l'origine du daemon (les liens s'ouvrent dans le navigateur système). Le jeton du propriétaire devient un cookie HttpOnly, il n'apparaît dans aucune URL.
 Menu View → Toggle Developer Tools pour déboguer l'interface. Le daemon n'est arrêté à la fermeture que s'il a été démarré par la fenêtre.
 
-Les installateurs (macOS, Linux, Windows ; non signés) sont produits par le workflow *Release* quand on pousse un tag `v*` : voir [docs/RELEASING.md](docs/RELEASING.md) (en anglais). L'application cherche les nouvelles versions sur GitHub.
+Les installateurs (macOS, Linux, Windows ; sans Developer ID ni certificat de signature, l'app macOS est signée ad hoc) sont produits par le workflow *Release* quand on pousse un tag `v*` : voir [docs/RELEASING.md](docs/RELEASING.md) (en anglais). L'application cherche les nouvelles versions sur GitHub.
 
 Les paramètres (utilisateur, workspace, application) sont derrière la roue crantée en bas de la barre de gauche, ou `Ctrl/⌘ ,`.
 

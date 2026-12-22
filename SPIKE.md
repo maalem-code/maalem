@@ -60,6 +60,8 @@ only and rejects cross-origin WebSocket connections (`MAALEM_ALLOWED_ORIGINS` ad
 
 - Every session row and every event is written to SQLite as it happens (`events` is the append-only log, `seq` per session).
 - Clean shutdown (SIGINT/SIGTERM) *suspends* sessions instead of closing them: agents are stopped, state becomes `suspended`.
+  The desktop app asks for it with a `shutdown` line on the stdin of the daemon it started (`--stdin-control`), because on Windows a signal ends the process at once
+  and the sessions would not come back by themselves. It waits for the exit (killed after 20 s) before quitting or installing an update.
 - On start the daemon restores all sessions from SQLite as `suspended` (history replayable, worktree and diff intact).
   A turn or approval interrupted by a crash is closed explicitly in the log (`interrupted`, `permission_resolved` with a reason).
 - `resume()` (button "Reprendre", or simply sending a message) restarts the adapter and calls **`session/resume`** with the stored

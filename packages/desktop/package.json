@@ -41,7 +41,7 @@
     ],
     "extraResources": [
       {
-        "from": "stage/daemon",
+        "from": "stage/${arch}/daemon",
         "to": "daemon"
       },
       {
@@ -49,7 +49,7 @@
         "to": "ui"
       },
       {
-        "from": "stage/bin/",
+        "from": "stage/${arch}/bin/",
         "to": "./",
         "filter": [
           "bun*"
@@ -78,13 +78,11 @@
       ]
     },
     "afterPack": "after-pack.cjs",
-    "publish": [
-      {
-        "provider": "github",
-        "owner": "sntns",
-        "repo": "maalem"
-      }
-    ],
+    "publish": {
+      "provider": "github",
+      "owner": "sntns",
+      "repo": "maalem"
+    },
     "artifactName": "Maalem-${version}-${os}-${arch}.${ext}"
   },
   "dependencies": {

@@ -13,6 +13,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { app, BrowserWindow, dialog, Menu, session, shell } from "electron";
+import { DAEMON_STDIO, STDIN_CONTROL, stopDaemon } from "./daemon-process.js";
 import { setupUpdates } from "./updater.js";
 
 const dataDir = process.env.MAALEM_DATA ?? path.join(os.homedir(), ".maalem");
@@ -25,6 +26,8 @@ if (process.env.MAALEM_DEBUG_PORT) app.commandLine.appendSwitch("remote-debuggin
 if (!app.requestSingleInstanceLock()) app.quit();
 
 let daemon: ChildProcess | undefined;
+let stopping = false; // we asked the daemon to stop: its exit is expected
+let quitting = false;
 let win: BrowserWindow | undefined;
 let appBase: string | undefined;
 const updates = { check: (_manual: boolean): Promise<void> | void => {} };
@@ -65,25 +68,49 @@ function withToolPaths(current = ""): string {
   return [...current.split(":").filter(Boolean), ...extra.filter((e) => !current.split(":").includes(e))].join(":");
 }
 
-/** Local daemon: reuse the one on the default port, else start our own (and stop it on quit). */
-async function localBase(): Promise<string> {
-  const wanted = Number(process.env.PORT ?? 4317);
+/** Local daemon: reuse the one on the wanted port, else start our own (and stop it on quit). */
+async function localBase(wanted = Number(process.env.PORT ?? 4317)): Promise<string> {
   if (await isMaalem(`http://127.0.0.1:${wanted}`)) return `http://127.0.0.1:${wanted}`;
   const port = (await new Promise<boolean>((r) => net.connect(wanted, "127.0.0.1").once("connect", () => r(true)).once("error", () => r(false)))) ? await freePort() : wanted;
   if (!existsSync(daemonEntry)) throw new Error(`Daemon sources not found at ${daemonEntry}`);
-  daemon = spawn(findBun(), [daemonEntry], { env: { ...process.env, PORT: String(port), MAALEM_DATA: dataDir, ...(bundledUi ? { MAALEM_UI: bundledUi } : {}), PATH: withToolPaths(process.env.PATH) }, stdio: ["ignore", "inherit", "inherit"] });
+  stopping = false;
+  daemon = spawn(findBun(), [daemonEntry, STDIN_CONTROL], { env: { ...process.env, PORT: String(port), MAALEM_DATA: dataDir, MAALEM_VERSION: app.getVersion(), ...(bundledUi ? { MAALEM_UI: bundledUi } : {}), PATH: withToolPaths(process.env.PATH) }, stdio: [...DAEMON_STDIO] });
+  // no process at all (Bun missing or not executable): there will be no exit either
+  let failure = "";
+  daemon.once("error", (e) => {
+    failure = `: ${e.message}`;
+    if (daemon?.pid === undefined) daemon = undefined;
+  });
   daemon.once("exit", (code) => {
     daemon = undefined;
-    if (!app.isReady() || !win) return;
+    if (stopping || !app.isReady() || !win) return;
     dialog.showErrorBox("Maalem", `The daemon stopped (exit code ${code}).`);
     app.quit();
   });
   const base = `http://127.0.0.1:${port}`;
   for (let i = 0; i < 100; i++) {
+    if (!daemon) throw new Error(`The daemon could not start${failure}`);
     if (await isMaalem(base)) return base;
     await sleep(150);
   }
   throw new Error("The daemon did not start in time.");
+}
+
+/** Stops the daemon if this app started it (one we attached to belongs to someone else) and waits until it is gone. */
+async function stopLocalDaemon(): Promise<void> {
+  if (!daemon) return;
+  stopping = true;
+  if ((await stopDaemon(daemon)) === "killed") console.error("maalem: the daemon did not stop cleanly; its sessions may not come back by themselves");
+}
+
+/** After a stop that led nowhere (an update that failed to install): the open window finds its daemon again on the same port. */
+async function restartLocalDaemon(): Promise<void> {
+  if (daemon || !stopping || !appBase || quitting) return;
+  const base = await localBase(Number(new URL(appBase).port));
+  await signInLocally(base);
+  if (base === appBase) return;
+  appBase = base;
+  void win?.loadURL(base);
 }
 
 /** The owner's token (written by the daemon at first start) becomes the session cookie: no token in a URL. */
@@ -94,7 +121,7 @@ async function signInLocally(base: string) {
 }
 
 function createWindow(base: string) {
-  const origin = new URL(base).origin;
+  const origin = () => new URL(appBase ?? base).origin; // a restarted daemon may have moved to another port
   win = new BrowserWindow({
     width: 1400,
     height: 900,
@@ -106,12 +133,12 @@ function createWindow(base: string) {
   // Same rules for every window of the app: its own pages may open a window (one per workspace), anything else goes to the system browser.
   const harden = (wc: Electron.WebContents) => {
     wc.setWindowOpenHandler(({ url }) => {
-      if (new URL(url).origin === origin) return { action: "allow", overrideBrowserWindowOptions: { width: 1400, height: 900, title: "Maalem", backgroundColor: "#0a0a0a", webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true } } };
+      if (new URL(url).origin === origin()) return { action: "allow", overrideBrowserWindowOptions: { width: 1400, height: 900, title: "Maalem", backgroundColor: "#0a0a0a", webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true } } };
       if (/^https?:/.test(url)) void shell.openExternal(url);
       return { action: "deny" };
     });
     wc.on("will-navigate", (e, url) => {
-      if (new URL(url).origin !== origin) {
+      if (new URL(url).origin !== origin()) {
         e.preventDefault();
         if (/^https?:/.test(url)) void shell.openExternal(url);
       }
@@ -121,6 +148,8 @@ function createWindow(base: string) {
   app.on("web-contents-created", (_e, wc) => wc !== win?.webContents && wc.getType() === "window" && harden(wc));
   session.defaultSession.setPermissionRequestHandler((_wc, _perm, cb) => cb(false));
   win.on("closed", () => (win = undefined));
+  // Windows logs off or shuts down without `will-quit`: ask at least, the system decides how long the daemon has
+  win.on("session-end", () => void stopLocalDaemon());
   void win.loadURL(base);
 }
 
@@ -145,14 +174,28 @@ app.whenReady().then(async () => {
     if (!remote) await signInLocally(base);
     appBase = base;
     createWindow(base);
-    updates.check = setupUpdates({ base: () => appBase, window: () => win }).check;
+    updates.check = setupUpdates({ base: () => appBase, window: () => win, stopDaemon: stopLocalDaemon, restartDaemon: restartLocalDaemon }).check;
   } catch (e) {
     console.error("maalem: startup failed:", e);
     dialog.showErrorBox("Maalem", e instanceof Error ? e.message : String(e));
     app.quit();
   }
 });
-app.on("second-instance", () => win && (win.isMinimized() && win.restore(), win.focus()));
+let relaunching = false;
+app.on("second-instance", () => {
+  // opened again while the last daemon stops, with no window left to show: start over once it is gone
+  if (quitting && !relaunching) {
+    relaunching = true;
+    app.relaunch();
+  }
+  if (win?.isMinimized()) win.restore();
+  win?.focus();
+});
 app.on("window-all-closed", () => app.quit());
-// Only a daemon we started is stopped; SIGINT lets it suspend its sessions cleanly.
-app.on("will-quit", () => daemon?.kill("SIGINT"));
+// Quitting waits for our daemon: it has to suspend its sessions, and the next start must not find it still answering.
+app.on("will-quit", (e) => {
+  quitting = true;
+  if (!daemon) return;
+  e.preventDefault();
+  void stopLocalDaemon().finally(() => app.quit());
+});
