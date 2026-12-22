@@ -3,7 +3,7 @@ import { formatTag } from "@/i18n";
 import { useI18n } from "vue-i18n";
 import WorkingIndicator from "./WorkingIndicator.vue";
 import { Brain, CheckCircle2, Circle, CircleDot, Info, Loader2, X } from "@lucide/vue";
-import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
+import { computed, nextTick, onActivated, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import Markdown from "./Markdown.vue";
 import PermissionCard from "./PermissionCard.vue";
 import ToolGroup from "./ToolGroup.vue";
@@ -84,24 +84,44 @@ const lastKey = computed(() => {
 /** Reasoning is folded away unless the reader opens it; the latest one is "in progress" while the agent works. */
 const openThoughts = ref<Record<string, boolean>>({});
 
-// Follow the agent unless the reader scrolled up.
-watch(
-  () => store.transcript.map((i) => i.key + ("text" in i ? i.text.length : "output" in i ? (i.output?.length ?? 0) + i.status : "")).join("|"),
-  async () => {
-    const el = box.value;
-    if (!el) return;
-    const stick = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
-    await nextTick();
-    if (stick) el.scrollTop = el.scrollHeight;
-  },
-);
+// Follow the agent unless the reader scrolled up. Whether we follow is decided by where the reader left the scroll
+// (the scroll event), never by how much content just arrived: a long block must not make us lose the bottom.
+const content = ref<HTMLElement>();
+const pinned = ref(true);
+const onScroll = () => {
+  const el = box.value;
+  if (el && el.clientHeight) pinned.value = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+};
+async function toEnd() {
+  await nextTick();
+  const el = box.value;
+  if (el && el.clientHeight) el.scrollTop = el.scrollHeight;
+}
+watch(() => store.transcript.length && store.transcript[store.transcript.length - 1]!.key, () => pinned.value && toEnd());
+// the text of the last items grows while the agent streams
+watch(() => store.transcript.map((i) => ("text" in i ? i.text.length : "output" in i ? (i.output?.length ?? 0) + i.status : 0)).join("|"), () => pinned.value && toEnd());
+// a session opened (or switched to) starts at its end; so does a prompt the reader just sent
+watch(() => store.selectedId, () => { pinned.value = true; void toEnd(); });
+watch(() => [...store.transcript].reverse().find((i) => i.kind === "user")?.key, () => { pinned.value = true; void toEnd(); });
+// layout that settles after the data (markdown, code blocks, a tab brought back to the front)
+let watcher: ResizeObserver | undefined;
+onMounted(() => {
+  void toEnd();
+  if (content.value && typeof ResizeObserver !== "undefined") {
+    watcher = new ResizeObserver(() => pinned.value && toEnd());
+    watcher.observe(content.value);
+    if (box.value) watcher.observe(box.value);
+  }
+});
+onActivated(() => pinned.value && toEnd());
+onBeforeUnmount(() => watcher?.disconnect());
 const planIcon = (s: string) => (s === "completed" ? CheckCircle2 : s === "in_progress" ? CircleDot : Circle);
 </script>
 
 <template>
-  <div ref="box" class="h-full overflow-y-auto px-4 py-3">
+  <div ref="box" class="h-full overflow-y-auto px-4 py-3" @scroll.passive="onScroll">
     <p v-if="!store.transcript.length" class="text-sm text-muted-foreground">{{ t("transcriptView.empty") }}</p>
-    <div class="mx-auto flex max-w-3xl flex-col gap-2.5">
+    <div ref="content" class="mx-auto flex max-w-3xl flex-col gap-2.5">
       <div v-if="tail.hiddenTurns" class="flex items-center justify-center gap-2 text-xs text-muted-foreground">
         <span>{{ t("transcriptView.hiddenTurns", { count: tail.hiddenTurns }) }}</span>
         <button type="button" class="rounded border px-2 py-0.5 hover:bg-accent" @click="showMore(false)">{{ t("transcriptView.showMore") }}</button>
