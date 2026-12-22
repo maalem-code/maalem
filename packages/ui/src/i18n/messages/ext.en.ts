@@ -61,6 +61,11 @@ export const extEn: typeof extFr = {
     commentLinePlaceholder: "Comment on this line",
     diffTruncated: "Diff truncated (too large).",
   },
+  terminalPanel: {
+    noSession: "Select a session to open a terminal in its worktree.",
+    ended: "Terminal ended (code {code}).",
+    relaunch: "Restart",
+  },
   androidPanel: {
     sizeMb: "{n} MB",
     sizeKb: "{n} kB",
