@@ -47,6 +47,13 @@ describe("quitting for the installer", () => {
     expect(cancelled(page, "will-prevent-unload")).toBe(false);
   });
 
+  it("does not swallow the person's next quit when the error came with no quit queued", async () => {
+    const { app, done } = setup((u) => u.emit("error", new Error("refused")));
+    await expect(done).rejects.toThrow("refused");
+    await Bun.sleep(5);
+    expect(cancelled(app, "before-quit")).toBe(false);
+  });
+
   it("does the same when starting the installer throws", async () => {
     const { log, done } = setup(() => {
       throw new Error("no file");
