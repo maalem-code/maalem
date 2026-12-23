@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { ExternalSession } from "@maalem/protocol";
-import { filterSessions, groupByProject, repoFor, totalCost } from "./history";
+import { filterSessions, groupByProject, linkableExternal, repoFor, totalCost } from "./history";
 
 const s = (id: string, o: Partial<ExternalSession> = {}): ExternalSession => ({ id, cwd: "/w/api", title: id, startedAt: 1, updatedAt: 1, ...o });
 const all = [
@@ -30,5 +30,14 @@ describe("history page logic", () => {
     expect(repoFor("/w/api/sub", repos)).toBe("r2");
     expect(repoFor("/w/api-old", repos)).toBe("r3");
     expect(repoFor("/elsewhere", repos)).toBeUndefined();
+  });
+});
+
+describe("linkableExternal", () => {
+  const s = (id: string, updatedAt: number, extra: Partial<ExternalSession> = {}): ExternalSession => ({ id, cwd: "/p", title: id, startedAt: 0, updatedAt, ...extra });
+  test("leaves out what Maalem already shows, most recent first, capped", () => {
+    const all = [s("old", 1), s("adopted", 5, { maalemSession: "m1" }), s("own", 4, { inMaalem: true }), s("new", 3), s("mid", 2)];
+    expect(linkableExternal(all).map((x) => x.id)).toEqual(["new", "mid", "old"]);
+    expect(linkableExternal(all, 1).map((x) => x.id)).toEqual(["new"]);
   });
 });

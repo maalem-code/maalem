@@ -49,6 +49,11 @@ export function repoFor(cwd: string, repos: { id: string; path: string }[]): str
   return repos.filter((r) => inside(r.path)).sort((a, b) => b.path.length - a.path.length)[0]?.id;
 }
 
+/** Kept sessions offered as link targets: those Maalem does not already show, most recent first, at most `max`. */
+export function linkableExternal(all: ExternalSession[], max = 50): ExternalSession[] {
+  return all.filter((s) => !s.maalemSession && !s.inMaalem).sort((a, b) => b.updatedAt - a.updatedAt).slice(0, max);
+}
+
 /** Message key of each link kind (the kind itself has a dash). */
 export const LINK_KEY: Record<LinkKind, "related" | "continues" | "dependsOn"> = { related: "related", continues: "continues", "depends-on": "dependsOn" };
 /** Read at render time (getters), so the labels follow the language. */

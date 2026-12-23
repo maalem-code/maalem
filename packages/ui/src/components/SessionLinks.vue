@@ -5,7 +5,7 @@ import { ArrowRightLeft, Link2, X } from "@lucide/vue";
 import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { Button } from "@/components/ui/button";
-import { LINK_KEY, LINK_LABEL, LINK_LABEL_REVERSE, linksOpen } from "@/lib/history";
+import { LINK_KEY, LINK_LABEL, LINK_LABEL_REVERSE, lastSegment, linkableExternal, linksOpen } from "@/lib/history";
 import { useMaalem } from "@/stores/maalem";
 
 /** Links of the selected session: what it continues, depends on or is related to, in Maalem or among the sessions Claude kept. */
@@ -14,10 +14,19 @@ const store = useMaalem();
 const sid = computed(() => store.selected?.id ?? "");
 const mine = computed(() => store.linksOf(sid.value));
 const others = computed(() => store.wsSessions.filter((s) => s.id !== sid.value && !s.reviewOf));
+// Sessions kept outside Maalem (admin only, like the history page): loaded when the panel opens.
+const agent = computed(() => store.historyAgent);
+const history = computed(() => store.externalSessions[agent.value]);
+const external = computed(() => (store.isAdmin ? linkableExternal(history.value?.sessions ?? []) : []));
+watch([linksOpen, () => store.isAdmin], ([open, admin]) => open && admin && store.loadHistory(agent.value), { immediate: true });
+/** "m:<id>" for a Maalem session, "x:<id>" for a kept one. */
 const to = ref("");
 const kind = ref<LinkKind>("related");
 const kindName = (k: LinkKind) => t(`historyLib.kind.${LINK_KEY[k]}`);
-watch(sid, () => (to.value = others.value[0]?.id ?? ""), { immediate: true });
+// A workspace session is preselected; a kept one is chosen on purpose.
+watch([sid, () => others.value[0]?.id], ([id], [was]) => {
+  if (id !== was || !to.value) to.value = others.value[0] ? `m:${others.value[0].id}` : "";
+}, { immediate: true });
 const claudeTitle = (id: string) => Object.values(store.externalSessions).flatMap((e) => e.sessions).find((s) => s.id === id)?.title ?? t("sessionLinks.claudeFallback", { id: id.slice(0, 8) });
 
 function view(l: (typeof mine.value)[number]) {
@@ -26,8 +35,10 @@ function view(l: (typeof mine.value)[number]) {
   return { other, label: self ? LINK_LABEL[l.kind] : LINK_LABEL_REVERSE[l.kind], name: other.kind === "maalem" ? store.sessionLabel(other.id) : claudeTitle(other.id) };
 }
 function add() {
-  if (!to.value) return;
-  store.addLink({ kind: "maalem", id: sid.value }, { kind: "maalem", id: to.value }, kind.value);
+  const id = to.value.slice(2);
+  if (!id) return;
+  const target = to.value.startsWith("x:") ? ({ kind: "external", agent: agent.value, id } as const) : ({ kind: "maalem", id } as const);
+  store.addLink({ kind: "maalem", id: sid.value }, target, kind.value);
 }
 </script>
 
@@ -51,10 +62,15 @@ function add() {
       </li>
     </ul>
     <p class="mt-1 text-muted-foreground">{{ t("sessionLinks.peers") }}</p>
-    <form v-if="others.length" class="mt-2 flex flex-wrap items-center gap-2" @submit.prevent="add">
+    <form v-if="others.length || external.length" class="mt-2 flex flex-wrap items-center gap-2" @submit.prevent="add">
       <select v-model="kind" class="h-7 rounded-md border bg-background px-1.5" :aria-label="t('sessionLinks.kindLabel')"><option v-for="k in LINK_KINDS" :key="k" :value="k">{{ kindName(k) }}</option></select>
-      <select v-model="to" class="h-7 min-w-0 flex-1 rounded-md border bg-background px-1.5" :aria-label="t('sessionLinks.otherSession')"><option v-for="s in others" :key="s.id" :value="s.id">{{ store.sessionLabel(s.id) }}</option></select>
-      <Button type="submit" size="sm" variant="outline" class="h-7">{{ t("sessionLinks.link") }}</Button>
+      <select v-model="to" class="h-7 min-w-0 flex-1 rounded-md border bg-background px-1.5" :aria-label="t('sessionLinks.otherSession')">
+        <option value="" disabled>{{ t("sessionLinks.choose") }}</option>
+        <optgroup v-if="others.length" :label="t('sessionLinks.groupWorkspace')"><option v-for="s in others" :key="s.id" :value="`m:${s.id}`">{{ store.sessionLabel(s.id) }}</option></optgroup>
+        <optgroup v-if="external.length" :label="t('sessionLinks.groupExternal')"><option v-for="s in external" :key="s.id" :value="`x:${s.id}`">{{ lastSegment(s.cwd) }} — {{ s.title }}</option></optgroup>
+      </select>
+      <Button type="submit" size="sm" variant="outline" class="h-7" :disabled="!to">{{ t("sessionLinks.link") }}</Button>
     </form>
+    <p v-else class="mt-2 text-muted-foreground">{{ history?.loading ? t("sessionLinks.loading") : t("sessionLinks.noTarget") }}</p>
   </section>
 </template>
