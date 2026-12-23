@@ -54,7 +54,7 @@ const gone = (c: ChildProcess) => c.exitCode !== null || c.signalCode !== null;
 const mains = () =>
   execFileSync("ps", ["-axo", "pid=,command="], { encoding: "utf8" })
     .split("\n")
-    .filter((l) => l.includes(`--user-data-dir=${profile}`) && !l.includes("--type=") && !/^\s*\d+ \S+\.AppImage /.test(l))
+    .filter((l) => l.includes(`--user-data-dir=${profile}`) && !l.includes("--type=") && !l.includes(".AppImage --"))
     .map((l) => Number.parseInt(l, 10));
 const page = async () => {
   const p = new Wire({ port: PORT, token: readFileSync(path.join(data, "owner.token"), "utf8").trim() });
