@@ -111,6 +111,11 @@ export class Session {
     this.acpSessionId = row.acp_session_id ?? undefined;
     this.events = init.events;
     this.queued = foldPromptQueue(init.events);
+    try {
+      this.chosen = row.config ? (JSON.parse(row.config) as Record<string, string | boolean>) : {};
+    } catch {
+      this.chosen = {};
+    }
     this.taskId = row.task_id ?? undefined;
     this.workspaceId = row.workspace_id ?? undefined;
     this.raceId = row.race_id ?? undefined;
@@ -374,6 +379,7 @@ export class Session {
         const { name, parentId } = provider.toolMeta?.((params.update as { _meta?: unknown })._meta) ?? {};
         this.emit("update", { ...params.update, ...(name ? { toolName: name } : {}), ...(parentId ? { parentToolCallId: parentId } : {}) });
         this.adoptAgentTitle(params.update);
+        this.rememberAgentMode(params.update);
       },
       quota: (pools) => this.services.onQuota?.(pools),
       permission: (params) => this.askPermission(params),
@@ -399,6 +405,16 @@ export class Session {
 
   /** Attach to the agent-side session: restore it if we know it, otherwise create it. */
   private async openAgentSession(): Promise<void> {
+    // while this runs, what the agent reports are its defaults: they must not replace what was chosen
+    this.restoring = true;
+    try {
+      await this.attachAgentSession();
+    } finally {
+      this.restoring = false;
+    }
+  }
+
+  private async attachAgentSession(): Promise<void> {
     const agent = this.link!;
     const cwd = this.cwd;
     let modes: acp.SessionModeState | null | undefined;
@@ -427,6 +443,7 @@ export class Session {
           throw new Error("agent cannot resume sessions");
         }
         await this.applyMode(modes);
+        await this.restoreOptions(configOptions);
         // first in line: it goes out as soon as the agent is idle (at once after a daemon restart)
         if (lost && !this.queued.some((q) => q.text === BACKGROUND_LOST_NOTICE)) this.emit("prompt_queued", { id: randomUUID(), text: BACKGROUND_LOST_NOTICE, front: true });
         return;
@@ -440,6 +457,39 @@ export class Session {
     this.acpSessionId = created.sessionId;
     this.emit("session_created", { acpSessionId: created.sessionId, modes: created.modes ?? null, configOptions: (created as { configOptions?: unknown }).configOptions ?? null }, { acp_session_id: created.sessionId });
     await this.applyMode(created.modes);
+    await this.restoreOptions((created as { configOptions?: unknown }).configOptions);
+  }
+
+  /** Puts back what was chosen for this session where the agent starts with something else. The model goes first. */
+  private async restoreOptions(reported: unknown): Promise<void> {
+    const current = new Map((Array.isArray(reported) ? (reported as { id: string; currentValue?: unknown }[]) : []).map((o) => [o.id, o.currentValue]));
+    const order = (id: string) => (id === "model" ? 0 : id === "mode" ? 2 : 1);
+    for (const [id, value] of Object.entries(this.chosen).sort(([a], [b]) => order(a) - order(b))) {
+      // an option the agent no longer lists is left alone; `mode` is set again even when already right, to tell the page
+      if (!current.has(id) || (current.get(id) === value && id !== "mode")) continue;
+      await this.applyConfig(id, value).catch((err) => this.emit("error", { message: `could not restore "${id}": ${errMsg(err)}` }));
+    }
+  }
+
+  /** What was chosen for this session, by config id: saved with it, so a resumed agent gets it back. */
+  private chosen: Record<string, string | boolean> = {};
+  private restoring = false;
+
+  private remember(configId: string, value: string | boolean): void {
+    if (this.chosen[configId] === value) return;
+    this.chosen[configId] = value;
+    if (!this.deleted) this.store.sessions.updateSession(this.id, { config: JSON.stringify(this.chosen) });
+  }
+
+  /** The agent changes its mode on its own too (a plan approved, "allow all edits"): that choice is kept as well. */
+  private rememberAgentMode(update: unknown): void {
+    if (this.restoring) return;
+    const u = update as { sessionUpdate?: string; currentModeId?: unknown; configOptions?: unknown };
+    const mode =
+      u.sessionUpdate === "current_mode_update" ? u.currentModeId
+      : u.sessionUpdate === "config_option_update" && Array.isArray(u.configOptions) ? (u.configOptions as { id: string; currentValue?: unknown }[]).find((o) => o.id === "mode")?.currentValue
+      : undefined;
+    if (typeof mode === "string") this.remember("mode", mode);
   }
 
   /** Our coordination tools, offered only when the agent can reach HTTP MCP servers and the session belongs to a task. */
@@ -450,7 +500,8 @@ export class Session {
 
   /** The adapter may start permissive (Claude's is "auto"). Maalem is about control: default to manual. */
   private async applyMode(modes: acp.SessionModeState | null | undefined): Promise<void> {
-    const wanted = process.env.MAALEM_MODE ?? "default";
+    const chosen = typeof this.chosen.mode === "string" ? this.chosen.mode : undefined;
+    const wanted = chosen ?? process.env.MAALEM_MODE ?? "default";
     const available = modes?.availableModes?.map((m) => m.id) ?? [];
     let mode = modes?.currentModeId;
     if (mode !== wanted && available.includes(wanted)) {
@@ -765,12 +816,14 @@ export class Session {
   /** Model, effort, permission mode… : whatever the agent lists in its config options. */
   async setConfigOption(configId: string, value: string | boolean): Promise<void> {
     if (!canChangeOptions(this.state)) {
+      this.remember(configId, value); // saved at once: a restart during the turn keeps it
       this.pendingConfig.set(configId, value); // applied when the turn ends, before the next prompt
       return;
     }
     this.pendingConfig.delete(configId); // this later choice replaces one still waiting
     await this.resume();
     await this.applyConfig(configId, value);
+    this.remember(configId, value); // once the agent took it
   }
 
   /** Changes asked during a turn, by config id (kept in memory: a daemon restart forgets them). */

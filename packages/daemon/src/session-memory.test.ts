@@ -41,7 +41,7 @@ class FakeAgent {
   client!: ClientSide;
   opts!: LaunchOptions;
   exit!: (code: number | null, signal: string | null) => void;
-  constructor(private o: { resume?: boolean; load?: boolean; resumeFails?: boolean; sessionId?: string; modes?: acp.SessionModeState; authMethods?: unknown[] } = {}) {}
+  constructor(private o: { resume?: boolean; load?: boolean; resumeFails?: boolean; sessionId?: string; options?: { id: string; currentValue: string }[]; modes?: acp.SessionModeState; authMethods?: unknown[] } = {}) {}
 
   link: AgentLink = {
     initialize: async (p) => {
@@ -56,7 +56,7 @@ class FakeAgent {
     resumeSession: async (p) => {
       this.calls.push(`resume:${p.sessionId}`);
       if (this.o.resumeFails) throw new Error("transcript purged");
-      return {} as acp.ResumeSessionResponse;
+      return (this.o.options ? { configOptions: this.o.options } : {}) as acp.ResumeSessionResponse;
     },
     loadSession: async (p) => {
       this.calls.push(`load:${p.sessionId}`);
@@ -367,6 +367,22 @@ describe("Session against an in-memory agent", () => {
     await waitFor("the change", () => !s.summary().pendingConfig && agents[0]!.calls.length >= before + 2);
     expect(agents[0]!.calls.slice(before, before + 2)).toEqual(["config:model", "config:mode"]);
     expect(s.summary().pendingConfig).toBeUndefined();
+  });
+
+  test("the options chosen for a session are saved and put back when its agent is resumed, even after a daemon restart", async () => {
+    const defaults = [{ id: "mode", currentValue: "default" }, { id: "effort", currentValue: "low" }, { id: "model", currentValue: "small" }];
+    setup(() => new FakeAgent({ resume: true, options: defaults }));
+    const s = await start();
+    await s.setConfigOption("effort", "high");
+    await s.setConfigOption("model", "big");
+    // the agent changes its own mode (a plan was approved): kept too
+    agents[0]!.client.update({ sessionId: "acp-1", update: { sessionUpdate: "current_mode_update", currentModeId: "acceptEdits" } } as acp.SessionNotification);
+    await s.suspend();
+
+    const back = Session.restore(store.sessions.listSessions().find((r) => r.id === s.id)!, store, services);
+    open.push(back);
+    await back.resume();
+    expect(agents[1]!.calls.filter((c) => c.startsWith("config:"))).toEqual(["config:model", "config:effort", "config:mode"]);
   });
 
   test("an agent that is not available fails the start with a clear message", async () => {

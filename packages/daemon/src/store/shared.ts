@@ -19,6 +19,8 @@ export interface SessionRow {
   task_id: string | null;
   created_by?: string | null;
   workspace_id?: string | null;
+  /** Options chosen for this session, as JSON by config id. */
+  config?: string | null;
   /** Id of the agent provider; null on rows from before extensions (Claude Code). */
   agent?: string | null;
   /** Sessions started together on the same prompt share a race id (see `race_keep`). */
@@ -37,7 +39,7 @@ export interface MountRow {
 
 
 /** The columns of a session row that follow the event log: written in the same transaction as the event that changes them. */
-export type SessionRowPatch = Partial<Pick<SessionRow, "title" | "state" | "acp_session_id" | "mode">>;
+export type SessionRowPatch = Partial<Pick<SessionRow, "title" | "state" | "acp_session_id" | "mode" | "config">>;
 
 /** bun:sqlite wants named parameters prefixed with `$`. */
 export function toParams(o: object): Record<string, string | number | null> {
