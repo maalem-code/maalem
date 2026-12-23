@@ -19,6 +19,7 @@ import { createSessionLog } from "@/lib/sessionlog";
 import { createSeen } from "@/lib/seen";
 import { newestFirst } from "@/lib/sessionmeta";
 import { createRpc } from "@/lib/rpc";
+import { closeNotification, showNotification, type NotificationClick } from "@/lib/desktopnotify";
 import { createNotifier } from "@/lib/notifier";
 import { defineStore } from "pinia";
 import { computed, ref, watch } from "vue";
@@ -110,12 +111,34 @@ export const useMaalem = defineStore("maalem", () => {
   // Desktop notification for what newly needs the human, when asked for (user setting) and not already looking at it.
   const notifier = createNotifier();
   watch(connected, () => notifier.quiet());
-  watch(attention, (items) => {
+  // notifications cover every workspace: clicking one goes there
+  const everywhere = computed(() => attentionItems({ sessions: sessions.value, handoffs: handoffs.value, lastTurnEnd, seenAt: seenAt.value, lastVisit: lastVisit.value }));
+  /** A notification was clicked: the page brings that session forward (App.vue). */
+  const notificationOpened = ref<{ session: string }>();
+  function onNotification(c: NotificationClick) {
+    if (c.permission && c.optionId) send({ t: "permission", session: c.session, id: c.permission, optionId: c.optionId });
+    else notificationOpened.value = { session: c.session };
+  }
+  if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
+    navigator.serviceWorker.addEventListener("message", (e) => {
+      const m = e.data as ({ t?: string } & NotificationClick) | undefined;
+      if (m?.t === "notification") onNotification(m);
+    });
+  }
+  let asking = new Set<string>();
+  watch(everywhere, (items) => {
+    const now = new Set(items.filter((i) => i.kind === "approval").map((i) => i.sessionId));
+    for (const id of asking) if (!now.has(id)) void closeNotification(id);
+    asking = now;
+  });
+  watch(everywhere, (items) => {
     const supported = typeof Notification !== "undefined";
     const show = notifier.pick(items, { enabled: setting<boolean>("ui.notifications") === true, focused: document.hasFocus(), selectedId: selectedId.value, supported });
     if (!show.length) return;
     if (Notification.permission === "default") void Notification.requestPermission();
-    if (Notification.permission === "granted") for (const i of show) new Notification(`Maalem — ${i.title}`, { body: ATTENTION_LABEL[i.kind] });
+    if (Notification.permission !== "granted") return;
+    const names = { allow: t("attention.allow"), reject: t("attention.reject") };
+    for (const i of show) void showNotification(`Maalem — ${i.title}`, i, ATTENTION_LABEL[i.kind], names, onNotification);
   });
   /** Prompts of the selected session waiting for the agent (see `foldPromptQueue`). */
   const queue = computed(() => foldPromptQueue(events[selectedId.value ?? ""] ?? []));
@@ -582,5 +605,5 @@ export const useMaalem = defineStore("maalem", () => {
     if (selectedId.value) send({ t: "cancel", session: selectedId.value });
   }
 
-  return { creating, createdId, removeSession, route, remoteName, isRemote, agentLogin, incompatible, workspacesLoaded, links, renaming, renameSession, wsLinks, linksOf, externalSessions, loadHistory, addLink, deleteLink, linkContext, checkAgent, cloneRepo, search, showUsage, wsRecipes, addRecipe, deleteRecipe, startReview, proposedComments, send, keepRacer, raceOf, showRace, wsChecks, checkResults, requireChecks, gateFor, runChecks, addCheck, deleteCheck, wsRules, addRule, deleteRule, queue, cancelQueued, moveQueued, attention, markSeen, settingSchema, settingsApp, settingsUser, settingsWs, setting, setSetting, showSettings, extensions, agents, openWorkspaceWindow, meta, quota, fetchQuota, setConfig, workspaces, workspace, wsRepos, wsSessions, wsTasks, showWorkspace, openWorkspace, createWorkspace, renameWorkspace, deleteWorkspace, addWorkspaceRepo, removeWorkspaceRepo, dirListing, listDirs, repoFiles, refreshRepo, loadRepoFile, repoFile, loadSessionFile, sessionFile, previews, containerLogs, apiSpecs, scanPreview, dockerLogs, dockerAction, loadApi, apiRequest, changedFiles, historyAgent, auth, relay, relayLink, connectRelay, disconnectRelay, chooseDaemon, leaveDaemon, loginError, me, users, issued, login, logout, userName, isAdmin, teamAction, dismissIssued, delivery, inspectDelivery, setTaskOrder, deliver, handoffs, contracts, pendingHandoffs, decideHandoff, saveContract, sessionLabel, repos, tasks, view, showTask, addRepo, removeRepo, createTask, updateTask, deleteTask, setSessionTask, taskOf, connected, sessions, selectedId, selected, events, diffs, files, openPath, sessionComments, openComments, addComment, removeComment, setCommentStatus, sendReview, loadFiles, transcript, pendingTotal, init, select, refreshDiff, createSession, prompt, decide, cancel, resume };
+  return { notificationOpened, creating, createdId, removeSession, route, remoteName, isRemote, agentLogin, incompatible, workspacesLoaded, links, renaming, renameSession, wsLinks, linksOf, externalSessions, loadHistory, addLink, deleteLink, linkContext, checkAgent, cloneRepo, search, showUsage, wsRecipes, addRecipe, deleteRecipe, startReview, proposedComments, send, keepRacer, raceOf, showRace, wsChecks, checkResults, requireChecks, gateFor, runChecks, addCheck, deleteCheck, wsRules, addRule, deleteRule, queue, cancelQueued, moveQueued, attention, markSeen, settingSchema, settingsApp, settingsUser, settingsWs, setting, setSetting, showSettings, extensions, agents, openWorkspaceWindow, meta, quota, fetchQuota, setConfig, workspaces, workspace, wsRepos, wsSessions, wsTasks, showWorkspace, openWorkspace, createWorkspace, renameWorkspace, deleteWorkspace, addWorkspaceRepo, removeWorkspaceRepo, dirListing, listDirs, repoFiles, refreshRepo, loadRepoFile, repoFile, loadSessionFile, sessionFile, previews, containerLogs, apiSpecs, scanPreview, dockerLogs, dockerAction, loadApi, apiRequest, changedFiles, historyAgent, auth, relay, relayLink, connectRelay, disconnectRelay, chooseDaemon, leaveDaemon, loginError, me, users, issued, login, logout, userName, isAdmin, teamAction, dismissIssued, delivery, inspectDelivery, setTaskOrder, deliver, handoffs, contracts, pendingHandoffs, decideHandoff, saveContract, sessionLabel, repos, tasks, view, showTask, addRepo, removeRepo, createTask, updateTask, deleteTask, setSessionTask, taskOf, connected, sessions, selectedId, selected, events, diffs, files, openPath, sessionComments, openComments, addComment, removeComment, setCommentStatus, sendReview, loadFiles, transcript, pendingTotal, init, select, refreshDiff, createSession, prompt, decide, cancel, resume };
 });

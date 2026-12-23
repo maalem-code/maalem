@@ -149,6 +149,8 @@ export const transcriptEn: typeof transcriptFr = {
     working: "The agent is working",
   },
   attention: {
+    allow: "Allow once",
+    reject: "Reject",
     approval: "waiting for your approval",
     error: "in error",
     handoff: "proposal to review",

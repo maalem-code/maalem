@@ -263,6 +263,13 @@ export interface DeliveryItem {
 /** The title of a session nobody has named yet, as the daemon sends it: the page shows its own words instead. */
 export const UNTITLED = "(sans titre)";
 
+export interface PendingAsk {
+  id: string;
+  /** What the agent wants to do, as it titles it (a command, a file…), shortened. */
+  title: string;
+  options: { optionId: string; kind: string; name: string }[];
+}
+
 export interface SessionSummary {
   /** User id of whoever started the session. */
   createdBy?: string;
@@ -284,6 +291,8 @@ export interface SessionSummary {
   pendingApprovals: number;
   /** Prompts typed while the agent was busy, waiting to be sent (see `foldPromptQueue`). */
   queued: number;
+  /** The first approval the session waits on: enough to show the question (and answer it) without opening the session. */
+  ask?: PendingAsk;
   /** Options (model, mode…) chosen during a turn, by config id: applied when it ends. */
   pendingConfig?: Record<string, string | boolean>;
   /** Approved messages from other sessions waiting for this one to be free. */

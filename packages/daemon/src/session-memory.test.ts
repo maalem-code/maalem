@@ -397,6 +397,21 @@ describe("Session against an in-memory agent", () => {
     expect(store.sessions.listSessions().find((r) => r.id === s.id)!.config).toContain("plan");
   });
 
+  test("the session list carries the question the session waits on, until it is answered", async () => {
+    setup();
+    const s = await start();
+    await go(s, "clean up");
+    const answer = agents[0]!.client.permission({ sessionId: "acp-1", toolCall: { toolCallId: "t1", title: "rm old.log" }, options: [{ optionId: "ok", kind: "allow_once", name: "Allow" }] } as acp.RequestPermissionRequest);
+    await waitFor("the question", () => s.state === "waiting-approval");
+    const ask = s.summary().ask!;
+    expect(ask).toMatchObject({ title: "rm old.log", options: [{ optionId: "ok", kind: "allow_once", name: "Allow" }] });
+    s.resolvePermission(ask.id, "ok");
+    await answer;
+    expect(s.summary().ask).toBeUndefined();
+    agents[0]!.turns[0]!.end();
+    await waitFor("idle", () => s.state === "idle");
+  });
+
   test("an agent that is not available fails the start with a clear message", async () => {
     setup();
     services.agentFor = () => undefined;

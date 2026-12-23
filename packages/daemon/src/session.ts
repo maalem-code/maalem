@@ -5,7 +5,7 @@ import { mkdir, readFile, rmdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import * as acp from "@agentclientprotocol/sdk/unstable";
 import type { AgentProvider } from "@maalem/ext-api";
-import { DEFAULT_AGENT, UNTITLED, applyQueueEvent, describeGate, foldSessionFacts, type EventData, type EventKind, type NoteKind, type CheckDef, type GateOutcome, type ApprovalRule, foldPromptQueue, MAX_QUEUED_PROMPTS, type MountInfo, type QueuedPrompt, type QuotaPoolInfo, type RepoInfo, type SessionEvent, type SessionState, type SessionSummary } from "@maalem/protocol";
+import { DEFAULT_AGENT, UNTITLED, applyQueueEvent, describeGate, foldSessionFacts, type EventData, type EventKind, type NoteKind, type CheckDef, type GateOutcome, type ApprovalRule, foldPromptQueue, MAX_QUEUED_PROMPTS, type MountInfo, type QueuedPrompt, type QuotaPoolInfo, type RepoInfo, type SessionEvent, type SessionState, type SessionSummary, type PendingAsk } from "@maalem/protocol";
 import type { CheckoutFiles } from "./browse.js";
 import type { SearchOpts } from "./search.js";
 import { clientCapabilities, launchProcess, type AgentLink, type AgentLauncher, type ClientSide, type LaunchedAgent } from "./agent-link.js";
@@ -20,8 +20,11 @@ type McpServerConfig = acp.NewSessionRequest["mcpServers"][number];
 
 export type { Mount };
 
+const MAX_ASK_TITLE = 300;
+
 interface PendingPermission {
   resolve: (r: acp.RequestPermissionResponse) => void;
+  ask: PendingAsk;
 }
 
 /** What a session needs from the daemon around it. The app builds one and hands it to every session; tests hand in a fake. */
@@ -310,6 +313,7 @@ export class Session {
       queued: this.queued.length,
       ...(this.pendingConfig.size ? { pendingConfig: Object.fromEntries(this.pendingConfig) } : {}),
       pendingApprovals: this.pending.size,
+      ...(this.pending.size ? { ask: this.pending.values().next().value!.ask } : {}),
       inboxPending: this.store.coordination.pendingInbox(this.id).length,
       lastSeq: this.events[this.events.length - 1]?.seq ?? 0,
       resumable: isResumable(this.state, this.mounts.every((m) => existsSync(m.dir))),
@@ -527,7 +531,7 @@ export class Session {
     }
     const id = randomUUID().slice(0, 8);
     return new Promise((resolve) => {
-      this.pending.set(id, { resolve });
+      this.pending.set(id, { resolve, ask: { id, title: (params.toolCall.title ?? "").slice(0, MAX_ASK_TITLE), options: params.options.map((o) => ({ optionId: o.optionId, kind: o.kind, name: o.name })) } });
       this.setState("waiting-approval");
       this.emit("permission", { id, toolCall: params.toolCall, options: params.options, ...(decision.rule ? { rule: decision.rule } : {}) });
     });

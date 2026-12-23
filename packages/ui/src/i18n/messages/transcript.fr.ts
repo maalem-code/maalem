@@ -147,6 +147,8 @@ export const transcriptFr = {
     working: "L'agent travaille",
   },
   attention: {
+    allow: "Autoriser une fois",
+    reject: "Refuser",
     approval: "attend votre approbation",
     error: "en erreur",
     handoff: "proposition à valider",

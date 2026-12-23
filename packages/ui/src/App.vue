@@ -63,6 +63,14 @@ const reloadPage = () => location.reload();
 // the interface language follows the user setting (`auto` = the browser's)
 watch(() => store.setting<string>("ui.language"), (l) => setLocale(l), { immediate: true });
 const editor = useEditor();
+watch(
+  () => store.notificationOpened,
+  (n) => {
+    if (!n) return;
+    store.select(n.session);
+    editor.openPanel("transcript"); // where the question and its answers are
+  },
+);
 
 // the left bar: docked, or hidden and shown over the page while the mouse is on it
 const side = ref<{ collapse: () => void; expand: () => void }>();

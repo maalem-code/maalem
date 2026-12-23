@@ -22,6 +22,7 @@ export const TOOL_DONE_DIFF_DELAY = 800;
 export function reactionsTo(ev: SessionEvent): Reaction[] {
   const out: Reaction[] = [];
   if (ev.kind.startsWith("prompt_")) out.push({ do: "refresh_sessions" }); // the queue length is part of the summary
+  if (ev.kind === "permission" || ev.kind === "permission_resolved") out.push({ do: "refresh_sessions" }); // the pending question is part of the summary
   if (ev.kind === "fs_write" || ev.kind === "turn_end") out.push({ do: "refresh_diff", delay: DIFF_DELAY });
   const update = eventAs(ev, "update")?.data;
   if (ev.kind === "turn_end" || update?.sessionUpdate === "usage_update") out.push({ do: "check_budgets" });
