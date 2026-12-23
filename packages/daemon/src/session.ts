@@ -1,4 +1,4 @@
-import { canChangeOptions, canDrain, interruptedByStop, isResumable, planSubmit, turnRunning, wasActive } from "./session-rules.js";
+import { BACKGROUND_LOST_NOTICE, backgroundTasksStarted, canChangeOptions, canDrain, interruptedByStop, isResumable, planSubmit, turnRunning, wasActive } from "./session-rules.js";
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, rmdir, writeFile } from "node:fs/promises";
@@ -405,6 +405,7 @@ export class Session {
     let configOptions: unknown;
 
     if (this.acpSessionId) {
+      const lost = backgroundTasksStarted(this.events); // before this start is logged
       try {
         if (this.agentCaps?.sessionCapabilities?.resume) {
           // Restores the agent's context without replaying the conversation to us.
@@ -426,6 +427,8 @@ export class Session {
           throw new Error("agent cannot resume sessions");
         }
         await this.applyMode(modes);
+        // first in line: it goes out as soon as the agent is idle (at once after a daemon restart)
+        if (lost && !this.queued.some((q) => q.text === BACKGROUND_LOST_NOTICE)) this.emit("prompt_queued", { id: randomUUID(), text: BACKGROUND_LOST_NOTICE, front: true });
         return;
       } catch (err) {
         // e.g. the agent's own transcript was purged. Keep the worktree, start a fresh agent session.

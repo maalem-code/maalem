@@ -250,6 +250,27 @@ describe("Session against an in-memory agent", () => {
     expect(s.wasActiveAtShutdown).toBe(false);
   });
 
+  test("a resumed agent that had background tasks is told they no longer report, once", async () => {
+    setup(() => new FakeAgent({ resume: true }));
+    const s = await start();
+    await go(s, "watch the build");
+    agents[0]!.client.update({ sessionId: "acp-1", update: { sessionUpdate: "tool_call", toolCallId: "t1", title: "build", rawInput: { command: "make", run_in_background: true } } } as acp.SessionNotification);
+    agents[0]!.turns[0]!.end();
+    await waitFor("idle", () => s.state === "idle");
+
+    await s.suspend();
+    await s.resume();
+    expect(s.queued.map((q) => q.text)).toEqual([expect.stringContaining("no longer report")]);
+    expect(s.drainQueue()).toBe(true);
+    await waitFor("the notice", () => (agents[1]?.turns.length ?? 0) > 0);
+    agents[1]!.turns[0]!.end();
+    await waitFor("idle", () => s.state === "idle");
+
+    await s.suspend(); // nothing was started since: nothing to say
+    await s.resume();
+    expect(s.queued).toEqual([]);
+  });
+
   test("without `resume`, `load` restores the context and the replayed history is not stored twice", async () => {
     setup(() => new FakeAgent({ load: true }));
     const s = await start();
