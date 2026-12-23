@@ -103,11 +103,12 @@ const installed = () => {
   }
 };
 
-const environmentOf = (pid: string) => {
+/** What Linux says of a process: a list, empty when it is gone or somebody else's. */
+const procList = (pid: string, file: "environ" | "cmdline") => {
   try {
-    return readFileSync(`/proc/${pid}/environ`, "utf8").split("\0");
+    return readFileSync(`/proc/${pid}/${file}`, "utf8").split("\0");
   } catch {
-    return []; // gone, or somebody else's
+    return [];
   }
 };
 
@@ -150,8 +151,10 @@ try {
   if (platform === "win32") spawnSync("taskkill", ["/F", "/T", "/IM", "Maalem.exe"]);
   else {
     app.kill("SIGTERM");
-    // the one Linux started again is not our child: it is known by our data folder in its environment
-    if (platform === "linux") for (const pid of readdirSync("/proc").filter((d) => /^\d+$/.test(d) && Number(d) !== process.pid)) if (environmentOf(pid).includes(`MAALEM_DATA=${data}`)) spawnSync("kill", [pid]);
+    // The one Linux started again is not our child: it is known by our data folder in its environment. Not the process that serves the
+    // AppImage's files, which ends by itself after the app: without its files the app would hang and stay behind.
+    const servesFiles = (pid: string) => procList(pid, "cmdline")[0]?.endsWith(".AppImage");
+    if (platform === "linux") for (const pid of readdirSync("/proc").filter((d) => /^\d+$/.test(d) && Number(d) !== process.pid)) if (procList(pid, "environ").includes(`MAALEM_DATA=${data}`) && !servesFiles(pid)) spawnSync("kill", [pid]);
     await wait(3000);
     if (!gone(app)) app.kill("SIGKILL");
   }

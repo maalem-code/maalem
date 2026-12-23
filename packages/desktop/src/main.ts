@@ -23,7 +23,9 @@ const daemonEntry = app.isPackaged ? path.join(process.resourcesPath, "daemon", 
 const bundledUi = app.isPackaged ? path.join(process.resourcesPath, "ui") : undefined;
 
 if (process.env.MAALEM_DEBUG_PORT) app.commandLine.appendSwitch("remote-debugging-port", process.env.MAALEM_DEBUG_PORT);
-if (!app.requestSingleInstanceLock()) app.quit();
+// Refused: the app already runs (perhaps it is quitting) and has been told that it is wanted.
+const firstInstance = app.requestSingleInstanceLock();
+if (!firstInstance) app.quit();
 
 let daemon: ChildProcess | undefined;
 let stopping = false; // we asked the daemon to stop: its exit is expected
@@ -168,6 +170,8 @@ function menu() {
 }
 
 app.whenReady().then(async () => {
+  // "ready" still comes after that quit on Linux: a daemon started here would outlive this process, and nothing would ever stop it
+  if (!firstInstance) return;
   menu();
   try {
     const remote = process.env.MAALEM_URL;
