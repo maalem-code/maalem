@@ -6,6 +6,7 @@ import { reviewHandlers } from "./review.js";
 import { sessionHandlers } from "./session.js";
 import { taskHandlers } from "./task.js";
 import { teamHandlers } from "./team.js";
+import { uiHandlers } from "./ui.js";
 import type { Handlers } from "./types.js";
 import { workspaceHandlers } from "./workspace.js";
 
@@ -22,5 +23,6 @@ export const handlers: Handlers<ClientMessage["t"]> = {
   ...teamHandlers,
   ...historyHandlers,
   ...relayHandlers,
+  ...uiHandlers,
 };
 export type { Call } from "./types.js";

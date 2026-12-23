@@ -25,6 +25,7 @@ peer to peer between the person's page and their daemon.
 2. Open the link, sign in with GitHub, approve the code. The daemon connects (outbound only) and shows *online*.
 3. From the phone, open the service's address, sign in with GitHub, pick the daemon: the page is the same Maalem UI, served by the
    service (`RELAY_UI`, the repository's `packages/ui/dist` by default), talking to the daemon over a direct WebRTC data channel (the service only introduces them).
+   The service's build of the interface may differ from the daemon's, so once connected the page asks the daemon for its own build over the channel (`ui_file`), keeps the start files in the Cache Storage, and a service worker (`ui-sw.js`) serves it from then on, fetching any other asset from the daemon the same way: the page runs the interface that matches the daemon. A daemon too old to answer gets the service's own build. The adopted build runs on the service's origin, so a daemon you pair is trusted with your service session as much as the page is: pair only your own machines.
 
 The daemon serves such a page as the account that paired it. Detach from the same settings section (or remove the daemon on the service).
 

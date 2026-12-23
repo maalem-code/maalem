@@ -4,7 +4,7 @@ import path from "node:path";
 
 /** Small HTTP helpers of the daemon, kept apart from main.ts so that they can be tested. */
 
-const MIME: Record<string, string> = {
+export const MIME: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
   ".css": "text/css; charset=utf-8",

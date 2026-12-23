@@ -1,0 +1,59 @@
+import { mainScript, startFiles } from "./uihost";
+
+/** A file of the daemon's UI build, as the daemon sends it. */
+export interface DaemonFile { mime: string; data: Uint8Array }
+
+/** The browser pieces this needs, handed in so a test can fake them. */
+export interface AdoptEnv {
+  caches: Pick<CacheStorage, "open" | "keys" | "delete">;
+  /** Registers the service worker that serves the adopted build, and resolves once it controls pages. */
+  worker: () => Promise<void>;
+  reload: () => void;
+  storage: Pick<Storage, "getItem" | "setItem">;
+}
+
+export const PIN_CACHE = "maalem-ui-pin";
+const buildCache = (build: string) => `maalem-ui${build}`;
+
+export type Adoption = "same" | "adopted" | "unsupported" | "failed";
+
+/**
+ * A page that came through the hosted service is the service's build of the interface, which may not be the daemon's. This asks the daemon
+ * for its own build over the page's channel, keeps the files the build needs at start in the Cache Storage, pins it for the service worker
+ * (`public/ui-sw.js`), and reloads: the page then runs the interface that matches the daemon. A build is tried once per tab session, so a
+ * worker that does not serve it cannot cause a reload loop. Anything that goes wrong leaves the page as it is.
+ */
+export async function adoptDaemonUi(o: { mine: string | undefined; fetchFile: (path: string) => Promise<DaemonFile | undefined>; env: AdoptEnv }): Promise<Adoption> {
+  if (!o.mine) return "same"; // a dev server: no hashed script to compare
+  const index = await o.fetchFile("/");
+  if (!index) return "unsupported";
+  const html = new TextDecoder().decode(index.data);
+  const theirs = mainScript(html);
+  if (!theirs || theirs === o.mine) return "same";
+  if (o.env.storage.getItem("maalem.adopted") === theirs) return "failed";
+  try {
+    const files = await Promise.all(startFiles(html).map(async (p) => [p, await o.fetchFile(p)] as const));
+    if (files.some(([, f]) => !f)) return "failed";
+    const cache = await o.env.caches.open(buildCache(theirs));
+    await cache.put("/", new Response(index.data as BodyInit, { headers: { "content-type": index.mime } }));
+    for (const [p, f] of files) await cache.put(p, new Response(f!.data as BodyInit, { headers: { "content-type": f!.mime } }));
+    await (await o.env.caches.open(PIN_CACHE)).put("/pin", new Response(JSON.stringify({ build: theirs, cache: buildCache(theirs) })));
+    for (const k of await o.env.caches.keys()) if (k.startsWith("maalem-ui/") && k !== buildCache(theirs)) await o.env.caches.delete(k);
+    await o.env.worker();
+    o.env.storage.setItem("maalem.adopted", theirs);
+    o.env.reload();
+    return "adopted";
+  } catch (e) {
+    console.warn("maalem: could not adopt the daemon's interface", e);
+    return "failed";
+  }
+}
+
+/** This daemon cannot give its build (it is older): drop the pin so the service's own interface is used again. True when there was one. */
+export async function releasePin(env: Pick<AdoptEnv, "caches" | "reload">): Promise<boolean> {
+  const pin = await env.caches.open(PIN_CACHE);
+  if (!(await pin.match("/pin"))) return false;
+  await pin.delete("/pin");
+  env.reload();
+  return true;
+}

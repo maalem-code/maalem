@@ -13,7 +13,7 @@ export const SERVER_MESSAGE_TYPES = {
   sessions: 1, event: 1, events: 1, repos: 1, workspaces: 1, quota: 1, tasks: 1, handoffs: 1, rules: 1, recipes: 1, links: 1, history: 1, checks: 1,
   preview: 1, ext: 1, extensions: 1, settings: 1, container_logs: 1, api_spec: 1, api_response: 1, me: 1, users: 1, user_token: 1, relay_status: 1, delivery: 1,
   contract: 1, diff: 1, agent_check_result: 1, clone_result: 1, search_result: 1, files: 1, dir_list: 1, repo_files: 1, repo_file: 1, file: 1,
-  comments: 1, pong: 1, incompatible: 1, error: 1,
+  comments: 1, pong: 1, ui_file: 1, incompatible: 1, error: 1,
 } as const satisfies Record<ServerMessage["t"], 1>;
 
 /** What a page may safely hand to its message handler: an object whose `t` is a message type this version knows. */
@@ -65,6 +65,7 @@ export type ServerMessage =
   | { t: "file"; session: string; path: string; content: string; truncated: boolean; binary: boolean }
   | { t: "comments"; session: string; list: ReviewComment[] }
   | { t: "pong" }
+  | { t: "ui_file"; path: string; found: boolean; mime?: string; /** base64 */ data?: string }
   /** Answer to a `hello` whose protocol version is not the daemon's: nothing else is sent to that page. */
   | { t: "incompatible"; server: number; client: number }
   /** `code` says why in a form a page can act on (see errors.ts); an error without one is unexpected. */

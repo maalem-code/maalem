@@ -76,7 +76,7 @@ const store = new MemoryStore();
 const stun = await startStunServer(0, "127.0.0.1");
 let relayBase = "";
 const relay = startRelayServer({
-  config: { port: RELAY_PORT, publicUrl: `http://127.0.0.1:${RELAY_PORT}`, uiDir: path.resolve("packages/ui/dist"), github: { clientId: "c", clientSecret: "s" }, sessionSecret: "e2e-secret", mongoUri: undefined, mongoDb: undefined, ice: { stun: [`stun:127.0.0.1:${stun.port}`], relayFallback: false }, stunPort: 0 },
+  config: { port: RELAY_PORT, publicUrl: `http://127.0.0.1:${RELAY_PORT}`, uiDir: path.resolve(process.env.RELAY_UI ?? "packages/ui/dist"), github: { clientId: "c", clientSecret: "s" }, sessionSecret: "e2e-secret", mongoUri: undefined, mongoDb: undefined, ice: { stun: [`stun:127.0.0.1:${stun.port}`], relayFallback: false }, stunPort: 0 },
   store,
   github: new GithubOAuth({ clientId: "c", clientSecret: "s", authorizeUrl: `http://127.0.0.1:${gh.port}/authorize`, tokenUrl: `http://127.0.0.1:${gh.port}/token`, apiUrl: `http://127.0.0.1:${gh.port}` }),
 });

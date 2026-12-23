@@ -2,7 +2,6 @@ import { readFile } from "node:fs/promises";
 import http from "node:http";
 import path from "node:path";
 import { createInterface } from "node:readline";
-import { fileURLToPath } from "node:url";
 import { ClientMessage, isAdminRole, PROTOCOL_VERSION, errorCode, type UserInfo } from "@maalem/protocol";
 import { WebSocketServer, type WebSocket } from "ws";
 import { LoginLimiter, sessionCookie, tokenOf } from "./auth.js";
@@ -10,6 +9,7 @@ import { createApp } from "./app.js";
 import { handlers, type Call } from "./handlers/index.js";
 import { json, readBody, sameOrigin as sameOriginOf, serveStatic as serveStaticIn } from "./http-utils.js";
 import { serveMcp } from "./mcp.js";
+import { UI_DIST } from "./ui-files.js";
 import { defaultDataDir } from "./store.js";
 
 // Loopback by default: this process can run agents on your machine. Binding elsewhere is an explicit choice, and then
@@ -19,7 +19,6 @@ const LOOPBACK = ["127.0.0.1", "::1", "localhost"].includes(HOST);
 const PORT = Number(process.env.PORT ?? 4317);
 const DEFAULT_REPO = process.argv.find((a) => a.startsWith("--repo="))?.slice(7) ?? process.env.MAALEM_REPO ?? "";
 // MAALEM_UI: where the built UI lives when the daemon is bundled (packaged desktop app)
-const UI_DIST = process.env.MAALEM_UI ? path.resolve(process.env.MAALEM_UI) : path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../ui/dist");
 const EXTRA_ORIGINS = (process.env.MAALEM_ALLOWED_ORIGINS ?? "").split(",").filter(Boolean);
 
 // State and the operations on it live in app.ts; what each message does lives in handlers/; this file is the network.

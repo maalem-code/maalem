@@ -6,6 +6,7 @@ import { Connection } from "@/lib/connection";
 import { errorLevel } from "@/lib/errorlevel";
 import { RtcSocket } from "@/lib/rtcsocket";
 import { routeOfAddress, type Route } from "@/lib/route";
+import { adoptDaemonUi, releasePin, type DaemonFile } from "@/lib/uiadopt";
 import { createBrowse } from "./slices/browse";
 import { createGovernance } from "./slices/governance";
 import { createRelay } from "./slices/relay";
@@ -272,6 +273,9 @@ export const useMaalem = defineStore("maalem", () => {
         break;
       case "pong":
         break;
+      case "ui_file":
+        rpc.answer(`ui:${msg.path}`, msg);
+        break;
       case "error":
         (errorLevel(msg.code) === "warning" ? toast.warning : toast.error)(msg.message);
         break;
@@ -287,8 +291,44 @@ export const useMaalem = defineStore("maalem", () => {
   watch(() => workspace.value?.id, (id) => {
     if (connected.value && id !== scoped) syncScope();
   });
+  /** A file of the daemon's UI build, over the channel (what the hosted service's page runs when it adopts the daemon's interface). */
+  function fetchUiFile(path: string): Promise<DaemonFile | undefined> {
+    return rpc
+      .expect<{ found?: boolean; mime?: string; data?: string } | undefined>(`ui:${path}`, 20_000, undefined, () => send({ t: "ui_file", path }))
+      .then((m) => (m?.found && m.data && m.mime ? { mime: m.mime, data: Uint8Array.from(atob(m.data), (c) => c.charCodeAt(0)) } : undefined));
+  }
+  /**
+   * Run the interface that matches the daemon, not the service's own: see lib/uiadopt.ts. Waits while the person is typing (asked again
+   * within a minute); a daemon too old to give its build gets the service's interface back.
+   */
+  async function adoptUi() {
+    if (isTyping() && document.visibilityState === "visible") return;
+    const env = {
+      caches,
+      worker: async () => {
+        await navigator.serviceWorker.register("/ui-sw.js");
+        await navigator.serviceWorker.ready;
+      },
+      reload: () => location.reload(),
+      storage: sessionStorage,
+    };
+    const mine = document.querySelector('script[type="module"][src]')?.getAttribute("src") ?? undefined;
+    const result = await adoptDaemonUi({ mine, fetchFile: fetchUiFile, env });
+    if (result === "unsupported") await releasePin(env);
+  }
+  // the service worker that serves an adopted build asks an open page to fetch the assets that were not cached at adoption
+  if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
+    navigator.serviceWorker.addEventListener("message", (e) => {
+      const m = e.data as { t?: string; path?: string } | undefined;
+      const port = e.ports[0];
+      if (m?.t !== "ui-need" || !m.path || !port) return;
+      if (!chosenDaemon() || !connected.value) return port.postMessage(undefined);
+      void fetchUiFile(m.path).then((f) => port.postMessage(f));
+    });
+  }
   /** A newer UI build on the server (a release, a rebuild): reload this page so it never runs against a daemon it does not match. Waits while the person has typed something. */
   async function reloadIfNewBuild() {
+    if (chosenDaemon()) return adoptUi(); // through the hosted service: the build to run is the daemon's, not the service's
     const theirs = (await fetch("/api/version", { cache: "no-store" }).then((r) => (r.ok ? r.json() : undefined), () => undefined)) as { ui?: string; protocol?: number } | undefined;
     const verdict = judgeBuild({ mine: document.querySelector('script[type="module"][src]')?.getAttribute("src"), theirs, clientProtocol: PROTOCOL_VERSION, typing: isTyping(), visible: document.visibilityState === "visible" });
     if (typeof verdict === "object") incompatible.value = verdict.incompatible;
