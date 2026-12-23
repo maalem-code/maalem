@@ -7,6 +7,7 @@ class FakeCache {
   async match(k: string) { return this.items.get(k); }
   async delete(k: string) { return this.items.delete(k); }
 }
+const clock = { t: 1_000_000 };
 function env() {
   const stores = new Map<string, FakeCache>();
   const store = new Map<string, string>();
@@ -18,6 +19,7 @@ function env() {
     },
     worker: vi.fn(async () => {}),
     reload: vi.fn(),
+    now: () => clock.t,
     storage: { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) },
   };
   return { e: e as unknown as AdoptEnv & typeof e, stores };
@@ -46,7 +48,7 @@ describe("adoptDaemonUi", () => {
   test("an older build's files are dropped", async () => {
     const { e, stores } = env();
     await adoptDaemonUi({ mine: "/assets/a.js", fetchFile: daemon("b"), env: e });
-    e.storage.setItem("maalem.adopted", "");
+    clock.t += 6 * 60_000;
     await adoptDaemonUi({ mine: "/assets/b.js", fetchFile: daemon("c"), env: e });
     expect([...stores.keys()].sort()).toEqual(["maalem-ui-pin", "maalem-ui/assets/c.js"]);
   });
@@ -57,11 +59,21 @@ describe("adoptDaemonUi", () => {
     expect(stores.has(PIN_CACHE)).toBe(false);
     expect(e.reload).not.toHaveBeenCalled();
   });
-  test("a build is tried once per tab session, so a worker that does not serve it cannot loop", async () => {
+  test("a build tried a moment ago is not tried again, so a worker that does not serve it cannot loop", async () => {
     const { e } = env();
     await adoptDaemonUi({ mine: "/assets/old.js", fetchFile: daemon("new"), env: e });
+    clock.t += 60_000;
     expect(await adoptDaemonUi({ mine: "/assets/old.js", fetchFile: daemon("new"), env: e })).toBe("failed");
     expect(e.reload).toHaveBeenCalledOnce();
+  });
+  test("after a hard reload (the worker was bypassed) a later check adopts again, from the files already kept", async () => {
+    const { e } = env();
+    await adoptDaemonUi({ mine: "/assets/old.js", fetchFile: daemon("new"), env: e });
+    clock.t += 6 * 60_000;
+    const fetchFile = vi.fn(daemon("new"));
+    expect(await adoptDaemonUi({ mine: "/assets/old.js", fetchFile, env: e })).toBe("adopted");
+    expect(fetchFile).toHaveBeenCalledTimes(1); // only index.html, to learn the daemon's build
+    expect(e.reload).toHaveBeenCalledTimes(2);
   });
   test("a failing worker registration leaves the page as it is", async () => {
     const { e } = env();

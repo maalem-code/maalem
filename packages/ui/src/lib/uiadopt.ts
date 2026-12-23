@@ -10,7 +10,12 @@ export interface AdoptEnv {
   worker: () => Promise<void>;
   reload: () => void;
   storage: Pick<Storage, "getItem" | "setItem">;
+  /** The clock, for the "tried recently" rule (tests hand in their own). */
+  now?: () => number;
 }
+
+/** A build adopted this recently that the page still does not run means the worker is not serving it (a hard reload bypasses workers): do not reload again. */
+const RETRY_AFTER_MS = 5 * 60_000;
 
 export const PIN_CACHE = "maalem-ui-pin";
 const buildCache = (build: string) => `maalem-ui${build}`;
@@ -30,17 +35,22 @@ export async function adoptDaemonUi(o: { mine: string | undefined; fetchFile: (p
   const html = new TextDecoder().decode(index.data);
   const theirs = mainScript(html);
   if (!theirs || theirs === o.mine) return "same";
-  if (o.env.storage.getItem("maalem.adopted") === theirs) return "failed";
+  const now = (o.env.now ?? Date.now)();
+  const [triedBuild, triedAt] = (o.env.storage.getItem("maalem.adopted") ?? "").split("@");
+  if (triedBuild === theirs && now - Number(triedAt) < RETRY_AFTER_MS) return "failed";
   try {
-    const files = await Promise.all(startFiles(html).map(async (p) => [p, await o.fetchFile(p)] as const));
-    if (files.some(([, f]) => !f)) return "failed";
-    const cache = await o.env.caches.open(buildCache(theirs));
-    await cache.put("/", new Response(index.data as BodyInit, { headers: { "content-type": index.mime } }));
-    for (const [p, f] of files) await cache.put(p, new Response(f!.data as BodyInit, { headers: { "content-type": f!.mime } }));
+    const have = await o.env.caches.open(buildCache(theirs));
+    // already kept (a hard reload skipped the worker, the page came from the network): only the reload is missing
+    if (!(await have.match("/"))) {
+      const files = await Promise.all(startFiles(html).map(async (p) => [p, await o.fetchFile(p)] as const));
+      if (files.some(([, f]) => !f)) return "failed";
+      await have.put("/", new Response(index.data as BodyInit, { headers: { "content-type": index.mime } }));
+      for (const [p, f] of files) await have.put(p, new Response(f!.data as BodyInit, { headers: { "content-type": f!.mime } }));
+    }
     await (await o.env.caches.open(PIN_CACHE)).put("/pin", new Response(JSON.stringify({ build: theirs, cache: buildCache(theirs) })));
     for (const k of await o.env.caches.keys()) if (k.startsWith("maalem-ui/") && k !== buildCache(theirs)) await o.env.caches.delete(k);
     await o.env.worker();
-    o.env.storage.setItem("maalem.adopted", theirs);
+    o.env.storage.setItem("maalem.adopted", `${theirs}@${now}`);
     o.env.reload();
     return "adopted";
   } catch (e) {

@@ -329,6 +329,7 @@ export const useMaalem = defineStore("maalem", () => {
   /** A newer UI build on the server (a release, a rebuild): reload this page so it never runs against a daemon it does not match. Waits while the person has typed something. */
   async function reloadIfNewBuild() {
     if (chosenDaemon()) return adoptUi(); // through the hosted service: the build to run is the daemon's, not the service's
+    if (relay.value) return; // on the service's list of daemons: a page that adopted a daemon's build would otherwise reload every minute against the service's
     const theirs = (await fetch("/api/version", { cache: "no-store" }).then((r) => (r.ok ? r.json() : undefined), () => undefined)) as { ui?: string; protocol?: number } | undefined;
     const verdict = judgeBuild({ mine: document.querySelector('script[type="module"][src]')?.getAttribute("src"), theirs, clientProtocol: PROTOCOL_VERSION, typing: isTyping(), visible: document.visibilityState === "visible" });
     if (typeof verdict === "object") incompatible.value = verdict.incompatible;
