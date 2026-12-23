@@ -33,7 +33,7 @@ const b64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 function look() {
   const root = getComputedStyle(document.documentElement);
   return {
-    fontSize: Math.round((parseFloat(root.fontSize) || 16) * 0.8125), // 13px at 100%
+    fontSize: Math.round((parseFloat(root.fontSize) || 16) * 0.75), // text-xs, like the other code views: 12px at 100%
     fontFamily: root.getPropertyValue("--font-mono") || "ui-monospace, Menlo, monospace",
   };
 }
