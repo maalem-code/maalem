@@ -281,6 +281,8 @@ export interface SessionSummary {
   /** Directory the agent runs in: the worktree itself (one repo) or a folder holding one worktree per repo. */
   cwd: string;
   createdAt: number;
+  /** Shell command that goes on with this conversation in the agent's own program, once something was said. */
+  continueCommand?: string;
   pendingApprovals: number;
   /** Prompts typed while the agent was busy, waiting to be sent (see `foldPromptQueue`). */
   queued: number;

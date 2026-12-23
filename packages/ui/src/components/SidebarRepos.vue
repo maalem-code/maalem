@@ -17,8 +17,12 @@ const { t } = useI18n();
 const store = useMaalem();
 const editor = useEditor();
 // Two sources: the registered repositories' checkouts, or the worktree of the selected session (what the agent sees).
-const mode = ref<"repos" | "session">(localStorage.getItem("maalem.explorer.mode") === "repos" ? "repos" : "session");
-watch(mode, (m) => localStorage.setItem("maalem.explorer.mode", m));
+// The side panel shows each one in its place (`only`): the repositories under their workspace, the session's files under the session. A phone has one page for both, with a switch.
+const props = defineProps<{ only?: "repos" | "session" }>();
+const stored = ref<"repos" | "session">(localStorage.getItem("maalem.explorer.mode") === "repos" ? "repos" : "session");
+watch(stored, (m) => localStorage.setItem("maalem.explorer.mode", m));
+const mode = computed({ get: () => props.only ?? stored.value, set: (m) => (stored.value = m) });
+const listOpen = computed({ get: () => !!props.only || reposOpen.value, set: (v) => (reposOpen.value = v) }); // the panel folds its parts itself
 const sessionDirs = ref(new Set<string>());
 const sessionRows = computed(() => {
   const id = store.selectedId;
@@ -196,18 +200,23 @@ const isCurrent = (id: string, path: string) => {
 
 <template>
   <div class="flex min-h-0 flex-1 flex-col">
-    <div class="flex shrink-0 gap-1 border-b px-2 py-1.5" role="tablist" :aria-label="t('explorer.sourceLabel')">
+    <div v-if="!only" class="flex shrink-0 gap-1 border-b px-2 py-1.5" role="tablist" :aria-label="t('explorer.sourceLabel')">
       <button type="button" role="tab" :aria-selected="mode === 'session'" :class="cn('flex h-7 flex-1 items-center justify-center gap-1.5 rounded text-xs', mode === 'session' ? 'bg-accent text-foreground' : 'text-muted-foreground hover:bg-accent/50')" @click="mode = 'session'"><GitBranch class="size-3.5" />{{ t("explorer.session") }}</button>
       <button type="button" role="tab" :aria-selected="mode === 'repos'" :class="cn('flex h-7 flex-1 items-center justify-center gap-1.5 rounded text-xs', mode === 'repos' ? 'bg-accent text-foreground' : 'text-muted-foreground hover:bg-accent/50')" @click="mode = 'repos'"><FolderGit2 class="size-3.5" />{{ t("explorer.repos") }}</button>
     </div>
 
-    <ExplorerSearch ref="searchRef" :mode="mode" :class="searching ? 'min-h-0 flex-1' : 'shrink-0'" />
+    <p v-if="only === 'session' && store.selected" class="flex min-w-0 shrink-0 items-center gap-1.5 px-3 pb-1.5 text-[0.6875rem] text-muted-foreground" :title="t('explorer.worktreeTitle')">
+      <span class="inline-flex shrink-0 items-center gap-1 rounded border px-1"><GitBranch class="size-3" /> {{ t("explorer.worktree", store.selected.mounts.length) }}</span>
+      <span class="truncate">{{ store.selected.mounts.map((m) => m.name).join(", ") }} · {{ store.selected.mounts[0]?.branch }}</span>
+      <button type="button" class="ml-auto shrink-0 rounded p-0.5 hover:bg-accent" :title="t('explorer.refresh')" :aria-label="t('explorer.refresh')" @click="store.loadFiles()"><RefreshCw class="size-3" /></button>
+    </p>
+    <ExplorerSearch v-if="only !== 'repos' || store.wsRepos.length" ref="searchRef" :mode="mode" :class="searching ? 'min-h-0 flex-1' : 'shrink-0'" />
 
     <!-- the worktree of the selected session, changes coloured -->
     <section v-if="mode === 'session'" v-show="!searching" class="flex min-h-0 flex-1 flex-col">
       <p v-if="!store.selected" class="px-3 py-3 text-xs text-muted-foreground">{{ t("explorer.noSession") }}</p>
       <template v-else>
-        <div class="flex items-center gap-1 px-3 pb-1 pt-2 text-[0.6875rem] uppercase tracking-wide text-muted-foreground">
+        <div v-if="!only" class="flex items-center gap-1 px-3 pb-1 pt-2 text-[0.6875rem] uppercase tracking-wide text-muted-foreground">
           <span class="min-w-0 truncate" :title="store.selected.title">{{ store.selected.title }}</span>
           <span v-if="sessionChanges" class="ml-auto grid h-4 min-w-4 shrink-0 place-items-center rounded-full bg-amber-500/25 px-1 text-[0.625rem] text-amber-200" :title="t('explorer.changedByTitle', { count: sessionChanges })">{{ sessionChanges }}</span>
           <button type="button" :class="cn('rounded p-0.5 hover:bg-accent', !sessionChanges && 'ml-auto')" :title="t('explorer.refresh')" @click="store.loadFiles()"><RefreshCw class="size-3" /></button>
@@ -240,16 +249,16 @@ const isCurrent = (id: string, path: string) => {
       </template>
     </section>
 
-  <section v-else v-show="!searching" :class="cn('flex flex-col', reposOpen ? 'min-h-0 flex-1' : 'shrink-0')">
-    <div class="flex items-center gap-1 px-2 pb-1 pt-2 text-[0.6875rem] uppercase tracking-wide text-muted-foreground">
-      <button type="button" class="flex items-center gap-1.5 rounded px-1 uppercase tracking-wide hover:bg-accent/50" :aria-expanded="reposOpen" @click="reposOpen = !reposOpen">
-        <ChevronRight :class="cn('size-3 transition-transform', reposOpen && 'rotate-90')" /><FolderGit2 class="size-3.5" /> {{ t("explorer.repos") }}
+  <section v-else v-show="!searching" :class="cn('flex flex-col', listOpen ? 'min-h-0 flex-1' : 'shrink-0')">
+    <div v-if="!only" class="flex items-center gap-1 px-2 pb-1 pt-2 text-[0.6875rem] uppercase tracking-wide text-muted-foreground">
+      <button type="button" class="flex items-center gap-1.5 rounded px-1 uppercase tracking-wide hover:bg-accent/50" :aria-expanded="listOpen" @click="listOpen = !listOpen">
+        <ChevronRight :class="cn('size-3 transition-transform', listOpen && 'rotate-90')" /><FolderGit2 class="size-3.5" /> {{ t("explorer.repos") }}
         <span class="tabular-nums">{{ store.wsRepos.length }}</span>
       </button>
       <button type="button" class="ml-auto rounded p-0.5 hover:bg-accent" :title="t('explorer.manageRepos')" @click="store.showWorkspace()"><Plus class="size-3.5" /></button>
     </div>
-    <p v-if="reposOpen && !store.wsRepos.length" class="px-3 pb-2 text-xs text-muted-foreground">{{ t("explorer.noRepo") }} <button type="button" class="underline" @click="store.showWorkspace()">{{ t("explorer.addRepo") }}</button></p>
-    <div v-show="reposOpen" class="min-h-0 flex-1 overflow-y-auto pb-1">
+    <p v-if="listOpen && !store.wsRepos.length" class="px-3 pb-2 text-xs text-muted-foreground">{{ t("explorer.noRepo") }} <button type="button" class="underline" @click="store.showWorkspace()">{{ t("explorer.addRepo") }}</button></p>
+    <div v-show="listOpen" class="min-h-0 flex-1 overflow-y-auto pb-1">
       <div v-for="r in store.wsRepos" :key="r.id">
         <div class="group flex h-[22px] items-center hover:bg-accent/40" @contextmenu="repoMenu($event, r.id)">
           <button type="button" class="flex min-w-0 flex-1 items-center gap-0.5 pl-1.5 text-left text-[0.6875rem] font-semibold uppercase tracking-wide" @click="toggleRepo(r.id)">
@@ -287,6 +296,7 @@ const isCurrent = (id: string, path: string) => {
           </button>
         </div>
       </div>
+      <button v-if="only === 'repos' && store.isAdmin && store.wsRepos.length" type="button" class="flex items-center gap-1.5 px-3 py-1.5 text-xs text-muted-foreground hover:text-foreground" @click="store.showWorkspace()"><Plus class="size-3.5" /> {{ t("explorer.addRepoLine") }}</button>
     </div>
   </section>
   </div>

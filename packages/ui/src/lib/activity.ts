@@ -1,7 +1,7 @@
 import { computed, ref, watch } from "vue";
 import { activityItems } from "@/extensions/host";
 import { t } from "@/i18n";
-import { sidebarOpen } from "@/lib/layout";
+import { panelFits, sidebarOpen } from "@/lib/layout";
 import { isMobile } from "@/lib/mobile";
 import { useMaalem } from "@/stores/maalem";
 
@@ -41,8 +41,8 @@ export const allItems = computed(() => {
   };
   return [...natural].sort((a, b) => rank(a.key) - rank(b.key));
 });
-export const visibleItems = computed(() => allItems.value.filter((i) => !activityHidden.value.includes(i.key)));
-export const hiddenItems = computed(() => allItems.value.filter((i) => activityHidden.value.includes(i.key)));
+export const visibleItems = computed(() => allItems.value.filter((i) => i.key === "explorer" || !activityHidden.value.includes(i.key))); // the sessions cannot be hidden
+export const hiddenItems = computed(() => allItems.value.filter((i) => i.key !== "explorer" && activityHidden.value.includes(i.key)));
 
 export function hideItem(key: string) {
   if (visibleItems.value.length <= 1) return; // keep at least one
@@ -65,7 +65,9 @@ export function activate(key: string) {
     if (item.view) store.view = { kind: "ext", key };
     return;
   }
-  if (activePanel.value === key && sidebarOpen.value) {
+  const away = !panelFits(store.view.kind);
+  if (away) store.view = { kind: "session" };
+  if (activePanel.value === key && sidebarOpen.value && !away) {
     sidebarOpen.value = false;
     return;
   }
@@ -77,5 +79,5 @@ export const isActive = (key: string) => {
   const store = useMaalem();
   const item = activityItems.value.find((i) => i.key === key);
   if (item && !item.panel) return store.view.kind === "ext" && store.view.key === key;
-  return activePanel.value === key && sidebarOpen.value;
+  return activePanel.value === key && sidebarOpen.value && panelFits(store.view.kind);
 };

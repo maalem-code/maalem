@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { GitBranch, History, Layers, Link2, Play, Plus, ShieldCheck, Swords } from "@lucide/vue";
-import { ChevronLeft, ChevronRight } from "@lucide/vue";
+import { ChevronsUpDown, GitBranch, History, Link2, Play, ShieldCheck, SquareTerminal, Swords } from "@lucide/vue";
+import { ChevronLeft } from "@lucide/vue";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 
 const vFocus = { mounted: (el: HTMLInputElement) => (el.focus(), el.select()) };
@@ -28,6 +28,7 @@ import SessionSidebar from "@/components/SessionSidebar.vue";
 import UsageView from "@/components/UsageView.vue";
 import RaceView from "@/components/RaceView.vue";
 import AuditView from "@/components/AuditView.vue";
+import ExternalSession from "@/components/ExternalSession.vue";
 import AgentHistory from "@/components/AgentHistory.vue";
 import SessionLinks from "@/components/SessionLinks.vue";
 import SessionMessages from "@/components/SessionMessages.vue";
@@ -45,14 +46,14 @@ import MobileSession from "@/components/MobileSession.vue";
 import { isMobile, mobileDetail } from "@/lib/mobile";
 import { activityItems } from "@/extensions/host";
 import { activate, visibleItems } from "@/lib/activity";
-import { sidebarOpen } from "@/lib/layout";
-import { askNewSession, sessionMenuOpen } from "@/lib/newsession";
+import { copyText } from "@/lib/contextmenu";
+import { panelFits, sidebarOpen } from "@/lib/layout";
+import { showSessions } from "@/lib/newsession";
 import { watchPreviewEntries } from "@/lib/preview";
 import { linksOpen } from "@/lib/history";
 import { wizardDismissed, wizardOpen } from "@/lib/onboarding";
 import { useEditor } from "@/stores/editor";
 import { setLocale } from "@/i18n";
-import { cn } from "@/lib/utils";
 import { useMaalem } from "@/stores/maalem";
 import { useI18n } from "vue-i18n";
 
@@ -64,9 +65,8 @@ const reloadPage = () => location.reload();
 watch(() => store.setting<string>("ui.language"), (l) => setLocale(l), { immediate: true });
 const editor = useEditor();
 
-// the left bar: docked, or hidden and shown over the page while the mouse is on it
+// the side panel: docked or hidden, from its icon in the activity bar or Ctrl/⌘ B
 const side = ref<{ collapse: () => void; expand: () => void }>();
-const peek = ref(false);
 // An admin who arrives with no workspace gets the wizard (agent, workspace, repository); it stays up through its steps.
 watch(
   () => store.auth === "ready" && store.connected && store.workspacesLoaded && store.isAdmin && !store.workspaces.length && !wizardDismissed.value,
@@ -74,8 +74,8 @@ watch(
   { immediate: true },
 );
 const startOpen = sidebarOpen.value; // a bar left hidden starts hidden
-watch(sidebarOpen, (open) => {
-  peek.value = false;
+const panelShown = computed(() => sidebarOpen.value && panelFits(store.view.kind));
+watch(panelShown, (open) => {
   // already in that state when the panel itself was dragged shut or open
   try {
     if (open) side.value?.expand();
@@ -102,7 +102,7 @@ const onKey = (e: KeyboardEvent) => {
   }
   if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "b") {
     e.preventDefault();
-    sidebarOpen.value = !sidebarOpen.value;
+    if (panelFits(store.view.kind)) sidebarOpen.value = !sidebarOpen.value; // the other pages have no side panel
   }
 };
 // Settings that change how the page looks: zoom (rem scale, like VS Code's zoom level) and the code font.
@@ -154,6 +154,7 @@ onBeforeUnmount(() => removeEventListener("keydown", onKey));
           <WorkspaceView v-else-if="store.view.kind === 'workspace'" />
           <PageShell v-else-if="store.view.kind === 'help'" :title="t('gettingStarted.title')"><GettingStarted /></PageShell>
           <AgentHistory v-else-if="store.view.kind === 'history'" />
+          <ExternalSession v-else-if="store.view.kind === 'external'" :agent="store.view.agent" :id="store.view.id" />
           <TaskView v-else-if="store.view.kind === 'task'" />
           <UsageView v-else-if="store.view.kind === 'usage'" />
           <RaceView v-else-if="store.view.kind === 'race'" />
@@ -164,10 +165,9 @@ onBeforeUnmount(() => removeEventListener("keydown", onKey));
     <div v-else class="flex h-full min-w-0 flex-col">
     <div class="flex min-h-0 min-w-0 flex-1">
     <ActivityBar />
-    <!-- hidden bar: leave room for its strip, which would cover the start of the title -->
-    <ResizablePanelGroup direction="horizontal" :class="cn('min-w-0 flex-1', !sidebarOpen && 'pl-4')">
-      <ResizablePanel ref="side" collapsible :collapsed-size="0" :default-size="startOpen ? 24 : 0" :min-size="16" :max-size="40" @collapse="sidebarOpen = false" @expand="sidebarOpen = true"><SessionSidebar /></ResizablePanel>
-      <ResizableHandle with-handle />
+    <ResizablePanelGroup direction="horizontal" class="min-w-0 flex-1">
+      <ResizablePanel ref="side" collapsible :collapsed-size="0" :default-size="startOpen ? 24 : 0" :min-size="16" :max-size="40" @collapse="panelShown && (sidebarOpen = false)" @expand="sidebarOpen = true"><SessionSidebar /></ResizablePanel>
+      <ResizableHandle :with-handle="panelShown" :class="!panelShown && 'invisible w-0'" />
       <ResizablePanel :default-size="76">
         <component :is="extView.view" v-if="extView" :key="extView.key" :api="extView.api" />
         <SettingsView v-else-if="store.view.kind === 'settings'" />
@@ -175,6 +175,7 @@ onBeforeUnmount(() => removeEventListener("keydown", onKey));
         <WorkspaceWelcome v-else-if="!store.workspaces.length" />
         <PageShell v-else-if="store.view.kind === 'help'" :title="t('gettingStarted.title')"><GettingStarted /></PageShell>
         <AgentHistory v-else-if="store.view.kind === 'history'" class="h-full overflow-y-auto" />
+        <ExternalSession v-else-if="store.view.kind === 'external'" :agent="store.view.agent" :id="store.view.id" />
         <WorkspaceView v-else-if="store.view.kind === 'workspace'" />
         <TaskView v-else-if="store.view.kind === 'task'" />
         <UsageView v-else-if="store.view.kind === 'usage'" />
@@ -182,8 +183,6 @@ onBeforeUnmount(() => removeEventListener("keydown", onKey));
         <AuditView v-else-if="store.view.kind === 'audit'" />
         <main v-else class="flex h-full min-h-0 flex-col">
           <header v-if="store.selected" class="flex min-w-0 items-center gap-2 border-b px-3 py-1 text-xs">
-            <Button size="sm" variant="outline" class="h-6 shrink-0 px-2" :title="t('activityBar.pickSession')" aria-haspopup="dialog" :aria-expanded="sessionMenuOpen" @click="sessionMenuOpen = true"><Layers class="size-3.5" /> {{ t("sessionPicker.sessions") }} <span class="tabular-nums">{{ store.wsSessions.length }}</span></Button>
-            <Button size="sm" variant="ghost" class="size-6 shrink-0 p-0" :title="t('sessionPicker.newSession')" :aria-label="t('sessionPicker.newSession')" @click="askNewSession"><Plus class="size-3.5" /></Button>
             <input
               v-if="store.renaming === store.selected.id"
               v-model="renameText"
@@ -195,8 +194,10 @@ onBeforeUnmount(() => removeEventListener("keydown", onKey));
               @keydown.esc.prevent="store.renaming = null"
               @blur="commitRename"
             />
-            <span v-else class="min-w-0 truncate font-medium" :title="t('app.renameTitle', { title: store.selected.title })" @dblclick="store.renaming = store.selected.id">{{ store.selected.title }}</span>
-            <span v-if="store.selected.createdBy" class="hidden truncate text-muted-foreground xl:inline">{{ t("app.by", { name: store.userName(store.selected.createdBy) }) }}</span>
+            <span v-else class="min-w-0 truncate text-sm font-semibold" :title="t('app.renameTitle', { title: store.selected.title })" @dblclick="store.renaming = store.selected.id">{{ store.selected.title }}</span>
+            <!-- the list is the side panel: hidden, this brings it back -->
+            <Button v-if="!panelShown" size="sm" variant="ghost" class="size-6 shrink-0 p-0" :title="t('activityBar.changeSessionShort')" :aria-label="t('activityBar.changeSessionShort')" @click="showSessions"><ChevronsUpDown class="size-3.5" /></Button>
+            <span v-if="store.selected.createdBy && store.selected.createdBy !== store.me?.id" class="hidden truncate text-muted-foreground xl:inline">{{ t("app.by", { name: store.userName(store.selected.createdBy) }) }}</span>
             <!-- everything on the right gives way before it can overlap the title -->
             <div class="ml-auto flex min-w-0 items-center justify-end gap-2 overflow-hidden">
               <StateBadge :state="store.selected.state" class="shrink-0" />
@@ -208,6 +209,7 @@ onBeforeUnmount(() => removeEventListener("keydown", onKey));
               <Button v-if="store.selected.raceId" size="sm" variant="outline" class="h-6 shrink-0 px-2" :title="t('app.raceTitle')" @click="store.showRace(store.selected.raceId)"><Swords class="size-3.5" /> {{ t("app.race") }}</Button>
               <Button size="sm" variant="ghost" class="h-6 shrink-0 px-2" :title="t('app.linksTitle')" :aria-pressed="linksOpen" @click="linksOpen = !linksOpen"><Link2 class="size-3.5" /> {{ t("app.links") }}<span v-if="store.linksOf(store.selected.id).length" class="tabular-nums">· {{ store.linksOf(store.selected.id).length }}</span></Button>
               <Button size="sm" variant="ghost" class="h-6 shrink-0 px-2" :title="t('app.historyTitle')" @click="store.view = { kind: 'audit', scope: { session: store.selected.id } }"><History class="size-3.5" /> {{ t("app.history") }}</Button>
+              <Button v-if="store.selected.continueCommand" size="sm" variant="ghost" class="h-6 shrink-0 px-2" :title="t('sessionPicker.continueOutsideTitle')" @click="copyText(store.selected.continueCommand, t('sessionPicker.commandCopied'))"><SquareTerminal class="size-3.5" /> {{ t("sessionPicker.continueOutside") }}</Button>
               <Button v-if="store.selected.resumable" size="sm" variant="outline" class="h-6 shrink-0" @click="store.resume()"><Play class="size-3.5" /> {{ t("app.resume") }}</Button>
             </div>
           </header>
@@ -220,10 +222,5 @@ onBeforeUnmount(() => removeEventListener("keydown", onKey));
     </div>
     <StatusBar v-if="store.isRemote" />
     </div>
-    <!-- hidden bar: a strip on the left edge reveals it over the page -->
-    <template v-if="store.auth === 'ready' && !isMobile && !sidebarOpen">
-      <div class="fixed inset-y-0 left-12 z-30 flex w-4 items-center justify-center bg-muted/40 text-muted-foreground hover:bg-muted" :title="t('app.showSidebar')" @mouseenter="peek = true" @click="sidebarOpen = true"><ChevronRight class="size-4" /></div>
-      <aside v-if="peek" class="fixed inset-y-0 left-12 z-40 w-80 border-r bg-background shadow-2xl" @mouseleave="peek = false"><SessionSidebar /></aside>
-    </template>
   </div>
 </template>

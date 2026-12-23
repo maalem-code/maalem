@@ -49,6 +49,9 @@ export function scopeMessage(msg: ServerMessage, scope: string | undefined, look
     case "workspaces":
     case "quota":
     case "history":
+    case "history_open":
+    case "folder_changes":
+    case "folder_diff":
     case "ext":
     case "extensions":
     case "settings":

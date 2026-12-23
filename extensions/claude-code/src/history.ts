@@ -2,7 +2,8 @@ import { copyFile, mkdir, readdir, readFile, realpath, stat } from "node:fs/prom
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
-import type { ExternalSession } from "@maalem/protocol";
+import type { ExternalConversation, ExternalSession } from "@maalem/protocol";
+import { LiveTranscript } from "./transcript.js";
 
 /** Where Claude Code keeps its state (`CLAUDE_CONFIG_DIR` when set). */
 export const claudeDir = () => process.env.CLAUDE_CONFIG_DIR || path.join(homedir(), ".claude");
@@ -24,6 +25,7 @@ const isTagged = (t: string) => /^<[a-z-]+>/.test(t);
 
 interface Scan {
   cwd?: string;
+  at?: string;
   branch?: string;
   title?: string;
   firstPrompt?: string;
@@ -41,6 +43,10 @@ async function scanFile(file: string, key: string): Promise<Scan> {
   const text = await readFile(file, "utf8");
   for (const line of text.split("\n")) {
     if (!line) continue;
+    const b = /"gitBranch":"([^"\\]+)"/.exec(line.slice(-600)); // the branch it is on now, not the one it began on
+    if (b) scan.branch = b[1];
+    const c = /"cwd":("(?:[^"\\]|\\.)*")/.exec(line.slice(-2000));
+    if (c && !line.includes('"isSidechain":true')) scan.at = JSON.parse(c[1]!) as string;
     if (line.startsWith('{"type":"ai-title"') || line.startsWith('{"type":"custom-title"')) {
       try {
         const j = JSON.parse(line) as { aiTitle?: string; customTitle?: string };
@@ -67,45 +73,82 @@ async function scanFile(file: string, key: string): Promise<Scan> {
   return scan;
 }
 
+/**
+ * The files that hold a session, by id. Importing copies the transcript under the same id, and the copy stays after the Maalem session is
+ * deleted: the original is the one in the folder of the directory the session began in (a copy tells the same beginning, elsewhere).
+ */
+async function originals(root: string, only?: string, since = 0): Promise<Map<string, { file: string; mtime: number; key: string; scan: Scan }>> {
+  const base = path.join(root, "projects");
+  const found = new Map<string, { file: string; dir: string; mtime: number; size: number }[]>();
+  for (const dir of await readdir(base).catch(() => [] as string[])) {
+    const names = only ? [`${only}.jsonl`] : await readdir(path.join(base, dir)).catch(() => [] as string[]);
+    for (const n of names) {
+      const id = n.slice(0, -6);
+      if (!n.endsWith(".jsonl") || !ID.test(id)) continue;
+      const file = path.join(base, dir, n);
+      const st = await stat(file).catch(() => undefined);
+      if (st?.isFile()) found.set(id, [...(found.get(id) ?? []), { file, dir, mtime: st.mtimeMs, size: st.size }]);
+    }
+  }
+  const out = new Map<string, { file: string; mtime: number; key: string; scan: Scan }>();
+  for (const [id, files] of found) {
+    if (!files.some((f) => f.mtime >= since)) continue;
+    let best: { file: string; mtime: number; key: string; scan: Scan } | undefined;
+    for (const f of files.sort((a, b) => b.mtime - a.mtime)) {
+      const key = `${f.mtime}:${f.size}`;
+      const scan = await scanFile(f.file, key).catch(() => undefined);
+      if (!scan) continue;
+      const it = { file: f.file, mtime: f.mtime, key, scan };
+      best ??= it;
+      if (scan.cwd && projectDirName(scan.cwd) === f.dir) { best = it; break; }
+    }
+    if (best && best.mtime >= since) out.set(id, best);
+  }
+  return out;
+}
 async function find(root: string, id: string): Promise<string | undefined> {
   if (!ID.test(id)) throw new Error("invalid session id");
-  for (const d of await readdir(path.join(root, "projects")).catch(() => [] as string[])) {
-    const f = path.join(root, "projects", d, `${id}.jsonl`);
-    if (existsSync(f)) return f;
-  }
-  return undefined;
+  return (await originals(root, id)).get(id)?.file;
 }
 
 /** Claude Code's own session history, read from its folder. Read-only, except `prepare`, which writes a copy for the new session. */
 export function claudeHistory(root: () => string = claudeDir) {
+  const live = new Map<string, LiveTranscript>();
   return {
-    async list(): Promise<ExternalSession[]> {
-      const base = path.join(root(), "projects");
+    async list(since = 0): Promise<ExternalSession[]> {
       const out: ExternalSession[] = [];
-      for (const d of await readdir(base).catch(() => [] as string[])) {
-        for (const f of await readdir(path.join(base, d)).catch(() => [] as string[])) {
-          if (!f.endsWith(".jsonl")) continue;
-          const id = f.slice(0, -6);
-          if (!ID.test(id)) continue;
-          const file = path.join(base, d, f);
-          const st = await stat(file).catch(() => undefined);
-          if (!st?.isFile()) continue;
-          const sc = await scanFile(file, `${st.mtimeMs}:${st.size}`).catch(() => undefined);
-          if (!sc?.cwd) continue; // nothing was ever said in it
-          out.push({
-            id,
-            cwd: sc.cwd,
-            title: sc.title || sc.firstPrompt || "(sans titre)",
-            ...(sc.firstPrompt ? { firstPrompt: sc.firstPrompt } : {}),
-            ...(sc.branch ? { branch: sc.branch } : {}),
-            startedAt: sc.firstTs ?? Math.round(st.birthtimeMs),
-            updatedAt: Math.round(st.mtimeMs),
-            ...(sc.cost ? { costUsd: sc.cost } : {}),
-            ...(sc.remote ? { remote: true } : {}),
-          });
-        }
+      for (const [id, { file, mtime, scan: sc }] of await originals(root(), undefined, since)) {
+        if (!sc.cwd) continue; // nothing was ever said in it
+        out.push({
+          id,
+          cwd: sc.cwd,
+          ...(sc.at && sc.at !== sc.cwd ? { at: sc.at } : {}),
+          title: sc.title || sc.firstPrompt || "(sans titre)",
+          ...(sc.firstPrompt ? { firstPrompt: sc.firstPrompt } : {}),
+          ...(sc.branch ? { branch: sc.branch } : {}),
+          startedAt: sc.firstTs ?? Math.round((await stat(file)).birthtimeMs),
+          updatedAt: Math.round(mtime),
+          ...(sc.cost ? { costUsd: sc.cost } : {}),
+          ...(sc.remote ? { remote: true } : {}),
+        });
       }
       return out.sort((a, b) => b.updatedAt - a.updatedAt);
+    },
+
+    async open(id: string, cursor?: string, all?: boolean): Promise<ExternalConversation> {
+      const file = await find(root(), id);
+      if (!file) throw new Error("that Claude Code session no longer exists on this machine");
+      const t = live.get(file) ?? new LiveTranscript(file);
+      live.delete(file);
+      live.set(file, t); // the last few looked at stay in memory
+      if (live.size > 4) live.delete(live.keys().next().value!);
+      return t.read(cursor, all);
+    },
+
+    continueCommand(id: string, cwd: string): string {
+      const quoted = (v: string) => `'${v.replaceAll("'", "'\\''")}'`;
+      const own = process.env.CLAUDE_CONFIG_DIR ? `CLAUDE_CONFIG_DIR=${quoted(process.env.CLAUDE_CONFIG_DIR)} ` : "";
+      return `cd ${quoted(cwd)} && ${own}claude --resume ${quoted(id)}`;
     },
 
     async prepare(id: string, cwd: string): Promise<string> {

@@ -127,7 +127,7 @@ export const transcriptFr = {
     mostExpensive: "la session la plus chère",
     thisWeekWorkspace: "Cette semaine (workspace)",
     title: "Usage et coûts · {workspace}",
-    intro: "Calculé à partir du journal des sessions : les jetons de chaque tour et le coût que l'agent déclare. Un agent qui ne déclare pas de coût n'apparaît qu'en jetons. Les semaines vont du lundi 00:00 UTC au dimanche.",
+    intro: "Calculé à partir du journal des sessions : les jetons de chaque tour et le coût que l'agent déclare. Seules les sessions lancées dans Maalem comptent ici : ce que Claude Code dépense de son côté est sur la page de ses sessions. Un agent qui ne déclare pas de coût n'apparaît qu'en jetons. Les semaines vont du lundi 00:00 UTC au dimanche.",
     budgets: "Budgets",
     modeStop: "arrêt à la limite",
     modeWarn: "avertissement seulement",
@@ -165,6 +165,8 @@ export const transcriptFr = {
     windowHours: "{n} h",
   },
   transcriptLib: {
+    importedCut: "Le début de cette conversation n'est pas affiché.",
+    importedEnd: "Importé de Claude Code. La suite se passe dans Maalem.",
     authRequired: "L'agent demande à être reconnecté (connexion expirée ou absente). Choisissez comment vous connecter :",
     loginStarted: "Connexion lancée sur cette machine : terminez-la dans le navigateur qui s'ouvre.",
     loginDone: "Connecté. La session reprend avec le nouvel accès.",

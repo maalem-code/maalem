@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync, existsSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, utimesSync, writeFileSync, existsSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { claudeHistory, projectDirName } from "./history.js";
@@ -57,5 +57,29 @@ describe("claude history", () => {
     expect(d).toContain("Agent: Done: POST /login");
     expect(d).not.toContain("tool_use");
     expect(d).not.toContain("ignore me");
+  });
+  test("open reads the conversation; the command to go on is safe to paste", async () => {
+    expect((await h.open("aaa")).events.map((e) => e.kind)).toEqual(["user_prompt", "update"]);
+    await expect(h.open("../aaa")).rejects.toThrow("invalid");
+    expect(h.continueCommand("aaa", "/work/it's mine")).toEndWith(`claude --resume 'aaa'`);
+    expect(h.continueCommand("aaa", "/work/it's mine")).toStartWith(`cd '/work/it'\\''s mine' && `);
+  });
+  test("the branch listed is the one it is on now", async () => {
+    write("/work/moved", "ddd", [user("start"), user("later", { gitBranch: "feat/next", cwd: "/work/moved/wt \"2\"" })]);
+    expect((await h.list()).find((s) => s.id === "ddd")).toMatchObject({ branch: "feat/next", cwd: "/work/api", at: "/work/moved/wt \"2\"" });
+  });
+  test("the copy an import leaves behind is not a second session: list, open and the next import use the original", async () => {
+    write("/work/orig", "eee", [user("start", { cwd: "/work/orig" }), user("went on after the import", { cwd: "/work/orig" })]);
+    const copy = path.join(root, "projects", "-a--maalem-worktrees-orig-1234");
+    mkdirSync(copy, { recursive: true });
+    writeFileSync(path.join(copy, "eee.jsonl"), [user("start", { cwd: "/work/orig" }), user("said in Maalem", { cwd: "/a/.maalem-worktrees/orig/1234" })].map((l) => JSON.stringify(l)).join("\n") + "\n");
+    const later = new Date(Date.now() + 60_000);
+    utimesSync(path.join(copy, "eee.jsonl"), later, later); // written to last, and still the copy
+    expect((await h.list()).filter((s) => s.id === "eee")).toHaveLength(1);
+    expect(JSON.stringify((await h.open("eee")).events)).toContain("went on after the import");
+    const cwd = mkdtempSync(path.join(tmpdir(), "maalem-cwd-"));
+    await h.prepare("eee", cwd);
+    expect(readFileSync(path.join(root, "projects", projectDirName(realpathSync(cwd)), "eee.jsonl"), "utf8")).toContain("went on after the import");
+    rmSync(cwd, { recursive: true });
   });
 });

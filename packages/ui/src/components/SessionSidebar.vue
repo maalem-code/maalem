@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { Check, Copy, ExternalLink, ListChecks, PanelLeftClose, PanelLeftOpen, Plus, ShieldQuestion, Trash2, Undo2 } from "@lucide/vue";
+import { DEFAULT_AGENT } from "@maalem/protocol";
+import { Check, ChevronRight, Copy, ExternalLink, ListChecks, PanelLeftClose, Plus, ShieldQuestion, Trash2, Undo2 } from "@lucide/vue";
 import { computed, ref } from "vue";
 import SessionPicker from "./SessionPicker.vue";
 import SidebarRepos from "./SidebarRepos.vue";
@@ -7,7 +8,8 @@ import WorkspaceSelect from "./WorkspaceSelect.vue";
 import { copyText, openMenu } from "@/lib/contextmenu";
 import { activePanel, CORE_ITEMS } from "@/lib/activity";
 import { activityItems } from "@/extensions/host";
-import { sidebarOpen } from "@/lib/layout";
+import { panelPart, sidebarOpen, type PanelPart } from "@/lib/layout";
+import { askNewSession, newSessionOpen } from "@/lib/newsession";
 import { isMobile } from "@/lib/mobile";
 import { cn } from "@/lib/utils";
 import { useMaalem } from "@/stores/maalem";
@@ -17,8 +19,17 @@ const store = useMaalem();
 const { t } = useI18n();
 const newTask = ref("");
 const adding = ref(false);
+const showFiles = computed(() => !!store.selected && store.view.kind !== "external");
+// a part that is not there any more (no session open) gives way to the sessions
+const part = computed<PanelPart | "">({ get: () => (panelPart.value === "files" && !showFiles.value ? "sessions" : panelPart.value), set: (v) => (panelPart.value = v) });
+const changedCount = computed(() => Object.keys(store.changedFiles[store.selectedId ?? ""] ?? {}).length);
+const parts = computed<{ key: PanelPart; label: string; about: string }[]>(() => [
+  { key: "repos", label: t("explorer.repoCount", { count: store.wsRepos.length }, store.wsRepos.length), about: store.wsRepos.map((r) => r.name).join(", ") },
+  { key: "sessions", label: t("sessionPicker.sessions"), about: part.value !== "sessions" && showFiles.value ? store.selected!.title : "" },
+  ...(showFiles.value ? [{ key: "files" as const, label: t("session.files"), about: changedCount.value ? t("explorer.changedShort", { count: changedCount.value }) : store.selected!.title }] : []),
+]);
 const extPanel = computed(() => activityItems.value.find((i) => i.key === activePanel.value && i.panel));
-const title = computed(() => extPanel.value?.label ?? CORE_ITEMS.find((c) => c.key === activePanel.value)?.label ?? t("activity.sessions"));
+const title = computed(() => extPanel.value?.label ?? (isMobile.value && activePanel.value === "explorer" ? t("session.files") : undefined) ?? CORE_ITEMS.find((c) => c.key === activePanel.value)?.label ?? t("activity.sessions"));
 function addTask() {
   if (!newTask.value.trim()) return;
   store.createTask(newTask.value.trim(), "", []);
@@ -42,12 +53,12 @@ const pendingOf = (id: string) => store.pendingHandoffs.filter((h) => h.taskId =
   <aside class="flex h-full min-h-0 min-w-0 flex-1 flex-col border-r bg-card/40">
     <div class="flex items-center gap-2 border-b px-3 py-2">
       <span class="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{{ title }}</span>
-      <button v-if="!isMobile" type="button" class="ml-auto rounded p-1 text-muted-foreground hover:bg-accent" :title="sidebarOpen ? t('sessionSidebar.hidePanel') : t('sessionSidebar.pinPanel')" @click="sidebarOpen = !sidebarOpen">
-        <PanelLeftClose v-if="sidebarOpen" class="size-4" /><PanelLeftOpen v-else class="size-4" />
+      <button v-if="!isMobile" type="button" class="ml-auto rounded p-1 text-muted-foreground hover:bg-accent" :title="t('sessionSidebar.hidePanel')" :aria-label="t('sessionSidebar.hidePanel')" @click="sidebarOpen = false">
+        <PanelLeftClose class="size-4" />
       </button>
     </div>
 
-    <WorkspaceSelect v-if="isMobile" />
+    <WorkspaceSelect v-if="isMobile || activePanel === 'explorer'" />
 
     <div v-if="store.pendingTotal" class="flex items-center gap-2 border-b bg-amber-500/10 px-4 py-2 text-xs text-amber-300">
       <ShieldQuestion class="size-4" />
@@ -63,7 +74,27 @@ const pendingOf = (id: string) => store.pendingHandoffs.filter((h) => h.taskId =
     <!-- an extension's own panel -->
     <div v-else-if="extPanel" class="min-h-0 flex-1 overflow-y-auto"><component :is="extPanel.panel" :key="extPanel.key" :api="extPanel.api" /></div>
 
-    <!-- the repositories as an explorer -->
+    <template v-else-if="activePanel === 'explorer' && !isMobile">
+      <!-- what the workspace holds: its repositories, the sessions (each on some of them), the files of the open one. One part at a time, as tall as what it holds: the next titles stay right under it -->
+      <section v-for="p in parts" :key="p.key" :class="cn('flex flex-col border-b last:border-b-0', part === p.key ? 'min-h-0' : 'shrink-0')" :aria-label="p.label">
+        <div class="flex shrink-0 items-center gap-1 px-2 py-1">
+          <button type="button" class="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden rounded px-1 py-1.5 text-left text-[0.8125rem] hover:bg-accent/50" :aria-expanded="part === p.key" :title="p.key === 'repos' ? t('explorer.originals') : undefined" @click="part = part === p.key ? '' : p.key">
+            <ChevronRight :class="cn('size-3.5 shrink-0 text-muted-foreground transition-transform', part === p.key && 'rotate-90')" />
+            <span class="max-w-full shrink-0 truncate font-medium">{{ p.label }}</span>
+            <span class="min-w-0 flex-1 truncate text-xs text-muted-foreground">{{ p.about }}</span>
+          </button>
+          <template v-if="p.key === 'repos'">
+            <button v-if="store.isAdmin && store.wsRepos.length" type="button" :class="cn('shrink-0 rounded px-1.5 py-1 text-xs text-muted-foreground hover:bg-accent hover:text-foreground', store.view.kind === 'external' && !store.view.id && 'bg-accent text-foreground')" :title="t('explorer.changesTitle')" @click="store.showExternal(DEFAULT_AGENT)">{{ t("explorer.changes") }}</button>
+          </template>
+          <button v-else-if="p.key === 'sessions' && !(part === 'sessions' && newSessionOpen)" type="button" class="flex shrink-0 items-center gap-1 rounded px-1.5 py-1 text-xs hover:bg-accent" :title="t('sessionPicker.newSession')" @click="askNewSession"><Plus class="size-3.5" /> {{ t("sessionPicker.newShort") }}</button>
+        </div>
+        <template v-if="part === p.key">
+          <SidebarRepos v-if="p.key === 'repos'" only="repos" />
+          <SessionPicker v-else-if="p.key === 'sessions'" bare class="min-h-0 flex-1" />
+          <SidebarRepos v-else only="session" />
+        </template>
+      </section>
+    </template>
     <SidebarRepos v-else-if="activePanel === 'explorer'" />
 
     <!-- tasks -->

@@ -13,6 +13,7 @@ import { isAuthRequired, isOwnLogin, loginMethods, runLogin, type LoginMethod, t
 import { decidePermission } from "./permission-policy.js";
 import { WorktreeFiles, type Mount } from "./worktree-files.js";
 import { runCommand } from "./checks.js";
+import { baseOf } from "./folder-changes.js";
 import { createWorktree, removeWorktree } from "./git.js";
 import type { SessionRow, SessionRowPatch, Store } from "./store.js";
 
@@ -137,6 +138,11 @@ export class Session {
     try {
       for (const r of repos) {
         const wt = await createWorktree(r.path, id, multi ? path.join(sessionDir, r.name) : undefined);
+        // an adopted session comes with work its branch already holds: its review starts where the branch left the default one, not at the import
+        if (adopt) {
+          const { base } = await baseOf(wt.dir);
+          if (base !== "HEAD") wt.base = base;
+        }
         made.push({ ...wt, name: r.name, repoId: r.id });
       }
     } catch (err) {
@@ -188,7 +194,13 @@ export class Session {
       throw err;
     }
     const s = new Session(store, services, { row, events: [] });
-    if (adopt) s.emit("adopted", { agent: agentId, externalId: adopt });
+    if (adopt) {
+      s.emit("adopted", { agent: agentId, externalId: adopt });
+      // what was said before: a failure here costs the reading, not the session
+      const past = await services.agentFor(agentId)?.history?.open?.(adopt).catch((e) => void console.warn(`[${id}] the past conversation could not be read: ${errMsg(e)}`));
+      if (past?.events.length) s.emit("imported", { entries: past.events, earlier: past.earlier });
+      if (past?.title) s.setTitle(past.title, "agent");
+    }
     s.emit("worktree", { cwd: s.cwd, mounts: s.mounts.map((m) => ({ name: m.name, dir: m.dir, branch: m.branch, base: m.base })) });
     try {
       await s.launch();
@@ -286,6 +298,12 @@ export class Session {
     for (const l of this.stateListeners) l();
   }
 
+  /** Not in the middle of a turn, which would go on here too; and nothing said yet is nothing to go on with (the agent keeps no conversation without a turn). */
+  private continueCommand(): string | undefined {
+    if (!this.acpSessionId || turnRunning(this.state, this.turnClaimed) || !this.events.some((e) => e.kind === "user_prompt" || e.kind === "adopted")) return undefined;
+    return this.services.agentFor(this.agentId)?.history?.continueCommand?.(this.acpSessionId, this.cwd);
+  }
+
   summary(): SessionSummary {
     return {
       id: this.id,
@@ -299,6 +317,7 @@ export class Session {
       mounts: this.mountInfos(),
       cwd: this.cwd,
       createdAt: this.createdAt,
+      ...(this.continueCommand() ? { continueCommand: this.continueCommand()! } : {}),
       ...(this.createdBy ? { createdBy: this.createdBy } : {}),
       queued: this.queued.length,
       pendingApprovals: this.pending.size,
@@ -551,7 +570,10 @@ export class Session {
     this.dropPending("session closed");
     this.setState("closed");
     if (removeTree) {
-      for (const m of this.mounts) await removeWorktree(m);
+      // one repository each, so they can go at the same time; wait for all before saying that one failed
+      const gone = await Promise.allSettled(this.mounts.map((m) => removeWorktree(m)));
+      const failed = gone.find((g) => g.status === "rejected");
+      if (failed) throw failed.reason;
       if (this.cwd !== this.mounts[0]?.dir) await rmdir(this.cwd).catch(() => {}); // multi-repo folder; only if empty
       this.deleted = true;
       this.store.sessions.deleteSession(this.id);

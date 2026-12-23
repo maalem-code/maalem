@@ -4,31 +4,74 @@ import type { ExternalSession, LinkEnd } from "@maalem/protocol";
 import { can } from "../auth.js";
 import { DEFAULT_AGENT } from "../builtin.js";
 import { digestSession } from "../digest.js";
+import type { App } from "../app.js";
+import { readConfined } from "../browse.js";
+import { folderChanges, folderDiff, foldersFor, isWorktree } from "../folder-changes.js";
 import type { Handlers } from "./types.js";
 
+const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const MAX_LISTED = 3000;
 const MAX_LINKS = 200;
 const same = (a: LinkEnd, b: LinkEnd) => a.kind === b.kind && a.id === b.id && (a.kind === "maalem" || (b.kind === "external" && a.agent === b.agent));
 const KIND_PHRASE = { related: "is related to", continues: "continues", "depends-on": "depends on" } as const;
 
+/** The folders of a workspace, as the external session that is looked at sees them. */
+async function workspaceFolders(app: App, m: { workspaceId: string; agent?: string | undefined; external?: string | undefined }) {
+  const ws = app.workspaceById(m.workspaceId);
+  const repos = ws.repoIds.flatMap((id) => app.store.workspaces.listRepos().filter((r) => r.id === id));
+  const places = m.external ? ((await app.extHost.provider(m.agent ?? DEFAULT_AGENT)?.history?.open?.(m.external, undefined))?.places ?? []) : undefined;
+  return foldersFor(repos, places);
+}
+
 /** Sessions an agent kept outside Maalem, and links between sessions. */
-export const historyHandlers: Handlers<"history_list" | "link_add" | "link_delete" | "link_context"> = {
+export const historyHandlers: Handlers<"history_list" | "history_open" | "folder_changes" | "folder_diff" | "link_add" | "link_delete" | "link_context"> = {
   async history_list(m, { app, me, reply }) {
     if (!can.manageRepos(me)) throw forbidden("only an admin can list the sessions kept on this machine (they cover every project)");
     const agent = m.agent ?? DEFAULT_AGENT;
     const history = app.extHost.provider(agent)?.history;
-    if (!history) return reply({ t: "history", agent, sessions: [], error: `the agent "${agent}" does not keep a history this app can read` });
+    if (!history) return reply({ t: "history", agent, sessions: [], ...(m.recentMs ? { recent: true } : {}), error: `the agent "${agent}" does not keep a history this app can read` });
     try {
       const adopted = new Map(app.store.sessions.listSessions().filter((r) => r.acp_session_id && r.agent === agent).map((r) => [r.acp_session_id!, r.id]));
       const mine = (cwd: string) => cwd.includes("/.maalem-worktrees/") || cwd.startsWith(`${app.store.dataDir}/`);
-      const sessions: ExternalSession[] = (await history.list()).slice(0, MAX_LISTED).map((s) => ({
+      const sessions: ExternalSession[] = (await history.list(m.recentMs ? Date.now() - m.recentMs : undefined)).slice(0, MAX_LISTED).map((s) => ({
         ...s,
         ...(adopted.has(s.id) ? { maalemSession: adopted.get(s.id)! } : {}),
         ...(mine(s.cwd) ? { inMaalem: true } : {}),
+        ...(isWorktree(s.at ?? s.cwd) ? { worktree: true } : {}),
       }));
-      reply({ t: "history", agent, sessions });
+      reply({ t: "history", agent, sessions, ...(m.recentMs ? { recent: true } : {}) });
     } catch (err) {
-      reply({ t: "history", agent, sessions: [], error: err instanceof Error ? err.message : String(err) });
+      reply({ t: "history", agent, sessions: [], ...(m.recentMs ? { recent: true } : {}), error: msg(err) });
+    }
+  },
+
+  async history_open(m, { app, me, reply }) {
+    if (!can.manageRepos(me)) throw forbidden("only an admin can read a session kept outside Maalem (it covers another project)");
+    try {
+      const open = app.extHost.provider(m.agent ?? DEFAULT_AGENT)?.history?.open;
+      if (!open) throw new Error("this agent's sessions cannot be read here");
+      reply({ t: "history_open", ref: m.ref, view: await open(m.id, m.cursor, m.all) });
+    } catch (e) {
+      reply({ t: "history_open", ref: m.ref, error: msg(e) });
+    }
+  },
+  async folder_changes(m, { app, me, reply }) {
+    if (!can.manageRepos(me)) throw forbidden("only an admin can read the working folders of this machine");
+    try {
+      reply({ t: "folder_changes", ref: m.ref, folders: await Promise.all((await workspaceFolders(app, m)).map(folderChanges)) });
+    } catch (e) {
+      reply({ t: "folder_changes", ref: m.ref, folders: [], error: msg(e) });
+    }
+  },
+  async folder_diff(m, { app, me, reply }) {
+    if (!can.manageRepos(me)) throw forbidden("only an admin can read the working folders of this machine");
+    try {
+      const f = (await workspaceFolders(app, m)).find((x) => x.id === m.folder);
+      if (!f) throw notFound("this folder is not in the workspace");
+      const [diff, file] = await Promise.all([folderDiff(f.dir, m.path, m.uncommitted), readConfined(f.dir, m.path).catch(() => undefined)]);
+      reply({ t: "folder_diff", ref: m.ref, diff, ...(file && !file.binary && !file.truncated ? { content: file.content } : {}) });
+    } catch (e) {
+      reply({ t: "folder_diff", ref: m.ref, diff: "", error: msg(e) });
     }
   },
 

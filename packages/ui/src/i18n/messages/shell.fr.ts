@@ -93,6 +93,7 @@ export const shellFr = {
     noneYet: "Aucun workspace n'existe encore : demandez à un administrateur d'en créer un.",
   },
   workspaceSelect: {
+    actions: "Actions du workspace",
     label: "Workspace",
     openInWindow: "Ouvrir ce workspace dans une nouvelle fenêtre",
     new: "Nouveau workspace",
@@ -145,7 +146,6 @@ export const shellFr = {
   },
   sessionSidebar: {
     hidePanel: "Masquer le panneau (Ctrl/⌘ B)",
-    pinPanel: "Épingler le panneau (Ctrl/⌘ B)",
     pendingApprovals: "{count} approbation(s) en attente",
     pendingHandoffs: "{count} proposition(s) entre sessions à valider",
     chooseWorkspace: "Choisissez ou créez un workspace.",
@@ -162,6 +162,12 @@ export const shellFr = {
     confirmDelete: "Supprimer la tâche « {title} » ? Les sessions restent, détachées de la tâche.",
   },
   sessionPicker: {
+    newShort: "Nouvelle",
+    backToList: "Retour aux sessions",
+    onRepos: "Travaille sur : {repos}",
+    continueOutside: "Continuer dans Claude Code",
+    continueOutsideTitle: "Copie la commande à lancer dans un terminal.",
+    commandCopied: "Commande copiée : collez-la dans un terminal.",
     justNow: "à l'instant",
     actions: "Actions de la session",
     actionsFor: "Actions de {title}",
@@ -190,10 +196,13 @@ export const shellFr = {
   },
   activity: {
     sessions: "Sessions",
-    explorer: "Explorateur",
+    explorer: "Workspace et sessions",
     tasks: "Tâches",
   },
   activityBar: {
+    tools: "Outils",
+    changeSessionShort: "Changer de session",
+    sessionsAndFiles: "Workspace et sessions",
     label: "Barre d'activité",
     workspace: "Workspace",
     workspaceNamed: "Workspace : {name}",
@@ -294,7 +303,6 @@ export const shellFr = {
     history: "Historique",
     resume: "Reprendre",
     back: "Retour",
-    showSidebar: "Afficher la barre latérale",
     incompatible: "Cette page et le démon ne parlent pas la même version du protocole (démon {server}, page {client}) : rechargez la page ou mettez Maalem à jour.",
     reload: "Recharger",
   },

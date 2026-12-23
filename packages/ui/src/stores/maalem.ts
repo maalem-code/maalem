@@ -1,5 +1,5 @@
 import { DEFAULT_AGENT, UNTITLED, isAdminRole, checksGate, foldChecks, foldPromptQueue, isServerMessage, PROTOCOL_VERSION, resolveSetting, type SettingDef, type SettingScope, type SettingValue, type SettingValues } from "@maalem/protocol";
-import type { ExternalSession, LinkEnd, LinkKind, SessionLink, AgentCheckStep, SearchHit, AgentSummary, ApprovalRule, CheckDef, Recipe, ExtensionSummary, ApiResult, ApiSpec, ClientMessage, ContractVersion, DeliveryItem, UserInfo, HandoffInfo, RepoInfo, ReviewComment, ServerMessage, SessionEvent, QuotaPoolInfo, SessionSummary, TaskInfo, WorkspaceInfo } from "@maalem/protocol";
+import type { ExternalConversation, ExternalSession, FolderChanges, LinkEnd, LinkKind, SessionLink, AgentCheckStep, SearchHit, AgentSummary, ApprovalRule, CheckDef, Recipe, ExtensionSummary, ApiResult, ApiSpec, ClientMessage, ContractVersion, DeliveryItem, UserInfo, HandoffInfo, RepoInfo, ReviewComment, ServerMessage, SessionEvent, QuotaPoolInfo, SessionSummary, TaskInfo, WorkspaceInfo } from "@maalem/protocol";
 import { mobileDetail } from "@/lib/mobile";
 import { isTyping, judgeBuild, shouldReloadForProtocol } from "@/lib/buildcheck";
 import { Connection } from "@/lib/connection";
@@ -36,6 +36,8 @@ export const useMaalem = defineStore("maalem", () => {
   /** The request for a new session the daemon has not answered yet (one at a time), and the last session opened that way. */
   const creating = ref<string | null>(null);
   const createdId = ref<string | null>(null);
+  /** Sessions being deleted: out of the list at once, the daemon needs a few seconds for a large worktree. Back if it fails. */
+  const removing = ref<ReadonlySet<string>>(new Set());
   const selectedId = ref<string | null>(null);
   // each session's event log, its replay cursor and when its last turn ended (lib/sessionlog.ts)
   // answers that arrive later as separate messages (agent test, clone, search, API request): lib/rpc.ts
@@ -54,16 +56,16 @@ export const useMaalem = defineStore("maalem", () => {
     initial: new URLSearchParams(location.search).get("w") ?? sessionStorage.getItem("maalem.workspace") ?? localStorage.getItem("maalem.workspace"),
   });
   const { tasks, handoffs, delivery, contracts, wsTasks, taskOf, createTask, updateTask, deleteTask, setSessionTask, setTaskOrder, pendingHandoffs, decideHandoff, saveContract, inspectDelivery, deliver, setTasks, setHandoffs, setDelivery, setContract } = createTasks({ send, workspace });
-  const wsSessions = computed(() => newestFirst(sessions.value.filter((s) => s.workspaceId === workspace.value?.id)));
+  const wsSessions = computed(() => newestFirst(sessions.value.filter((s) => s.workspaceId === workspace.value?.id && !removing.value.has(s.id))));
   watch(workspace, (w) => (document.title = w ? `${w.name} — Maalem` : "Maalem"), { immediate: true });
 
   // keep a selected session that belongs to the current workspace
-  watch([workspace, sessions], () => {
+  watch([workspace, sessions, removing], () => {
     const mine = wsSessions.value;
     if (!selectedId.value || !mine.some((s) => s.id === selectedId.value)) selectedId.value = (mine.find((s) => !s.reviewOf) ?? mine[0])?.id ?? null; // reviewers are not in the list
   });
   /** What the main panel shows: the selected session, a task page, or the repository list. */
-  const view = ref<{ kind: "session" } | { kind: "task"; id: string } | { kind: "workspace" } | { kind: "settings" } | { kind: "race"; id: string } | { kind: "usage" } | { kind: "help" } | { kind: "history" } | { kind: "ext"; key: string } | { kind: "audit"; scope: { session: string } | { task: string } }>({ kind: "session" });
+  const view = ref<{ kind: "session" } | { kind: "task"; id: string } | { kind: "workspace" } | { kind: "settings" } | { kind: "race"; id: string } | { kind: "usage" } | { kind: "help" } | { kind: "history" } | { kind: "external"; agent: string; id?: string } | { kind: "ext"; key: string } | { kind: "audit"; scope: { session: string } | { task: string } }>({ kind: "session" });
   // accounts
   const auth = ref<"checking" | "anonymous" | "daemons" | "ready">("checking");
   const { relay, relayLink, connectRelay, disconnectRelay, refreshDaemons, init: initRelayList, choose: rememberDaemon, leave: forgetDaemon, chosen: chosenDaemon } = createRelay({ send });
@@ -110,6 +112,12 @@ export const useMaalem = defineStore("maalem", () => {
   // Desktop notification for what newly needs the human, when asked for (user setting) and not already looking at it.
   const notifier = createNotifier();
   watch(connected, () => notifier.quiet());
+  // the connection dropped: what was asked may never have arrived, and its answer went to the old socket. The list that comes with the next one says what is true
+  watch(connected, (on) => {
+    if (on) return;
+    removing.value = new Set();
+    if (creating.value) rpc.answer(creating.value, undefined);
+  });
   watch(attention, (items) => {
     const supported = typeof Notification !== "undefined";
     const show = notifier.pick(items, { enabled: setting<boolean>("ui.notifications") === true, focused: document.hasFocus(), selectedId: selectedId.value, supported });
@@ -248,7 +256,20 @@ export const useMaalem = defineStore("maalem", () => {
       case "links":
         links.value = msg.list;
         break;
+      case "history_open":
+        rpc.answer(msg.ref, { view: msg.view, error: msg.error });
+        break;
+      case "folder_changes":
+        rpc.answer(msg.ref, { folders: msg.folders, error: msg.error });
+        break;
+      case "folder_diff":
+        rpc.answer(msg.ref, { diff: msg.diff, content: msg.content, error: msg.error });
+        break;
       case "history":
+        if (msg.recent) {
+          recentExternal.value = msg.sessions;
+          break;
+        }
         externalSessions.value = { ...externalSessions.value, [msg.agent]: { sessions: msg.sessions, ...(msg.error ? { error: msg.error } : {}), loading: false } };
         break;
       case "handoffs":
@@ -285,6 +306,7 @@ export const useMaalem = defineStore("maalem", () => {
         rpc.answer(`ui:${msg.path}`, msg);
         break;
       case "error":
+        removing.value = new Set(); // it may be a deletion that failed: show the session again (one still going leaves by itself)
         (errorLevel(msg.code) === "warning" ? toast.warning : toast.error)(msg.message);
         break;
     }
@@ -428,7 +450,6 @@ export const useMaalem = defineStore("maalem", () => {
     conn?.close();
     conn = undefined;
     connected.value = false;
-    if (creating.value) rpc.answer(creating.value, undefined); // the answer went to the old socket: the list will say
     me.value = undefined;
     auth.value = "daemons";
     void refreshDaemons();
@@ -497,7 +518,10 @@ export const useMaalem = defineStore("maalem", () => {
     if (selectedId.value) send({ t: "diff", session: selectedId.value });
   }
   /** Ends a session and deletes its worktrees, branches and log. */
-  const removeSession = (id: string) => send({ t: "close", session: id, remove: true });
+  const removeSession = (id: string) => {
+    removing.value = new Set([...removing.value, id]);
+    send({ t: "close", session: id, remove: true });
+  };
   /** Starts a session and opens it once it runs. Resolves to its id, or to undefined when there is none (the error is shown apart). */
   async function createSession(o: { repoIds?: string[]; taskId?: string; repo?: string; prompt?: string; agent?: string; racers?: { agent: string; model?: string }[]; recipeId?: string; input?: string; adopt?: string }) {
     view.value = { kind: "session" };
@@ -537,6 +561,22 @@ export const useMaalem = defineStore("maalem", () => {
   };
   /** Whose kept sessions the history page shows (any agent with `hasHistory`). */
   const historyAgent = ref<string>(DEFAULT_AGENT);
+  /** Sessions run outside Maalem lately, for the session menu (admin only). */
+  const recentExternal = ref<ExternalSession[]>([]);
+  const loadRecent = () => isAdmin.value && send({ t: "history_list", recentMs: 7 * 86_400_000 });
+  const showExternal = (agent: string, id?: string) => { view.value = { kind: "external", agent, ...(id ? { id } : {}) }; };
+  const openExternal = (agent: string, id: string, cursor?: string, all?: boolean) => {
+    const ref = rpc.id("x");
+    return rpc.expect<{ view?: ExternalConversation; error?: string }>(ref, 30_000, { error: t("folders.expired") }, () => send({ t: "history_open", ref, agent, id, ...(cursor ? { cursor } : {}), ...(all ? { all } : {}) }));
+  };
+  const folderChanges = (workspaceId: string, agent: string, external?: string) => {
+    const ref = rpc.id("f");
+    return rpc.expect<{ folders: FolderChanges[]; error?: string }>(ref, 60_000, { folders: [], error: t("folders.expired") }, () => send({ t: "folder_changes", ref, workspaceId, agent, ...(external ? { external } : {}) }));
+  };
+  const folderDiff = (workspaceId: string, agent: string, external: string | undefined, folder: string, path: string, uncommitted = false) => {
+    const ref = rpc.id("d");
+    return rpc.expect<{ diff: string; content?: string; error?: string }>(ref, 30_000, { diff: "", error: t("folders.expired") }, () => send({ t: "folder_diff", ref, workspaceId, agent, folder, path, ...(uncommitted ? { uncommitted } : {}), ...(external ? { external } : {}) }));
+  };
   function loadHistory(agent: string = DEFAULT_AGENT) {
     externalSessions.value = { ...externalSessions.value, [agent]: { sessions: externalSessions.value[agent]?.sessions ?? [], loading: true } };
     send({ t: "history_list", agent });
@@ -582,5 +622,5 @@ export const useMaalem = defineStore("maalem", () => {
     if (selectedId.value) send({ t: "cancel", session: selectedId.value });
   }
 
-  return { creating, createdId, removeSession, route, remoteName, isRemote, agentLogin, incompatible, workspacesLoaded, links, renaming, renameSession, wsLinks, linksOf, externalSessions, loadHistory, addLink, deleteLink, linkContext, checkAgent, cloneRepo, search, showUsage, wsRecipes, addRecipe, deleteRecipe, startReview, proposedComments, send, keepRacer, raceOf, showRace, wsChecks, checkResults, requireChecks, gateFor, runChecks, addCheck, deleteCheck, wsRules, addRule, deleteRule, queue, cancelQueued, moveQueued, attention, markSeen, settingSchema, settingsApp, settingsUser, settingsWs, setting, setSetting, showSettings, extensions, agents, openWorkspaceWindow, meta, quota, fetchQuota, setConfig, workspaces, workspace, wsRepos, wsSessions, wsTasks, showWorkspace, openWorkspace, createWorkspace, renameWorkspace, deleteWorkspace, addWorkspaceRepo, removeWorkspaceRepo, dirListing, listDirs, repoFiles, refreshRepo, loadRepoFile, repoFile, loadSessionFile, sessionFile, previews, containerLogs, apiSpecs, scanPreview, dockerLogs, dockerAction, loadApi, apiRequest, changedFiles, historyAgent, auth, relay, relayLink, connectRelay, disconnectRelay, chooseDaemon, leaveDaemon, loginError, me, users, issued, login, logout, userName, isAdmin, teamAction, dismissIssued, delivery, inspectDelivery, setTaskOrder, deliver, handoffs, contracts, pendingHandoffs, decideHandoff, saveContract, sessionLabel, repos, tasks, view, showTask, addRepo, removeRepo, createTask, updateTask, deleteTask, setSessionTask, taskOf, connected, sessions, selectedId, selected, events, diffs, files, openPath, sessionComments, openComments, addComment, removeComment, setCommentStatus, sendReview, loadFiles, transcript, pendingTotal, init, select, refreshDiff, createSession, prompt, decide, cancel, resume };
+  return { recentExternal, loadRecent, showExternal, openExternal, folderChanges, folderDiff, creating, createdId, removeSession, route, remoteName, isRemote, agentLogin, incompatible, workspacesLoaded, links, renaming, renameSession, wsLinks, linksOf, externalSessions, loadHistory, addLink, deleteLink, linkContext, checkAgent, cloneRepo, search, showUsage, wsRecipes, addRecipe, deleteRecipe, startReview, proposedComments, send, keepRacer, raceOf, showRace, wsChecks, checkResults, requireChecks, gateFor, runChecks, addCheck, deleteCheck, wsRules, addRule, deleteRule, queue, cancelQueued, moveQueued, attention, markSeen, settingSchema, settingsApp, settingsUser, settingsWs, setting, setSetting, showSettings, extensions, agents, openWorkspaceWindow, meta, quota, fetchQuota, setConfig, workspaces, workspace, wsRepos, wsSessions, wsTasks, showWorkspace, openWorkspace, createWorkspace, renameWorkspace, deleteWorkspace, addWorkspaceRepo, removeWorkspaceRepo, dirListing, listDirs, repoFiles, refreshRepo, loadRepoFile, repoFile, loadSessionFile, sessionFile, previews, containerLogs, apiSpecs, scanPreview, dockerLogs, dockerAction, loadApi, apiRequest, changedFiles, historyAgent, auth, relay, relayLink, connectRelay, disconnectRelay, chooseDaemon, leaveDaemon, loginError, me, users, issued, login, logout, userName, isAdmin, teamAction, dismissIssued, delivery, inspectDelivery, setTaskOrder, deliver, handoffs, contracts, pendingHandoffs, decideHandoff, saveContract, sessionLabel, repos, tasks, view, showTask, addRepo, removeRepo, createTask, updateTask, deleteTask, setSessionTask, taskOf, connected, sessions, selectedId, selected, events, diffs, files, openPath, sessionComments, openComments, addComment, removeComment, setCommentStatus, sendReview, loadFiles, transcript, pendingTotal, init, select, refreshDiff, createSession, prompt, decide, cancel, resume };
 });

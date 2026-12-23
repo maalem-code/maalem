@@ -1,6 +1,10 @@
 <script setup lang="ts">
-import { computed, watch } from "vue";
+import { FoldVertical, UnfoldVertical } from "@lucide/vue";
+import { DEFAULT_AGENT } from "@maalem/protocol";
+import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
+import { fileDiffOf } from "@/lib/diff";
+import FileDiffView from "./FileDiffView.vue";
 import FileViewer from "./FileViewer.vue";
 import { useEditor } from "@/stores/editor";
 import { useMaalem } from "@/stores/maalem";
@@ -32,8 +36,36 @@ const badge = computed(() => {
   if (!c) return undefined;
   return props.scope === "repo" ? (c === "A" ? t("fileTab.repoAdded") : t("fileTab.repoModified")) : c === "A" ? t("fileTab.sessionAdded") : t("fileTab.sessionModified");
 });
+
+// ---- a changed file opens on what changed; the rest unfolds around it
+const repoDiff = ref("");
+const diff = computed(() => (props.scope === "session" ? fileDiffOf(store.diffs[props.owner] ?? [], props.path) : repoDiff.value));
+watch(
+  () => [props.scope, props.owner, props.path, badge.value, props.scope === "repo" ? store.repoFiles[props.owner] : null] as const,
+  async ([scope, owner, path, changed]) => {
+    if (!changed) return void (repoDiff.value = "");
+    if (scope === "session") return void (!store.diffs[owner] && owner === store.selectedId && store.refreshDiff());
+    if (!store.isAdmin || !store.workspace) return;
+    const r = await store.folderDiff(store.workspace.id, DEFAULT_AGENT, undefined, owner, path, true);
+    if (owner === props.owner && path === props.path) repoDiff.value = r.diff;
+  },
+  { immediate: true },
+);
+const all = ref(false);
+watch(() => [props.scope, props.owner, props.path], () => (all.value = false));
+const content = computed(() => { const f = file.value as { content?: string; truncated?: boolean; binary?: boolean }; return f.truncated || f.binary ? undefined : f.content; });
+// a search result points at a line of the file, which may not have changed: the file itself then
+const asFile = computed(() => !diff.value || !!reveal.value);
 </script>
 
 <template>
-  <div class="flex h-full min-h-0"><FileViewer :file="file" :badge="badge" :reveal="reveal" /></div>
+  <div class="flex h-full min-h-0 flex-col">
+    <template v-if="!asFile">
+      <div class="flex h-8 shrink-0 items-center gap-2 border-b px-4 font-mono text-xs"><span class="min-w-0 truncate">{{ path }}</span>
+        <button type="button" class="ml-auto grid size-6 shrink-0 place-items-center rounded text-muted-foreground hover:bg-accent hover:text-foreground" :title="all ? t('diffLines.onlyChanges') : t('diffLines.wholeFile')" :aria-label="all ? t('diffLines.onlyChanges') : t('diffLines.wholeFile')" @click="all = !all"><FoldVertical v-if="all" class="size-3.5" /><UnfoldVertical v-else class="size-3.5" /></button>
+      </div>
+      <div class="min-h-0 flex-1 overflow-y-auto"><FileDiffView :key="`${owner}/${path}`" :diff="diff" :content="content" :all="all" /></div>
+    </template>
+    <div v-else class="flex min-h-0 flex-1"><FileViewer :file="file" :badge="badge" :reveal="reveal" /></div>
+  </div>
 </template>

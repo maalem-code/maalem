@@ -132,6 +132,29 @@ describe("Session lifecycle", () => {
     expect(store.sessions.listSessions().some((r) => r.id === s.id)).toBe(false);
   });
 
+  test("an adopted session shows the work its branch already holds, and what was said before", async () => {
+    const work = path.join(root, "adopted");
+    const git = (...a: string[]) => execFileSync("git", ["-C", work, "-c", "user.email=t@example.test", "-c", "user.name=t", ...a], { encoding: "utf8" });
+    execFileSync("git", ["clone", "-q", repo, work]);
+    git("switch", "-qc", "feat");
+    writeFileSync(path.join(work, "feature.txt"), "done before the import\n");
+    git("add", ".");
+    git("commit", "-qm", "work");
+    store.workspaces.insertRepo({ id: "r3", name: "adopted", path: work, createdAt: Date.now() });
+    const scripted = services.agentFor;
+    const past = { places: [work], updatedAt: 1, events: [{ seq: 1, ts: 1, kind: "user_prompt", data: { text: "before" } }], cursor: "x:1", reset: true, earlier: 0, title: "Past work" };
+    services.agentFor = (id) => ({ ...scripted(id)!, history: { list: async () => [], digest: async () => "", prepare: async (x) => x, open: async () => past } });
+    try {
+      const s = await Session.create([{ id: "r3", name: "adopted", path: work, createdAt: 1 }], store, services, undefined, "tester", undefined, "scripted", undefined, undefined, "ext-1");
+      open.push(s);
+      expect((await s.diff())[0]!.diff).toContain("+done before the import");
+      expect(s.title).toBe("Past work");
+      expect(s.events.find((e) => e.kind === "imported")!.data).toMatchObject({ entries: past.events });
+      expect(s.mounts[0]!.base).toBe(git("merge-base", "origin/main", "HEAD").trim());
+    } finally {
+      services.agentFor = scripted;
+    }
+  });
   test("a removal that failed half way can be asked again", async () => {
     const other = path.join(root, "second");
     execFileSync("git", ["clone", "-q", repo, other]);

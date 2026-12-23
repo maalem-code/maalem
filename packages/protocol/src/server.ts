@@ -2,7 +2,7 @@
 import type { ErrorCode } from "./errors.js";
 import type { RelayLinkStatus } from "./relay.js";
 import type { CheckDef } from "./checks.js";
-import type { ExternalSession, SessionLink } from "./history.js";
+import type { ExternalConversation, ExternalSession, FolderChanges, SessionLink } from "./history.js";
 import type { Recipe } from "./recipes.js";
 import type { ApprovalRule } from "./rules.js";
 import type { SettingDef, SettingValues } from "./settings.js";
@@ -10,7 +10,7 @@ import type { AgentCheckStep, AgentSummary, ApiResult, ApiSpec, ContractVersion,
 
 /** Every server message type, checked against `ServerMessage` by the compiler: a new message fails the build until it is listed here. */
 export const SERVER_MESSAGE_TYPES = {
-  sessions: 1, event: 1, events: 1, repos: 1, workspaces: 1, quota: 1, tasks: 1, handoffs: 1, rules: 1, recipes: 1, links: 1, history: 1, checks: 1,
+  sessions: 1, event: 1, events: 1, repos: 1, workspaces: 1, quota: 1, tasks: 1, handoffs: 1, rules: 1, recipes: 1, links: 1, history: 1, history_open: 1, folder_changes: 1, folder_diff: 1, checks: 1,
   preview: 1, ext: 1, extensions: 1, settings: 1, container_logs: 1, api_spec: 1, api_response: 1, me: 1, users: 1, user_token: 1, relay_status: 1, delivery: 1,
   contract: 1, diff: 1, agent_check_result: 1, clone_result: 1, created: 1, search_result: 1, files: 1, dir_list: 1, repo_files: 1, repo_file: 1, file: 1,
   comments: 1, pong: 1, ui_file: 1, incompatible: 1, error: 1,
@@ -34,7 +34,12 @@ export type ServerMessage =
   | { t: "rules"; list: ApprovalRule[] }
   | { t: "recipes"; list: Recipe[] }
   | { t: "links"; list: SessionLink[] }
-  | { t: "history"; agent: string; sessions: ExternalSession[]; error?: string }
+  | { t: "history_open"; ref: string; view?: ExternalConversation; error?: string }
+  /** For an external session, only the folders it works in. */
+  | { t: "folder_changes"; ref: string; folders: FolderChanges[]; error?: string }
+  /** `content`: the file as it is now, to unfold what is around the changes (none when it is gone, binary or too large). */
+  | { t: "folder_diff"; ref: string; diff: string; content?: string; error?: string }
+  | { t: "history"; agent: string; sessions: ExternalSession[]; recent?: boolean; error?: string }
   | { t: "checks"; list: CheckDef[] }
   | { t: "preview"; session: string; mine: PreviewPort[]; others: PreviewPort[]; docker: { ok: true; containers: PreviewContainer[] } | { ok: false; reason: string } }
   /** A message from an extension's daemon half to its UI half. */

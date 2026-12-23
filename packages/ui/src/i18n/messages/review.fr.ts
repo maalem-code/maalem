@@ -1,10 +1,25 @@
 /** French messages of the "review" area (see docs/I18N.md). Top-level keys are namespaces owned by this file only. */
 export const reviewFr = {
+  diffLines: {
+    hidden: "{count} ligne | {count} lignes",
+    rest: "Suite du fichier",
+    wholeFile: "Tout déplier",
+    onlyChanges: "Changements seuls",
+    open: "Afficher ces lignes",
+  },
   explorer: {
+    addRepoLine: "Ajouter un dépôt",
+    worktree: "Worktree | Worktrees",
+    worktreeTitle: "Une copie séparée du dépôt, sur sa propre branche.",
+    changedShort: "{count} modifiés",
+    repoCount: "{count} dépôt | {count} dépôts",
+    originals: "Les dossiers de votre machine. Les sessions travaillent sur des copies.",
+    changes: "Changements",
+    changesTitle: "Ce qui a changé dans les dépôts",
     sourceLabel: "Source de l'explorateur",
     session: "Session",
     repos: "Dépôts",
-    noSession: "Aucune session sélectionnée : choisissez-en une avec l'icône du haut de la barre.",
+    noSession: "Aucune session sélectionnée : choisissez-en une dans la liste ci-dessus.",
     changedByTitle: "{count} fichier(s) modifié(s) par la session",
     refresh: "Rafraîchir",
     reading: "Lecture…",
@@ -83,8 +98,9 @@ export const reviewFr = {
     copyFailed: "Copie impossible",
   },
   diffView: {
+    status: { added: "nouveau", deleted: "supprimé", renamed: "renommé" },
     loading: "Chargement du diff…",
-    noChanges: "Aucune modification pour l'instant.",
+    noChanges: "Rien à relire : l'agent n'a encore modifié aucun fichier.",
     files: "{count} fichier(s)",
     reviewerAgent: "Agent qui relit",
     reviewRunningTitle: "Une relecture est en cours",

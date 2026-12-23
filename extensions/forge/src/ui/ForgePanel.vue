@@ -22,6 +22,15 @@ const repos = computed(() => api.workspaceRepos());
 const repoId = ref("");
 watch(repos, (list) => { if (!list.some((r) => r.id === repoId.value)) repoId.value = list[0]?.id ?? ""; }, { immediate: true });
 
+/** Open pull requests of each repository, so one sees where they are; the one with the most opens unless the person chose. */
+const counts = reactive<Record<string, number>>({});
+let chosen = false; // or something was opened: from then on the page never changes repository by itself
+function choose(id: string) {
+  chosen = true;
+  repoId.value = id;
+}
+watch(repos, (list, before) => { if (list.map((r) => r.id).join() === before.map((r) => r.id).join()) return; chosen = false; askCounts(); });
+const askCounts = () => { for (const r of repos.value) if (r.id !== repoId.value) api.send("list", { repo: r.id, state: "open" }); };
 const state = ref<"open" | "closed" | "all">("open");
 const prs = ref<PrSummary[]>([]);
 const caps = ref<Capabilities>({ requestChanges: true, mergeMethods: ["merge"] });
@@ -77,6 +86,11 @@ const checksSummary = computed(() => {
 const unsub = [
   api.on("list", (d) => {
     const m = d as { repo: string; state: string; prs: PrSummary[]; capabilities: Capabilities; canAdmin: boolean };
+    if (m.state === "open") counts[m.repo] = m.prs.length;
+    if (!chosen && !selected.value && state.value === "open") {
+      const most = [...repos.value].sort((a, b) => (counts[b.id] ?? 0) - (counts[a.id] ?? 0))[0];
+      if (most && (counts[most.id] ?? 0) > (counts[repoId.value] ?? 0)) return void (repoId.value = most.id); // asks for its list
+    }
     if (m.repo !== repoId.value || m.state !== state.value) return;
     loading.value = false; listed.value = true; unavailable.value = "";
     prs.value = m.prs; caps.value = m.capabilities; canAdmin.value = m.canAdmin;
@@ -119,6 +133,7 @@ const loadDetail = (n: number) => api.send("detail", { repo: repoId.value, numbe
 const loadDiff = (n: number) => api.send("diff", { repo: repoId.value, number: n });
 
 function open(n: number) {
+  chosen = true;
   selected.value = n; pr.value = null; tab.value = "conversation"; diffFiles.value = []; text.value = ""; inlineAt.value = "";
   loadDetail(n);
 }
@@ -157,7 +172,7 @@ watch(state, () => { prs.value = []; listed.value = false; loadList(); });
 let timer: ReturnType<typeof setInterval> | undefined;
 function start() { stop(); loadList(); timer = setInterval(() => { if (document.hidden) return; loadList(); if (selected.value) loadDetail(selected.value); }, Math.max(10, api.setting<number>(`${api.extensionId}.pollSeconds`) ?? 30) * 1000); }
 function stop() { if (timer) clearInterval(timer); timer = undefined; }
-onMounted(start);
+onMounted(() => { start(); askCounts(); });
 onActivated(start);
 onDeactivated(stop);
 onBeforeUnmount(() => { stop(); unsub.forEach((u) => u()); });
@@ -171,9 +186,7 @@ const lineTarget = (l: { type: string; oldNo?: number; newNo?: number }): { side
   <div class="flex h-full min-h-0 flex-col text-sm">
     <div class="flex flex-wrap items-center gap-2 border-b px-3 py-2">
       <GitPullRequest class="size-4 text-muted-foreground" />
-      <select v-model="repoId" class="h-7 rounded-md border bg-background px-2 text-xs" :disabled="!repos.length">
-        <option v-for="r in repos" :key="r.id" :value="r.id">{{ r.name }}</option>
-      </select>
+      <button v-for="r in repos" :key="r.id" type="button" :class="cn('h-7 rounded-md border px-2 text-xs', r.id === repoId ? 'bg-accent font-medium' : 'text-muted-foreground hover:bg-accent/50')" :aria-pressed="r.id === repoId" @click="choose(r.id)">{{ r.name }}<span v-if="counts[r.id] !== undefined" class="ml-1.5 tabular-nums">{{ counts[r.id] }}</span></button>
       <select v-model="state" class="h-7 rounded-md border bg-background px-2 text-xs">
         <option value="open">{{ t("forgePanel.filterOpen") }}</option><option value="closed">{{ t("forgePanel.filterClosed") }}</option><option value="all">{{ t("forgePanel.filterAll") }}</option>
       </select>

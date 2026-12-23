@@ -233,7 +233,16 @@ export function buildTranscript(events: SessionEvent[]): TranscriptItem[] {
       case "session_resumed":
         out.push({ kind: "note", key, text: t("transcriptLib.resumed") });
         break;
+      case "imported": {
+        const before = d as { entries?: SessionEvent[]; earlier?: number };
+        // its numbering is its own: keep its keys apart from this log's
+        const own = <T extends TranscriptItem>(i: T): T => ({ ...i, key: `i${i.key}`, ...(i.kind === "tool" ? { children: i.children.map(own) } : {}) });
+        if (before.earlier) out.push({ kind: "note", key: `${key}-cut`, text: t("transcriptLib.importedCut") });
+        out.push(...buildTranscript(before.entries ?? []).map(own), { kind: "note", key, text: t("transcriptLib.importedEnd") });
+        break;
+      }
       case "context_lost":
+        if (!events.some((e) => e.kind === "user_prompt" || e.kind === "adopted")) break; // nothing was said yet: there was nothing to lose
         out.push({ kind: "note", key, text: t("transcriptLib.contextLost"), tone: "error" });
         break;
     }

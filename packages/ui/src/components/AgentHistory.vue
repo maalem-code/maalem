@@ -2,7 +2,7 @@
 import PageShell from "./PageShell.vue";
 import type { ExternalSession, LinkKind } from "@maalem/protocol";
 import { LINK_KINDS } from "@maalem/protocol";
-import { Download, Link2, RefreshCw, Search } from "@lucide/vue";
+import { Download, Eye, Link2, RefreshCw, Search } from "@lucide/vue";
 import { computed, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import AgentIcon from "./AgentIcon.vue";
@@ -116,7 +116,8 @@ const otherEnd = (l: ReturnType<typeof linksOf>[number]) => (l.from.kind === "ma
                 </p>
               </div>
               <div class="flex shrink-0 gap-1">
-                <Button size="sm" variant="outline" class="h-7" :aria-expanded="open?.id === s.id && open.mode === 'import'" @click="toggle(s, 'import')"><Download class="size-3.5" /> {{ t("claudeSessions.importButton") }}</Button>
+                <Button size="sm" variant="outline" class="h-7" @click="store.showExternal(AGENT, s.id)"><Eye class="size-3.5" /> {{ t("folders.follow") }}</Button>
+                <Button size="sm" variant="ghost" class="h-7" :aria-expanded="open?.id === s.id && open.mode === 'import'" @click="toggle(s, 'import')"><Download class="size-3.5" /> {{ t("claudeSessions.importButton") }}</Button>
                 <Button size="sm" variant="ghost" class="h-7" :aria-expanded="open?.id === s.id && open.mode === 'link'" @click="toggle(s, 'link')"><Link2 class="size-3.5" /> {{ t("claudeSessions.linkButton") }}</Button>
               </div>
             </div>

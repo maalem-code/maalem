@@ -1,17 +1,25 @@
 import { reactive, ref } from "vue";
 import { activePanel } from "@/lib/activity";
+import { panelPart, sidebarOpen } from "@/lib/layout";
 import { isMobile, mobileDetail } from "@/lib/mobile";
 
-/** The session menu (a popover of the left bar) and the form inside it, opened from several places. */
-export const sessionMenuOpen = ref(false);
+/** The form for a new session, in the list of sessions; opened from several places. */
 export const newSessionOpen = ref(false);
+/** Shows the list of sessions: the side panel, or its own page on a phone. */
+export function showSessions() {
+  if (isMobile.value) {
+    mobileDetail.value = false;
+    activePanel.value = "sessions";
+    return;
+  }
+  activePanel.value = "explorer";
+  panelPart.value = "sessions";
+  sidebarOpen.value = true;
+}
 export function askNewSession() {
-  sessionMenuOpen.value = !isMobile.value;
+  showSessions();
   newSessionOpen.value = true;
-  if (!isMobile.value) return;
-  mobileDetail.value = false; // on a phone the list is a page of its own
-  activePanel.value = "sessions";
 }
 
-/** First prompts being written, by task ("" = none): closing the menu does not lose them. */
+/** First prompts being written, by task ("" = none): closing the form does not lose them. */
 export const drafts = reactive<Record<string, string>>({});

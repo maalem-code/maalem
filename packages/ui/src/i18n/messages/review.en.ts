@@ -2,11 +2,26 @@ import type { reviewFr } from "./review.fr";
 
 /** English messages of the "review" area: same shape as the French file. */
 export const reviewEn: typeof reviewFr = {
+  diffLines: {
+    hidden: "{count} line | {count} lines",
+    rest: "Rest of the file",
+    wholeFile: "Unfold all",
+    onlyChanges: "Changes only",
+    open: "Show these lines",
+  },
   explorer: {
+    addRepoLine: "Add a repository",
+    worktree: "Worktree | Worktrees",
+    worktreeTitle: "A separate copy of the repository, on its own branch.",
+    changedShort: "{count} changed",
+    repoCount: "{count} repository | {count} repositories",
+    originals: "The folders on your machine. Sessions work on copies.",
+    changes: "Changes",
+    changesTitle: "What changed in the repositories",
     sourceLabel: "Explorer source",
     session: "Session",
     repos: "Repositories",
-    noSession: "No session selected: pick one with the icon at the top of the bar.",
+    noSession: "No session selected: pick one in the list above.",
     changedByTitle: "{count} file(s) changed by the session",
     refresh: "Refresh",
     reading: "Reading…",
@@ -85,8 +100,9 @@ export const reviewEn: typeof reviewFr = {
     copyFailed: "Could not copy",
   },
   diffView: {
+    status: { added: "new", deleted: "deleted", renamed: "renamed" },
     loading: "Loading diff…",
-    noChanges: "No changes yet.",
+    noChanges: "Nothing to review: the agent has not changed any file yet.",
     files: "{count} file(s)",
     reviewerAgent: "Reviewing agent",
     reviewRunningTitle: "A review is in progress",

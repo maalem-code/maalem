@@ -173,7 +173,12 @@ export const ClientMessage = z.discriminatedUnion("t", [
     taskTitle: z.string().trim().max(200).optional(),
   }),
   /** The sessions an agent kept on this machine, all projects together (admin only). */
-  z.object({ t: z.literal("history_list"), agent: agentId.optional() }),
+  z.object({ t: z.literal("history_list"), agent: agentId.optional(), /** Only sessions written to in the last `recentMs`. */ recentMs: z.number().positive().optional() }),
+  /** Read the conversation of a session kept outside Maalem (admin only); with `cursor`, only what came after. */
+  z.object({ t: z.literal("history_open"), ref: z.string().min(1).max(100), agent: agentId.optional(), id: z.string().regex(/^[A-Za-z0-9._-]{1,100}$/), cursor: z.string().max(60).optional(), all: z.boolean().optional() }),
+  /** What the folders of a workspace change since their default branch (admin only). `external`: the session that is looked at, whose own worktree counts. */
+  z.object({ t: z.literal("folder_changes"), ref: z.string().min(1).max(100), workspaceId: z.string().max(100), agent: agentId.optional(), external: z.string().regex(/^[A-Za-z0-9._-]{1,100}$/).optional() }),
+  z.object({ t: z.literal("folder_diff"), ref: z.string().min(1).max(100), workspaceId: z.string().max(100), agent: agentId.optional(), external: z.string().regex(/^[A-Za-z0-9._-]{1,100}$/).optional(), folder: z.string().max(100), path: z.string().min(1).max(2000), /** Only what is not committed. */ uncommitted: z.boolean().optional() }),
   /** Links between sessions of a workspace: at least one end is a Maalem session of it. */
   z.object({ t: z.literal("link_add"), workspaceId: z.string().min(1).max(100), from: linkEnd, to: linkEnd, kind: z.enum(LINK_KINDS), note: z.string().trim().max(300).optional() }),
   z.object({ t: z.literal("link_delete"), id: z.string().min(1).max(100) }),

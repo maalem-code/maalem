@@ -95,6 +95,7 @@ export const shellEn: typeof shellFr = {
     noneYet: "No workspace exists yet: ask an administrator to create one.",
   },
   workspaceSelect: {
+    actions: "Workspace actions",
     label: "Workspace",
     openInWindow: "Open this workspace in a new window",
     new: "New workspace",
@@ -147,7 +148,6 @@ export const shellEn: typeof shellFr = {
   },
   sessionSidebar: {
     hidePanel: "Hide the panel (Ctrl/⌘ B)",
-    pinPanel: "Pin the panel (Ctrl/⌘ B)",
     pendingApprovals: "{count} approval(s) pending",
     pendingHandoffs: "{count} proposal(s) between sessions to review",
     chooseWorkspace: "Choose or create a workspace.",
@@ -164,6 +164,12 @@ export const shellEn: typeof shellFr = {
     confirmDelete: "Delete the task “{title}”? Sessions stay, detached from the task.",
   },
   sessionPicker: {
+    newShort: "New",
+    backToList: "Back to the sessions",
+    onRepos: "Works on: {repos}",
+    continueOutside: "Continue in Claude Code",
+    continueOutsideTitle: "Copies the command to run in a terminal.",
+    commandCopied: "Command copied: paste it in a terminal.",
     justNow: "just now",
     actions: "Session actions",
     actionsFor: "Actions for {title}",
@@ -192,10 +198,13 @@ export const shellEn: typeof shellFr = {
   },
   activity: {
     sessions: "Sessions",
-    explorer: "Explorer",
+    explorer: "Workspace and sessions",
     tasks: "Tasks",
   },
   activityBar: {
+    tools: "Tools",
+    changeSessionShort: "Change session",
+    sessionsAndFiles: "Workspace and sessions",
     label: "Activity bar",
     workspace: "Workspace",
     workspaceNamed: "Workspace: {name}",
@@ -296,7 +305,6 @@ export const shellEn: typeof shellFr = {
     history: "History",
     resume: "Resume",
     back: "Back",
-    showSidebar: "Show the sidebar",
     incompatible: "This page and the daemon do not speak the same protocol version (daemon {server}, page {client}): reload the page or update Maalem.",
     reload: "Reload",
   },

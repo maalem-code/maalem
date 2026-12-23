@@ -10,7 +10,7 @@
  * is an extension written against this file.
  */
 import type http from "node:http";
-import type { ExternalSession, QuotaPoolInfo, SettingDef, UserInfo } from "@maalem/protocol";
+import type { ExternalConversation, ExternalSession, QuotaPoolInfo, SettingDef, UserInfo } from "@maalem/protocol";
 
 export type { QuotaPoolInfo, SettingDef, UserInfo };
 
@@ -53,12 +53,17 @@ export interface AgentProvider {
   clientCapabilities?: Record<string, unknown>;
   /**
    * Sessions this agent kept on this machine outside Maalem, so they can be listed, adopted and linked. Optional: an agent
-   * without it simply has no history page. Only metadata leaves the machine (never transcripts), and only for admins.
+   * without it simply has no history page. Only for admins.
    */
   history?: {
-    list(): Promise<ExternalSession[]>;
+    /** With `since` (ms), only the sessions written to after it. */
+    list(since?: number): Promise<ExternalSession[]>;
+    /** The conversation of a session, readable while the agent goes on: with `cursor`, only what came after; `all`, from the start. */
+    open?(id: string, cursor?: string, all?: boolean): Promise<ExternalConversation>;
     /** Make session `id` resumable by a new session running in `cwd` (before the agent starts). Returns the id to resume; must not touch the original. */
     prepare(id: string, cwd: string): Promise<string>;
+    /** Shell command that goes on with session `id` in the agent's own program, in the folder it ran in. */
+    continueCommand?(id: string, cwd: string): string;
     /** Plain text gist of a session (title, first request, last exchanges), a few thousand characters at most. */
     digest(id: string): Promise<string>;
   };
