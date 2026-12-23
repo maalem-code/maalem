@@ -260,6 +260,9 @@ export interface DeliveryItem {
   mergeBlocked?: string;
 }
 
+/** The title of a session nobody has named yet, as the daemon sends it: the page shows its own words instead. */
+export const UNTITLED = "(sans titre)";
+
 export interface SessionSummary {
   /** User id of whoever started the session. */
   createdBy?: string;

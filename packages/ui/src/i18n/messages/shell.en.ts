@@ -164,6 +164,12 @@ export const shellEn: typeof shellFr = {
     confirmDelete: "Delete the task “{title}”? Sessions stay, detached from the task.",
   },
   sessionPicker: {
+    justNow: "just now",
+    actions: "Session actions",
+    actionsFor: "Actions for {title}",
+    starting: "Starting the session…",
+    remove: "Delete the session…",
+    confirmRemove: "Delete “{title}”? Its conversation, history, comments and messages are deleted, with its branch and its working folder: every change that was not merged elsewhere is lost. This cannot be undone.",
     attention: "Needs attention",
     sessions: "Sessions",
     hideReviewers: "Hide review sessions",

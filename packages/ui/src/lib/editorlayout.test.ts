@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { activate, closeTab, defaultState, findGroup, groupOfTab, groups, moveTab, openTab, restore, splitTab, type Node, type Split } from "./editorlayout";
+import { activate, closeGroup, closeOthers, closeTab, defaultState, findGroup, groupOfTab, groups, moveTab, openTab, restore, splitTab, type Node, type Split } from "./editorlayout";
 
 const file = (path: string) => ({ kind: "file", scope: "repo", owner: "r1", path }) as const;
 const shape = (n: Node): string => (n.type === "group" ? `[${n.tabs.map((t) => t.id.replace(/^panel:|^file:repo:r1:/, "")).join(",")}]` : `${n.dir === "row" ? "H" : "V"}(${n.children.map(shape).join(" ")})`);
@@ -68,12 +68,38 @@ describe("editor layout", () => {
     expect(s.focused).toBe(first);
   });
 
-  it("keeps an empty group when the last tab is closed", () => {
+  it("never closes the transcript: it is where one talks to the agent", () => {
     const s = defaultState();
     for (const t of [...groups(s.root)[0]!.tabs]) closeTab(s, t.id);
-    expect(groups(s.root)).toHaveLength(1);
+    expect(shape(s.root)).toBe("[transcript]");
     openTab(s, file("x"));
+    closeOthers(s, "file:repo:r1:x");
+    expect(shape(s.root)).toBe("[transcript,x]");
     expect(groups(s.root)[0]!.active).toBe("file:repo:r1:x");
+  });
+
+  it("closing the group of the transcript moves it to another one", () => {
+    const s = fresh();
+    const g2 = splitTab(s, s.focused, "right", "panel:transcript")!;
+    moveTab(s, "file:repo:r1:code", g2);
+    closeGroup(s, g2);
+    expect(shape(s.root)).toBe("[transcript,review,preview]");
+  });
+
+  it("closing any other group closes its tabs", () => {
+    const s = fresh();
+    closeGroup(s, splitTab(s, s.focused, "right", "panel:review")!);
+    expect(shape(s.root)).toBe("[transcript,preview,code]");
+  });
+
+  it("gives the transcript back to a layout saved without it", () => {
+    const s = defaultState();
+    const g = groups(s.root)[0]!;
+    g.tabs = [];
+    g.active = null;
+    const r = restore(JSON.parse(JSON.stringify(s)));
+    expect(shape(r.root)).toBe("[transcript]");
+    expect(groups(r.root)[0]!.active).toBe("panel:transcript");
   });
 
   it("activate focuses the group", () => {

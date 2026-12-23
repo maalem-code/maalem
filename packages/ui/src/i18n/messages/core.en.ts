@@ -24,7 +24,7 @@ export const coreEn: typeof coreFr = {
   },
   session: {
     backToList: "Back to the list",
-    untitled: "(untitled)",
+    untitled: "New session",
     transcript: "Transcript",
     review: "Review",
     preview: "Preview",

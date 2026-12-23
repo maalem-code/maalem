@@ -23,12 +23,17 @@ export const sessionHandlers: Handlers<"hello" | "create" | "race_keep" | "promp
     // On (re)connect and on every workspace switch: scope the page and replay what it has not seen yet.
     app.syncPage(ws, m.workspaceId, m.cursors);
   },
-  async create(m, { app, me, fail }) {
+  async create(m, { app, me, fail, reply }) {
     const { store } = app;
+    // the page waits for this answer: a failure gives one too, and the error itself goes out as usual
+    const refused = (err: unknown): never => {
+      if (m.ref) reply({ t: "created", ref: m.ref });
+      throw err;
+    };
     const plan = await planStart(m, me, {
       tasks: () => store.tasks.listTasks(), repos: () => store.workspaces.listRepos(), recipes: () => store.governance.listRecipes(),
       workspaceById: app.workspaceById, registerRepo: app.registerRepo, defaultRepo: app.defaultRepo, provider: (id) => app.extHost.provider(id),
-    });
+    }).catch(refused);
     const { started } = await startSessions(plan, {
       workspaceFor: (ids) => app.workspaceFor(ids),
       insertTask: (t) => {
@@ -44,10 +49,11 @@ export const sessionHandlers: Handlers<"hello" | "create" | "race_keep" | "promp
       forget: (s) => app.sessions.delete(s.id),
     }).catch((err) => {
       app.broadcast({ t: "sessions", list: app.listSessions() });
-      throw err;
+      return refused(err);
     });
     app.broadcast({ t: "sessions", list: app.listSessions() });
     for (const sess of started) app.broadcast({ t: "events", session: sess.id, list: [...sess.events], replay: true });
+    if (m.ref && started[0]) reply({ t: "created", ref: m.ref, session: started[0].id });
     kickOff(started, plan, me.id, fail);
   },
   async race_keep(_m, { app, me, s }) {
@@ -137,6 +143,8 @@ export const sessionHandlers: Handlers<"hello" | "create" | "race_keep" | "promp
       app.sessions.delete(s.id);
       app.coordinator.forget(s.id);
       app.pushHandoffs();
+      app.pushLinks();
+      if (s.taskId) void app.pushDelivery(s.taskId);
     }
     app.broadcast({ t: "sessions", list: app.listSessions() });
   },

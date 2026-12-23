@@ -58,6 +58,7 @@ export function scopeMessage(msg: ServerMessage, scope: string | undefined, look
     case "relay_status":
     case "agent_check_result":
     case "clone_result":
+    case "created":
     case "search_result":
     case "dir_list":
     case "repo_files":

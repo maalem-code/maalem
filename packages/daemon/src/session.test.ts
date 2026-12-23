@@ -131,6 +131,23 @@ describe("Session lifecycle", () => {
     expect(existsSync(dir)).toBe(false);
     expect(store.sessions.listSessions().some((r) => r.id === s.id)).toBe(false);
   });
+
+  test("a removal that failed half way can be asked again", async () => {
+    const other = path.join(root, "second");
+    execFileSync("git", ["clone", "-q", repo, other]);
+    store.workspaces.insertRepo({ id: "r2", name: "second", path: other, createdAt: Date.now() });
+    const s = await Session.create([...repos(), { id: "r2", name: "second", path: other, createdAt: 1 }], store, services, undefined, "tester", undefined, "scripted");
+    open.push(s);
+    const [first, second] = s.mounts.map((m) => m.dir) as [string, string];
+    execFileSync("git", ["-C", other, "worktree", "lock", second]);
+    await expect(s.close(true)).rejects.toThrow();
+    expect([existsSync(first), existsSync(second)]).toEqual([false, true]);
+    execFileSync("git", ["-C", other, "worktree", "unlock", second]);
+    await s.close(true);
+    expect(existsSync(second)).toBe(false);
+    expect(execFileSync("git", ["-C", other, "branch", "--list", "maalem/*"], { encoding: "utf8" })).toBe("");
+    expect(store.sessions.listSessions().some((r) => r.id === s.id)).toBe(false);
+  });
 });
 
 describe("Session permissions", () => {

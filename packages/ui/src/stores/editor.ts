@@ -67,9 +67,7 @@ export const useEditor = defineStore("editor", () => {
       L.splitTab(state.value, g, side, tab.id);
     },
     /** Close every tab of a group, which removes the group when it is not the last one. */
-    closeGroup: (g: string) => {
-      for (const t of [...(L.findGroup(state.value, g)?.tabs ?? [])]) L.closeTab(state.value, t.id);
-    },
+    closeGroup: (g: string) => L.closeGroup(state.value, g),
     groupCount: () => L.groups(state.value.root).length,
     reset: () => (state.value = L.defaultState()),
   };

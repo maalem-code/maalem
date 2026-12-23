@@ -12,7 +12,7 @@ import type { AgentCheckStep, AgentSummary, ApiResult, ApiSpec, ContractVersion,
 export const SERVER_MESSAGE_TYPES = {
   sessions: 1, event: 1, events: 1, repos: 1, workspaces: 1, quota: 1, tasks: 1, handoffs: 1, rules: 1, recipes: 1, links: 1, history: 1, checks: 1,
   preview: 1, ext: 1, extensions: 1, settings: 1, container_logs: 1, api_spec: 1, api_response: 1, me: 1, users: 1, user_token: 1, relay_status: 1, delivery: 1,
-  contract: 1, diff: 1, agent_check_result: 1, clone_result: 1, search_result: 1, files: 1, dir_list: 1, repo_files: 1, repo_file: 1, file: 1,
+  contract: 1, diff: 1, agent_check_result: 1, clone_result: 1, created: 1, search_result: 1, files: 1, dir_list: 1, repo_files: 1, repo_file: 1, file: 1,
   comments: 1, pong: 1, ui_file: 1, incompatible: 1, error: 1,
 } as const satisfies Record<ServerMessage["t"], 1>;
 
@@ -56,6 +56,8 @@ export type ServerMessage =
   | { t: "diff"; session: string; parts: { mount: string; diff: string; status: string }[] }
   /** `changed`: files that differ from where the session started ("A" added or untracked, "M" modified), same path spelling as `files`. */
   | { t: "agent_check_result"; id: string; agent: string; ok: boolean; steps: AgentCheckStep[]; reply?: string }
+  /** Answers a `create` that had a `ref`: the session (the first one of a race), or none when it failed (an `error` says why). */
+  | { t: "created"; ref: string; session?: string }
   | { t: "clone_result"; url: string; repoId?: string; error?: string }
   | { t: "search_result"; id: string; hits: SearchHit[]; truncated: boolean; error?: string }
   | { t: "files"; session: string; files: string[]; changed?: Record<string, "A" | "M"> }

@@ -6,6 +6,7 @@ import { useI18n } from "vue-i18n";
 import { DEFAULT_AGENT, recipeAsksInput } from "@maalem/protocol";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
+import { drafts } from "@/lib/newsession";
 import { useMaalem } from "@/stores/maalem";
 
 const props = defineProps<{ taskId?: string; compact?: boolean }>();
@@ -14,7 +15,7 @@ const { t } = useI18n();
 const store = useMaalem();
 const chosen = ref<string[]>([]);
 const taskId = ref(props.taskId ?? "");
-const prompt = ref("");
+const prompt = computed({ get: () => drafts[taskId.value] ?? "", set: (v) => (drafts[taskId.value] = v) }); // cleared once the session exists
 // which agent runs the session: only asked when an extension offers more than one
 const agent = ref("");
 const usable = computed(() => store.agents.filter((a) => a.available));
@@ -52,19 +53,23 @@ const race = ref(false);
 const racers = ref<{ agent: string; model: string }[]>([]);
 watch(race, (on) => { if (on && racers.value.length < 2) racers.value = [{ agent: agent.value, model: "" }, { agent: agent.value, model: "" }]; });
 const needsInput = computed(() => !!recipe.value && recipeAsksInput(recipe.value));
-const canSubmit = computed(() => chosen.value.length > 0 && (!needsInput.value || input.value.trim() !== "") && (!race.value || ((prompt.value.trim() !== "" || !!recipe.value?.prompt) && racers.value.length >= 2 && racers.value.every((r) => r.agent))));
+const canSubmit = computed(() => !store.creating && store.connected && chosen.value.length > 0 && (!needsInput.value || input.value.trim() !== "") && (!race.value || ((prompt.value.trim() !== "" || !!recipe.value?.prompt) && racers.value.length >= 2 && racers.value.every((r) => r.agent))));
+/** The draft goes once its session exists, unless it was changed meanwhile. */
+async function create(o: Parameters<typeof store.createSession>[0]) {
+  const key = taskId.value;
+  const sent = drafts[key];
+  if ((await store.createSession(o)) && drafts[key] === sent) delete drafts[key];
+}
 function submit() {
   if (!canSubmit.value) return;
   if (race.value) {
-    store.createSession({ repoIds: chosen.value, taskId: taskId.value || undefined, prompt: prompt.value.trim(), recipeId: recipeId.value, input: input.value, racers: racers.value.map((r) => ({ agent: r.agent, ...(r.model.trim() ? { model: r.model.trim() } : {}) })) });
-    prompt.value = "";
+    void create({ repoIds: chosen.value, taskId: taskId.value || undefined, prompt: prompt.value.trim(), recipeId: recipeId.value, input: input.value, racers: racers.value.map((r) => ({ agent: r.agent, ...(r.model.trim() ? { model: r.model.trim() } : {}) })) });
     race.value = false;
     emit("created");
     return;
   }
-  store.createSession({ repoIds: chosen.value, taskId: taskId.value || undefined, prompt: prompt.value.trim(), agent: recipe.value?.agent ? undefined : agent.value || undefined, recipeId: recipeId.value, input: input.value });
+  void create({ repoIds: chosen.value, taskId: taskId.value || undefined, prompt: prompt.value.trim(), agent: recipe.value?.agent ? undefined : agent.value || undefined, recipeId: recipeId.value, input: input.value });
   input.value = "";
-  prompt.value = "";
   emit("created");
 }
 </script>
