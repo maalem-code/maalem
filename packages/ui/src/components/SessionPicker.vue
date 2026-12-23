@@ -25,6 +25,10 @@ function pick(id: string) {
   store.select(id);
   emit("picked", id);
 }
+function openItem(id: string) {
+  store.openAttention(id);
+  emit("picked", id);
+}
 function sessionMenu(e: MouseEvent, s: (typeof store.wsSessions)[number]) {
   openMenu(e, [
     { label: t("sessionPicker.open"), icon: ExternalLink, action: () => pick(s.id) },
@@ -48,7 +52,7 @@ function sessionMenu(e: MouseEvent, s: (typeof store.wsSessions)[number]) {
       <div class="flex items-center gap-1.5 px-3 pb-0.5 pt-1.5 text-[0.6875rem] uppercase tracking-wide text-amber-300">
         <BellRing class="size-3.5" /> {{ t("sessionPicker.attention") }} <span class="tabular-nums">{{ store.attention.length }}</span>
       </div>
-      <button v-for="i in store.attention" :key="i.sessionId" type="button" class="flex min-h-8 w-full items-center gap-2 px-3 py-1 text-left text-[0.75rem] hover:bg-accent/50" @click="pick(i.sessionId)">
+      <button v-for="i in store.attention" :key="i.sessionId" type="button" class="flex min-h-8 w-full items-center gap-2 px-3 py-1 text-left text-[0.75rem] hover:bg-accent/50" @click="openItem(i.sessionId)">
         <span :class="cn('size-1.5 shrink-0 rounded-full', i.kind === 'approval' && 'bg-amber-400', i.kind === 'error' && 'bg-red-400', i.kind === 'handoff' && 'bg-sky-400', i.kind === 'done' && 'bg-emerald-400')" />
         <span class="min-w-0 flex-1">
           <span class="block truncate">{{ i.title }}</span>

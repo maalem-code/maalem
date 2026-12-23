@@ -67,8 +67,8 @@ watch(
   () => store.notificationOpened,
   (n) => {
     if (!n) return;
-    store.select(n.session);
     editor.openPanel("transcript"); // where the question and its answers are
+    store.openAttention(n.session);
   },
 );
 

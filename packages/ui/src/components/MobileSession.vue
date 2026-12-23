@@ -2,6 +2,7 @@
 import { ChevronLeft, Ellipsis, FolderTree } from "@lucide/vue";
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
+import SessionMessages from "./SessionMessages.vue";
 import StateBadge from "./StateBadge.vue";
 import TabContent from "./TabContent.vue";
 import { openMenu } from "@/lib/contextmenu";
@@ -66,6 +67,7 @@ function more(e: MouseEvent) {
         <component :is="fileIcon(fileName(x.path)).icon" class="size-3.5" />{{ fileName(x.path) }}
       </button>
     </div>
+    <SessionMessages />
     <div class="relative min-h-0 flex-1">
       <KeepAlive :max="12">
         <TabContent v-if="current" :key="current.tab.id" :tab="current.tab" />

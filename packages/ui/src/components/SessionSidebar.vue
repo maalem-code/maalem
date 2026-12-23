@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Check, Copy, ExternalLink, ListChecks, PanelLeftClose, PanelLeftOpen, Plus, ShieldQuestion, Trash2, Undo2 } from "@lucide/vue";
+import { Check, Copy, ExternalLink, ListChecks, PanelLeftClose, PanelLeftOpen, Plus, ShieldQuestion, Trash2, Undo2, ChevronRight } from "@lucide/vue";
 import { computed, ref } from "vue";
 import SessionPicker from "./SessionPicker.vue";
 import SidebarRepos from "./SidebarRepos.vue";
@@ -53,10 +53,11 @@ const pendingOf = (id: string) => store.pendingHandoffs.filter((h) => h.taskId =
       <ShieldQuestion class="size-4" />
       {{ t("sessionSidebar.pendingApprovals", { count: store.pendingTotal }) }}
     </div>
-    <div v-if="store.pendingHandoffs.length" class="flex items-center gap-2 border-b bg-sky-500/10 px-4 py-2 text-xs text-sky-300">
+    <button v-if="store.pendingHandoffs.length" type="button" class="flex min-h-9 shrink-0 items-center gap-2 border-b bg-sky-500/10 px-4 py-2 text-left text-xs text-sky-300 hover:bg-sky-500/20" @click="store.openHandoff(store.pendingHandoffs[0]!)">
       <ShieldQuestion class="size-4" />
-      {{ t("sessionSidebar.pendingHandoffs", { count: store.pendingHandoffs.length }) }}
-    </div>
+      <span class="min-w-0 flex-1">{{ t("sessionSidebar.pendingHandoffs", { count: store.pendingHandoffs.length }) }}</span>
+      <ChevronRight class="size-4" />
+    </button>
 
     <p v-if="!store.workspace && !extPanel" class="px-4 py-3 text-xs text-muted-foreground">{{ t("sessionSidebar.chooseWorkspace") }}</p>
 
