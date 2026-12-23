@@ -17,6 +17,7 @@ const exited = ref<number | null>(null);
 let term: Terminal | undefined;
 let fit: FitAddon | undefined;
 let observer: ResizeObserver | undefined;
+let styles: MutationObserver | undefined;
 let current = "";
 
 /** One stable id per session, remembered by the tab so that a reload finds its terminal again. */
@@ -27,6 +28,23 @@ function idFor(session: string): string {
   return id;
 }
 const b64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+
+/** xterm draws in pixels: derive them from the page's zoom (root font size) and follow the code font. */
+function look() {
+  const root = getComputedStyle(document.documentElement);
+  return {
+    fontSize: Math.round((parseFloat(root.fontSize) || 16) * 0.8125), // 13px at 100%
+    fontFamily: root.getPropertyValue("--font-mono") || "ui-monospace, Menlo, monospace",
+  };
+}
+/** Only while shown: xterm cannot measure a cell on a hidden or detached element. */
+function refit() {
+  if (!term || !host.value?.clientWidth) return;
+  const next = look();
+  if (term.options.fontSize !== next.fontSize) term.options.fontSize = next.fontSize;
+  if (term.options.fontFamily !== next.fontFamily) term.options.fontFamily = next.fontFamily;
+  fit?.fit();
+}
 
 function open() {
   const session = api.selectedSessionId();
@@ -58,8 +76,7 @@ onMounted(() => {
   const css = getComputedStyle(document.body);
   term = new Terminal({
     cursorBlink: true,
-    fontSize: 13,
-    fontFamily: getComputedStyle(document.documentElement).getPropertyValue("--font-mono") || "ui-monospace, Menlo, monospace",
+    ...look(),
     theme: { background: css.backgroundColor, foreground: css.color },
     scrollback: 5000,
   });
@@ -68,19 +85,23 @@ onMounted(() => {
   term.open(host.value!);
   term.onData((data) => current && api.send("input", { id: current, data }));
   term.onResize(({ cols, rows }) => current && api.send("resize", { id: current, cols, rows }));
-  observer = new ResizeObserver(() => host.value?.clientWidth && fit?.fit());
+  observer = new ResizeObserver(refit);
   observer.observe(host.value!);
+  // The zoom and code font settings are applied to the root element's style.
+  styles = new MutationObserver(refit);
+  styles.observe(document.documentElement, { attributes: true, attributeFilter: ["style"] });
   open();
   term.focus();
 });
 onActivated(() => {
-  fit?.fit();
+  refit();
   term?.focus();
 });
 watch(() => api.selectedSessionId(), open);
 onBeforeUnmount(() => {
   unsub.forEach((u) => u());
   observer?.disconnect();
+  styles?.disconnect();
   term?.dispose();
 });
 </script>
