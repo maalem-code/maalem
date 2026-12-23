@@ -223,7 +223,7 @@ const isCurrent = (id: string, path: string) => {
             role="treeitem"
             :aria-expanded="row.node.dir ? row.open : undefined"
             :title="row.node.path"
-            :class="cn('relative flex h-[22px] w-full items-center gap-1 pr-2 text-left text-[0.8125rem] hover:bg-accent/40', isCurrentSession(row.node.path) && 'bg-accent', sCursor === row.node.path && 'ring-1 ring-inset ring-ring/60')"
+            :class="cn('relative flex h-[1.375rem] w-full items-center gap-1 pr-2 text-left text-[0.8125rem] hover:bg-accent/40', isCurrentSession(row.node.path) && 'bg-accent', sCursor === row.node.path && 'ring-1 ring-inset ring-ring/60')"
             :style="{ paddingLeft: `${row.depth * 12 + 8}px` }"
             @click="activateSession(row)"
             @contextmenu="sessionMenu($event, row)"
@@ -251,7 +251,7 @@ const isCurrent = (id: string, path: string) => {
     <p v-if="reposOpen && !store.wsRepos.length" class="px-3 pb-2 text-xs text-muted-foreground">{{ t("explorer.noRepo") }} <button type="button" class="underline" @click="store.showWorkspace()">{{ t("explorer.addRepo") }}</button></p>
     <div v-show="reposOpen" class="min-h-0 flex-1 overflow-y-auto pb-1">
       <div v-for="r in store.wsRepos" :key="r.id">
-        <div class="group flex h-[22px] items-center hover:bg-accent/40" @contextmenu="repoMenu($event, r.id)">
+        <div class="group flex h-[1.375rem] items-center hover:bg-accent/40" @contextmenu="repoMenu($event, r.id)">
           <button type="button" class="flex min-w-0 flex-1 items-center gap-0.5 pl-1.5 text-left text-[0.6875rem] font-semibold uppercase tracking-wide" @click="toggleRepo(r.id)">
             <ChevronRight :class="cn('size-3.5 shrink-0 transition-transform', openRepos.has(r.id) && 'rotate-90')" />
             <span class="truncate">{{ r.name }}</span>
@@ -271,7 +271,7 @@ const isCurrent = (id: string, path: string) => {
             role="treeitem"
             :aria-expanded="row.node.dir ? row.open : undefined"
             :title="row.node.path"
-            :class="cn('relative flex h-[22px] w-full items-center gap-1 pr-2 text-left text-[0.8125rem] hover:bg-accent/40', isCurrent(r.id, row.node.path) && 'bg-accent', cursor === key(r.id, row.node.path) && 'ring-1 ring-inset ring-ring/60')"
+            :class="cn('relative flex h-[1.375rem] w-full items-center gap-1 pr-2 text-left text-[0.8125rem] hover:bg-accent/40', isCurrent(r.id, row.node.path) && 'bg-accent', cursor === key(r.id, row.node.path) && 'ring-1 ring-inset ring-ring/60')"
             :style="{ paddingLeft: `${row.depth * 12 + 8}px` }"
             @click="activate(r.id, row)"
             @contextmenu="rowMenu($event, r.id, row)"

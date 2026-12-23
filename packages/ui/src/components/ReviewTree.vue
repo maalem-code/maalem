@@ -86,7 +86,7 @@ const letter = (path: string) => ({ added: "A", deleted: "D", renamed: "R", modi
         role="treeitem"
         :aria-expanded="r.node.dir ? r.open : undefined"
         :title="r.node.path"
-        class="relative flex h-[22px] w-full items-center gap-1 pr-2 text-left hover:bg-accent/40"
+        class="relative flex h-[1.375rem] w-full items-center gap-1 pr-2 text-left hover:bg-accent/40"
         :style="{ paddingLeft: `${r.depth * 12 + 8}px` }"
         @click="click(r)"
       >
