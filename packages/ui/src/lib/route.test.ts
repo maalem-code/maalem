@@ -26,12 +26,17 @@ describe("routeFromStats", () => {
     ...(how === "transport" ? [{ type: "transport", id: "t", selectedCandidatePairId: "p" }] : []),
   ];
   test("two host candidates are the same LAN", () => expect(routeFromStats(stats("host", "host"))?.kind).toBe("lan"));
+  test("the candidates in use are reported, with the transport when known", () => {
+    expect(routeFromStats(stats("host", "relay"))?.candidates).toEqual({ local: "host", remote: "relay" });
+    const withProtocol = stats("srflx", "srflx").map((s) => (s.id === "l" ? { ...s, protocol: "udp" } : s));
+    expect(routeFromStats(withProtocol)?.candidates).toEqual({ local: "srflx", remote: "srflx", protocol: "udp" });
+  });
   test("a server-reflexive or peer-reflexive candidate crosses the Internet", () => {
     expect(routeFromStats(stats("host", "srflx"))?.kind).toBe("internet");
     expect(routeFromStats(stats("prflx", "host", "nominated"))?.kind).toBe("internet");
   });
   test("a TURN candidate on either side is a relay", () => {
-    expect(routeFromStats(stats("relay", "srflx"))).toEqual({ kind: "relay", via: "turn", secure: true });
+    expect(routeFromStats(stats("relay", "srflx"))).toMatchObject({ kind: "relay", via: "turn", secure: true });
     expect(routeFromStats(stats("host", "relay"))?.kind).toBe("relay");
   });
   test("nothing chosen yet", () => expect(routeFromStats([{ type: "candidate-pair", id: "p", state: "in-progress" }])).toBeUndefined());

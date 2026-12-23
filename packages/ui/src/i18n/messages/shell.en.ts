@@ -272,6 +272,8 @@ export const shellEn: typeof shellFr = {
     tipDirect: "Messages go straight between this page and the machine, encrypted.",
     tipSecure: "Encrypted connection (HTTPS).",
     tipInsecure: "Plain HTTP: the token and the messages travel in clear on this network.",
+    tipCandidates: "WebRTC path: you = {local}, the machine = {remote} ({protocol}).",
+    cand: { host: "local address", srflx: "public address (STUN)", prflx: "discovered public address", relay: "TURN relay" },
     tipDown: "The connection is down, retrying.",
   },
   app: {

@@ -270,6 +270,8 @@ export const shellFr = {
     tipDirect: "Les messages passent directement entre cette page et la machine, chiffrés.",
     tipSecure: "Connexion chiffrée (HTTPS).",
     tipInsecure: "Connexion en HTTP : le jeton et les messages circulent en clair sur ce réseau.",
+    tipCandidates: "Chemin WebRTC : vous = {local}, la machine = {remote} ({protocol}).",
+    cand: { host: "adresse locale", srflx: "adresse publique (STUN)", prflx: "adresse publique découverte", relay: "relais TURN" },
     tipDown: "La connexion est coupée, nouvelle tentative en cours.",
   },
   app: {

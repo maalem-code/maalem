@@ -12,6 +12,8 @@ export interface Route {
   via: RouteVia;
   /** Whether the traffic is encrypted on the way (HTTPS, or WebRTC which always is). */
   secure: boolean;
+  /** For a WebRTC path: the kind of candidate each end uses (host, srflx, prflx, relay) and the transport, to see why no direct path opened. */
+  candidates?: { local: string; remote: string; protocol?: string };
 }
 
 const v4 = (h: string) => {
@@ -50,6 +52,7 @@ export interface IceStat {
   localCandidateId?: string;
   remoteCandidateId?: string;
   candidateType?: string;
+  protocol?: string;
 }
 
 /** The path a WebRTC connection ended up on, from `RTCPeerConnection.getStats()`: host to host is one LAN, a TURN candidate is a relay, anything else crosses the Internet. */
@@ -62,7 +65,9 @@ export function routeFromStats(stats: Iterable<IceStat>): Route | undefined {
   const local = byId.get(pair.localCandidateId)?.candidateType;
   const remote = byId.get(pair.remoteCandidateId)?.candidateType;
   if (!local || !remote) return undefined;
-  if (local === "relay" || remote === "relay") return { kind: "relay", via: "turn", secure: true };
-  if (local === "host" && remote === "host") return { kind: "lan", via: "direct", secure: true };
-  return { kind: "internet", via: "direct", secure: true };
+  const protocol = byId.get(pair.localCandidateId)?.protocol;
+  const candidates = { local, remote, ...(protocol ? { protocol } : {}) };
+  if (local === "relay" || remote === "relay") return { kind: "relay", via: "turn", secure: true, candidates };
+  if (local === "host" && remote === "host") return { kind: "lan", via: "direct", secure: true, candidates };
+  return { kind: "internet", via: "direct", secure: true, candidates };
 }

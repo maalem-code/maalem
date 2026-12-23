@@ -178,6 +178,6 @@ describe("route", () => {
       ].forEach(cb),
     });
     pc().dc.onopen?.();
-    expect(await s.route()).toEqual({ kind: "internet", via: "direct", secure: true });
+    expect(await s.route()).toEqual({ kind: "internet", via: "direct", secure: true, candidates: { local: "host", remote: "srflx" } });
   });
 });

@@ -24,7 +24,9 @@ const title = computed(() => {
   if (!r) return t("statusBar.connecting");
   const how = r.via === "turn" ? t("statusBar.tipTurn", { name }) : r.via === "frames" ? t("statusBar.tipFrames", { name }) : r.kind === "lan" ? t("statusBar.tipLan", { name }) : t("statusBar.tipInternet", { name });
   const secure = r.via === "http" ? (r.secure ? t("statusBar.tipSecure") : t("statusBar.tipInsecure")) : r.via === "direct" ? t("statusBar.tipDirect") : "";
-  return [how, secure, up.value ? "" : t("statusBar.tipDown")].filter(Boolean).join("\n");
+  const c = r.candidates;
+  const detail = c ? t("statusBar.tipCandidates", { local: t(`statusBar.cand.${c.local}`, c.local), remote: t(`statusBar.cand.${c.remote}`, c.remote), protocol: (c.protocol ?? "?").toUpperCase() }) : "";
+  return [how, secure, detail, up.value ? "" : t("statusBar.tipDown")].filter(Boolean).join("\n");
 });
 </script>
 
