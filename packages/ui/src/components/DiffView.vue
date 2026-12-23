@@ -119,7 +119,7 @@ function need(path: string) {
 watch(state, () => { for (const f of files.value) if (needed.has(key(f.path))) store.loadSessionFile(store.selectedId!, f.path); });
 const contentOf = (path: string) => {
   const c = store.selectedId ? store.sessionFile(store.selectedId, path) : null;
-  return c && !c.binary && !c.truncated ? c.content : undefined;
+  return c ? (c.binary || c.truncated ? "" : c.content) : undefined; // "": too large to unfold
 };
 </script>
 

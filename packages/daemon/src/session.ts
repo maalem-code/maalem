@@ -92,7 +92,7 @@ export class Session {
   private deleted = false;
   private resuming?: Promise<void>;
 
-  private readonly files: WorktreeFiles;
+  private files: WorktreeFiles;
 
   /** The daemon is about to bring this session back (it does so one by one): a stop before its turn must not make it forget. */
   resumeDue = false;
@@ -122,6 +122,7 @@ export class Session {
     }));
     this.cwd = row.cwd ?? row.worktree_dir;
     this.files = new WorktreeFiles(this.mounts, this.cwd);
+    this.readFrom((this.events.find((e) => e.kind === "adopted")?.data as { reviewFrom?: Record<string, string> } | undefined)?.reviewFrom);
   }
 
   /**
@@ -135,13 +136,15 @@ export class Session {
     const multi = repos.length > 1;
     const sessionDir = path.join(store.dataDir, "sessions", id);
     const made: Mount[] = [];
+    const reviewFrom: Record<string, string> = {};
     try {
       for (const r of repos) {
         const wt = await createWorktree(r.path, id, multi ? path.join(sessionDir, r.name) : undefined);
-        // an adopted session comes with work its branch already holds: its review starts where the branch left the default one, not at the import
+        // an adopted session comes with work its branch already holds: its review starts where the branch left the default one. Only the
+        // review: what there is to deliver is still counted from the import (`base`)
         if (adopt) {
           const { base } = await baseOf(wt.dir);
-          if (base !== "HEAD") wt.base = base;
+          if (base !== "HEAD" && base !== wt.base) reviewFrom[r.name] = base;
         }
         made.push({ ...wt, name: r.name, repoId: r.id });
       }
@@ -195,7 +198,8 @@ export class Session {
     }
     const s = new Session(store, services, { row, events: [] });
     if (adopt) {
-      s.emit("adopted", { agent: agentId, externalId: adopt });
+      s.emit("adopted", { agent: agentId, externalId: adopt, ...(Object.keys(reviewFrom).length ? { reviewFrom } : {}) });
+      s.readFrom(reviewFrom);
       // what was said before: a failure here costs the reading, not the session
       const past = await services.agentFor(agentId)?.history?.open?.(adopt).catch((e) => void console.warn(`[${id}] the past conversation could not be read: ${errMsg(e)}`));
       if (past?.events.length) s.emit("imported", { entries: past.events, earlier: past.earlier });
@@ -302,6 +306,11 @@ export class Session {
   private continueCommand(): string | undefined {
     if (!this.acpSessionId || turnRunning(this.state, this.turnClaimed) || !this.events.some((e) => e.kind === "user_prompt" || e.kind === "adopted")) return undefined;
     return this.services.agentFor(this.agentId)?.history?.continueCommand?.(this.acpSessionId, this.cwd);
+  }
+
+  /** Browse and review from other commits than the ones the branches started at (by mount name). */
+  private readFrom(from: Record<string, string> | undefined): void {
+    if (from && Object.keys(from).length) this.files = new WorktreeFiles(this.mounts.map((m) => ({ ...m, base: from[m.name] ?? m.base })), this.cwd);
   }
 
   summary(): SessionSummary {

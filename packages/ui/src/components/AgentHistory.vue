@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import SelectMenu from "./SelectMenu.vue";
 import PageShell from "./PageShell.vue";
 import type { ExternalSession, LinkKind } from "@maalem/protocol";
 import { LINK_KINDS } from "@maalem/protocol";
@@ -65,7 +66,7 @@ const otherEnd = (l: ReturnType<typeof linksOf>[number]) => (l.from.kind === "ma
 <template>
   <PageShell wide :title="t('claudeSessions.title', { agent: agentLabel })">
     <template #actions>
-      <select v-if="withHistory.length > 1" v-model="store.historyAgent" class="h-8 rounded-md border bg-background px-2 text-xs" :aria-label="t('claudeSessions.agentLabel')"><option v-for="a in withHistory" :key="a.id" :value="a.id">{{ a.label }}</option></select>
+      <SelectMenu v-if="withHistory.length > 1" v-model="store.historyAgent" :label="t('claudeSessions.agentLabel')" :options="withHistory.map((a) => ({ value: a.id, label: a.label }))" />
       <Button v-if="store.isAdmin" size="sm" variant="outline" class="h-8" :disabled="data?.loading" @click="store.loadHistory(AGENT)"><RefreshCw :class="cn('size-3.5', data?.loading && 'animate-spin')" /> {{ t("claudeSessions.refresh") }}</Button>
     </template>
 
@@ -133,8 +134,8 @@ const otherEnd = (l: ReturnType<typeof linksOf>[number]) => (l.from.kind === "ma
             <form v-else-if="open?.id === s.id && open.mode === 'link'" class="mt-2 flex flex-wrap items-center gap-2 rounded-md border bg-muted/30 p-2.5 text-sm" @submit.prevent="doLink(s)">
               <p v-if="!store.wsSessions.length" class="text-muted-foreground">{{ t("claudeSessions.noMaalemSession") }}</p>
               <template v-else>
-                <select v-model="linkTo" class="h-8 min-w-0 flex-1 rounded-md border bg-background px-2 text-xs" :aria-label="t('claudeSessions.maalemSession')"><option v-for="x in store.wsSessions.filter((y) => !y.reviewOf)" :key="x.id" :value="x.id">{{ store.sessionLabel(x.id) }}</option></select>
-                <select v-model="linkKind" class="h-8 rounded-md border bg-background px-2 text-xs" :aria-label="t('claudeSessions.kindLabel')"><option v-for="k in LINK_KINDS" :key="k" :value="k">{{ t("claudeSessions.kindThisClaude", { kind: kindName(k) }) }}</option></select>
+                <SelectMenu v-model="linkTo" class="flex-1" :label="t('claudeSessions.maalemSession')" :options="store.wsSessions.filter((y) => !y.reviewOf).map((x) => ({ value: x.id, label: store.sessionLabel(x.id) }))" />
+                <SelectMenu :model-value="linkKind" :label="t('claudeSessions.kindLabel')" :options="LINK_KINDS.map((k) => ({ value: k, label: t('claudeSessions.kindThisClaude', { kind: kindName(k) }) }))" @update:model-value="linkKind = $event as LinkKind" />
                 <Button type="submit" size="sm" :disabled="!linkTo">{{ t("claudeSessions.relate") }}</Button>
               </template>
             </form>

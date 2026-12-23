@@ -29,6 +29,13 @@ describe("diffRows", () => {
     expect(show(diffRows(file, undefined, { o12: { top: 5, bottom: 0 } })).filter((r) => r.startsWith("["))).toEqual(["[8↑]", "[19↑↓]", "[4↑↓]", "[?↓]"]);
     expect(show(diffRows(file, content.map((l) => (l === "TEN" ? "ELEVEN" : l)), {})).filter((r) => r.startsWith("["))).toEqual(["[8]", "[19]", "[4]"]);
   });
+  it("a file too large to read keeps its gaps, closed", () => {
+    expect(show(diffRows(file, [""], {})).filter((r) => r.startsWith("["))).toEqual(["[8]", "[19]", "[4]", "[?]"]);
+  });
+  it("a checkout with Windows line ends still unfolds", () => {
+    const rows = show(diffRows(file, content.map((l) => (l ? `${l}\r` : l)), { o1: { top: 2, bottom: 0 } }));
+    expect(rows.slice(0, 2)).toEqual(["1:1 l1", "2:2 l2"]);
+  });
   it("a new or deleted file is whole", () => {
     const added = parseDiff("diff --git a/y b/y\nnew file mode 100644\n--- /dev/null\n+++ b/y\n@@ -0,0 +1,2 @@\n+a\n+b\n")[0]!;
     expect(show(diffRows(added, undefined, {}))).toEqual([":1 a", ":2 b"]);

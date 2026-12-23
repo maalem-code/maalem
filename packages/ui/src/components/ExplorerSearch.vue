@@ -111,7 +111,7 @@ defineExpose({ clear: () => (query.value = ""), active });
 
 <template>
   <div class="flex min-h-0 flex-col">
-    <div class="shrink-0 space-y-1 border-b px-2 py-1.5">
+    <div class="shrink-0 space-y-1 pb-1.5 pl-[26px] pr-3">
       <div class="relative">
         <input
           v-model="query"
@@ -127,7 +127,7 @@ defineExpose({ clear: () => (query.value = ""), active });
           <button type="button" :class="toggleBtn(regex)" :title="t('explorerSearch.regex')" :aria-label="t('explorerSearch.regex')" :aria-pressed="regex" @click="regex = !regex"><Regex class="size-3.5" /></button>
         </div>
       </div>
-      <button type="button" class="flex items-center gap-1 text-[0.6875rem] text-muted-foreground hover:text-foreground" :aria-expanded="details" @click="details = !details"><Ellipsis class="size-3.5" />{{ t("explorerSearch.includeExclude") }}</button>
+      <button v-if="query || details" type="button" class="flex items-center gap-1 text-[0.6875rem] text-muted-foreground hover:text-foreground" :aria-expanded="details" @click="details = !details"><Ellipsis class="size-3.5" />{{ t("explorerSearch.includeExclude") }}</button>
       <template v-if="details">
         <input v-model="include" class="h-7 w-full rounded-md border bg-background px-2 text-xs" :placeholder="t('explorerSearch.includePlaceholder')" :aria-label="t('explorerSearch.includeLabel')" />
         <input v-model="exclude" class="h-7 w-full rounded-md border bg-background px-2 text-xs" :placeholder="t('explorerSearch.excludePlaceholder')" :aria-label="t('explorerSearch.excludeLabel')" />

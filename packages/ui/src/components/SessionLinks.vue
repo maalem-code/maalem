@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import SelectMenu from "./SelectMenu.vue";
 import type { LinkKind } from "@maalem/protocol";
 import { LINK_KINDS } from "@maalem/protocol";
 import { ArrowRightLeft, Link2, X } from "@lucide/vue";
@@ -52,8 +53,8 @@ function add() {
     </ul>
     <p class="mt-1 text-muted-foreground">{{ t("sessionLinks.peers") }}</p>
     <form v-if="others.length" class="mt-2 flex flex-wrap items-center gap-2" @submit.prevent="add">
-      <select v-model="kind" class="h-7 rounded-md border bg-background px-1.5" :aria-label="t('sessionLinks.kindLabel')"><option v-for="k in LINK_KINDS" :key="k" :value="k">{{ kindName(k) }}</option></select>
-      <select v-model="to" class="h-7 min-w-0 flex-1 rounded-md border bg-background px-1.5" :aria-label="t('sessionLinks.otherSession')"><option v-for="s in others" :key="s.id" :value="s.id">{{ store.sessionLabel(s.id) }}</option></select>
+      <SelectMenu :model-value="kind" class="h-7" :label="t('sessionLinks.kindLabel')" :options="LINK_KINDS.map((k) => ({ value: k, label: kindName(k) }))" @update:model-value="kind = $event as typeof kind" />
+      <SelectMenu v-model="to" class="h-7 flex-1" :label="t('sessionLinks.otherSession')" :options="others.map((s) => ({ value: s.id, label: store.sessionLabel(s.id) }))" />
       <Button type="submit" size="sm" variant="outline" class="h-7">{{ t("sessionLinks.link") }}</Button>
     </form>
   </section>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import SelectMenu from "@/components/SelectMenu.vue";
 import { ArrowLeft, Circle, Globe, Home, Keyboard, Play, Power, Square, Terminal, Volume1, Volume2 } from "@lucide/vue";
 import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from "vue";
 import type { UiApi } from "@maalem/ext-api";
@@ -165,9 +166,7 @@ const kb = (n: number) => (n > 1e6 ? t("androidPanel.sizeMb", { n: (n / 1e6).toF
     <div v-else class="flex min-h-0 flex-1 flex-col gap-2">
       <!-- device bar: device, emulators, APK -->
       <div class="flex flex-wrap items-center gap-x-3 gap-y-1 border-b pb-2 text-xs">
-        <select v-if="status.devices.length" v-model="serial" :title="t('androidPanel.device')" class="h-7 rounded-md border bg-background px-2 text-xs">
-          <option v-for="d in status.devices" :key="d.serial" :value="d.serial">{{ d.avd ?? d.model ?? d.serial }} · {{ d.booted ? t("androidPanel.ready") : d.state }}</option>
-        </select>
+        <SelectMenu v-if="status.devices.length" v-model="serial" class="h-7" :label="t('androidPanel.device')" :options="status.devices.map((d) => ({ value: d.serial, label: `${d.avd ?? d.model ?? d.serial} · ${d.booted ? t('androidPanel.ready') : d.state}` }))" />
         <span v-else class="text-muted-foreground">{{ t("androidPanel.noDevice") }}</span>
         <ul class="flex flex-wrap items-center gap-2">
           <li v-for="a in status.avds" :key="a" class="flex items-center gap-1.5">
@@ -179,10 +178,7 @@ const kb = (n: number) => (n > 1e6 ? t("androidPanel.sizeMb", { n: (n / 1e6).toF
           <li v-if="!status.avds.length" class="text-muted-foreground"><i18n-t keypath="androidPanel.noAvd" tag="span"><template #tool><code>avdmanager</code></template></i18n-t></li>
         </ul>
         <div v-if="device?.booted" class="ml-auto flex min-w-0 items-center gap-1">
-          <select v-model="apkPath" :disabled="!apks.length" :title="t('androidPanel.apkTitle')" class="h-7 min-w-0 max-w-64 rounded-md border bg-background px-2 text-xs" @focus="findApks()">
-            <option v-if="!apks.length" value="">{{ t("androidPanel.noApk") }}</option>
-            <option v-for="a in apks" :key="a.path" :value="a.path">{{ a.path.split("/").slice(-3).join("/") }} ({{ kb(a.size) }})</option>
-          </select>
+          <SelectMenu v-model="apkPath" class="h-7 max-w-64" :label="t('androidPanel.apkTitle')" :placeholder="t('androidPanel.noApk')" :options="apks.map((a) => ({ value: a.path, label: `${a.path.split('/').slice(-3).join('/')} (${kb(a.size)})` }))" @pointerenter="findApks()" @focus="findApks()" />
           <Button size="sm" variant="outline" class="h-7 px-2" :disabled="!apkPath" @click="install(device!.serial, apkPath)">{{ t("androidPanel.install") }}</Button>
         </div>
       </div>

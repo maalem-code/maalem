@@ -8,14 +8,16 @@ const { t } = useI18n();
 const props = defineProps<{ file: { path: string; content?: string; truncated?: boolean; binary?: boolean } | null; badge?: string; reveal?: { line: number; n: number } }>();
 const root = ref<HTMLElement | null>(null);
 const flash = ref(0);
+let revealed = 0;
 // bring a searched line into view once the file is on screen (it may still be loading)
 watch(
-  () => [props.reveal?.n, props.file?.content != null] as const,
-  async ([n, ready]) => {
-    if (!n || !ready || !props.reveal) return;
+  () => (props.file?.content != null ? props.reveal?.n : undefined),
+  async (n) => {
+    if (!n || n === revealed || !props.reveal) return; // a file read again stays where the person is
     await nextTick();
     const el = root.value?.querySelector<HTMLElement>(`[data-line="${props.reveal.line}"]`);
     if (!el) return;
+    revealed = n;
     el.scrollIntoView({ block: "center" });
     flash.value = props.reveal.line;
     setTimeout(() => flash.value === props.reveal?.line && (flash.value = 0), 2500);

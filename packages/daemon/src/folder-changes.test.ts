@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { folderChanges, folderDiff, foldersFor, isWorktree } from "./folder-changes.js";
+import { baseOf, folderChanges, folderDiff, foldersFor, isWorktree } from "./folder-changes.js";
 
 const root = realpathSync(mkdtempSync(path.join(tmpdir(), "maalem-folders-")));
 const dir = (n: string) => path.join(root, n);
@@ -62,6 +62,31 @@ describe("folderChanges", () => {
   });
   test("a folder that is not a repository says so", async () => {
     expect((await folderChanges({ id: "x", name: "x", dir: root })).error).toBeTruthy();
+  });
+});
+
+describe("baseOf", () => {
+  test("a shared branch counts for what was cut from it, not for what was merged into it", async () => {
+    mkdirSync(dir("dev"));
+    git("dev", "init", "-q", "-b", "main");
+    git("dev", "config", "user.email", "t@example.test");
+    git("dev", "config", "user.name", "t");
+    const commit = (m: string) => { git("dev", "commit", "-q", "--allow-empty", "-m", m); return git("dev", "rev-parse", "HEAD").trim(); };
+    const shared = (name: string) => git("dev", "update-ref", `refs/remotes/origin/${name}`, "HEAD");
+    const main = commit("main");
+    shared("main");
+    git("dev", "switch", "-qc", "develop");
+    const develop = commit("on develop");
+    shared("develop");
+    expect((await baseOf(dir("dev"))).base).toBe(develop); // develop itself: nothing of its own
+    git("dev", "switch", "-qc", "feat");
+    commit("work");
+    expect(await baseOf(dir("dev"))).toEqual({ base: develop, against: "origin/develop" });
+    git("dev", "switch", "-q", "develop");
+    git("dev", "merge", "-q", "--no-ff", "-m", "merge feat", "feat");
+    shared("develop");
+    git("dev", "switch", "-q", "feat");
+    expect(await baseOf(dir("dev"))).toEqual({ base: main, against: "origin/main" }); // merged there, not on main yet
   });
 });
 

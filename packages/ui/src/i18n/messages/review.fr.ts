@@ -8,6 +8,7 @@ export const reviewFr = {
     open: "Afficher ces lignes",
   },
   explorer: {
+    repo: "Dépôt",
     addRepoLine: "Ajouter un dépôt",
     worktree: "Worktree | Worktrees",
     worktreeTitle: "Une copie séparée du dépôt, sur sa propre branche.",
@@ -94,6 +95,7 @@ export const reviewFr = {
     allShown: "Aucune autre vue à afficher",
   },
   contextMenu: {
+    filter: "Filtrer",
     copied: "Copié",
     copyFailed: "Copie impossible",
   },

@@ -95,7 +95,6 @@ export const shellEn: typeof shellFr = {
     noneYet: "No workspace exists yet: ask an administrator to create one.",
   },
   workspaceSelect: {
-    actions: "Workspace actions",
     label: "Workspace",
     openInWindow: "Open this workspace in a new window",
     new: "New workspace",

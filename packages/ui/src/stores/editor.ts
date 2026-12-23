@@ -39,13 +39,20 @@ export const useEditor = defineStore("editor", () => {
   /** A line to bring into view in a file tab (from a search hit). `n` makes asking twice for the same line work. */
   const reveal = ref<{ scope: "repo" | "session"; owner: string; path: string; line: number; n: number } | null>(null);
   let revealCount = 0;
+  /** Opened for itself this time, not for a line found in it. */
+  const forget = (scope: "repo" | "session", owner: string, path: string) => {
+    const r = reveal.value;
+    if (r?.scope === scope && r.owner === owner && r.path === path) reveal.value = null;
+  };
   const openRepoFile = (repoId: string, path: string, line?: number) => {
     open({ kind: "file", scope: "repo", owner: repoId, path });
     if (line) reveal.value = { scope: "repo", owner: repoId, path, line, n: ++revealCount };
+    else forget("repo", repoId, path);
   };
   const openSessionFile = (sessionId: string, path: string, line?: number) => {
     open({ kind: "file", scope: "session", owner: sessionId, path });
     if (line) reveal.value = { scope: "session", owner: sessionId, path, line, n: ++revealCount };
+    else forget("session", sessionId, path);
   };
 
   return {

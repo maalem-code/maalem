@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import SelectMenu from "@/components/SelectMenu.vue";
 import { Copy, GitBranch, GitCommitHorizontal, RefreshCw } from "@lucide/vue";
 import type { UiApi } from "@maalem/ext-api";
 import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, reactive, ref, watch } from "vue";
@@ -43,6 +44,8 @@ const diffFiles = ref<DiffFile[]>([]);
 const diffTruncated = ref(false);
 const diffTokens = reactive<Record<string, (ThemedToken[] | null)[]>>({});
 const allFiles = ref<string[]>([]);
+/** What blame can show: the files the commit changed, then the others. */
+const blameFiles = computed(() => [...new Set([...(detail.value?.files.map((f) => f.path) ?? []), ...allFiles.value])]);
 const blame = ref<BlameLine[]>([]);
 const blameTokens = ref<(ThemedToken[] | null)[]>([]);
 const blameTruncated = ref(false);
@@ -189,9 +192,7 @@ const blameStart = (i: number) => i === 0 || blame.value[i]!.hash !== blame.valu
     <!-- repository, remote, refresh -->
     <div class="flex flex-wrap items-center gap-2 border-b px-3 py-2">
       <GitBranch class="size-4 text-muted-foreground" />
-      <select v-model="repoId" class="h-7 rounded-md border bg-background px-2 text-xs" :disabled="!repos.length">
-        <option v-for="r in repos" :key="r.id" :value="r.id">{{ r.name }}</option>
-      </select>
+      <SelectMenu v-model="repoId" class="h-7" :options="repos.map((r) => ({ value: r.id, label: r.name }))" />
       <span v-for="u in remoteUrls" :key="u" class="max-w-[28rem] truncate font-mono text-[0.6875rem] text-muted-foreground" :title="u">{{ u }}</span>
       <span v-if="repoId && !remoteUrls.length && !loading" class="text-[0.6875rem] text-muted-foreground">{{ t("gitPanel.noRemote") }}</span>
       <span class="ml-auto text-[0.6875rem] text-muted-foreground">{{ t("gitPanel.commitCount", { count: commits.length, plus: hasMore ? "+" : "" }, commits.length) }} · {{ t("gitPanel.autoUpdated") }}</span>
@@ -249,10 +250,7 @@ const blameStart = (i: number) => i === 0 || blame.value[i]!.hash !== blame.valu
             <div class="mt-2 flex flex-wrap items-center gap-1">
               <Button size="sm" :variant="mode === 'diff' ? 'secondary' : 'ghost'" class="h-7" @click="setMode('diff')">Diff</Button>
               <Button size="sm" :variant="mode === 'blame' ? 'secondary' : 'ghost'" class="h-7" @click="setMode('blame')">Blame</Button>
-              <select v-if="mode === 'blame'" :value="activeFile ?? ''" class="h-7 min-w-0 max-w-[24rem] flex-1 rounded-md border bg-background px-2 font-mono text-xs" @change="pickFile(($event.target as HTMLSelectElement).value)">
-                <optgroup :label="t('gitPanel.changedByCommit')"><option v-for="f in detail?.files ?? []" :key="f.path" :value="f.path">{{ f.path }}</option></optgroup>
-                <optgroup v-if="allFiles.length" :label="t('gitPanel.allFiles')"><option v-for="f in allFiles" :key="'a' + f" :value="f">{{ f }}</option></optgroup>
-              </select>
+              <SelectMenu v-if="mode === 'blame'" :model-value="activeFile ?? ''" class="h-7 max-w-[24rem] flex-1 font-mono" :options="blameFiles.map((f) => ({ value: f, label: f }))" @update:model-value="pickFile($event)" />
             </div>
           </div>
 

@@ -31,7 +31,8 @@ export interface RuleNote {
  */
 export interface EventPayloads {
   // ---- the agent process and the session itself
-  adopted: { agent: string; externalId: string };
+  /** `reviewFrom`: by repository, the commit its review starts at when the branch already held work. */
+  adopted: { agent: string; externalId: string; reviewFrom?: Record<string, string> };
   /** The conversation an adopted session had before, for people to read. One event that wraps it, so that no other reader (usage, audit, queue…) takes it for what happened here. */
   imported: { entries: SessionEvent[]; earlier: number };
   worktree: { cwd: string; mounts: { name: string; dir: string; branch: string; base: string }[] };

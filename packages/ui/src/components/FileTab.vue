@@ -3,7 +3,7 @@ import { FoldVertical, UnfoldVertical } from "@lucide/vue";
 import { DEFAULT_AGENT } from "@maalem/protocol";
 import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import { fileDiffOf } from "@/lib/diff";
+import { fileDiffOf, parseDiff } from "@/lib/diff";
 import FileDiffView from "./FileDiffView.vue";
 import FileViewer from "./FileViewer.vue";
 import { useEditor } from "@/stores/editor";
@@ -26,6 +26,9 @@ watch(
   () => (props.scope === "session" ? store.diffs[props.owner] : null),
   (d) => d && load(),
 );
+
+// a repository's file: when its listing was read again
+watch(() => (props.scope === "repo" ? store.repoFiles[props.owner] : null), (l, before) => l && before && load());
 
 const file = computed(() => {
   const c = props.scope === "repo" ? store.repoFile(props.owner, props.path) : store.sessionFile(props.owner, props.path);
@@ -53,9 +56,10 @@ watch(
 );
 const all = ref(false);
 watch(() => [props.scope, props.owner, props.path], () => (all.value = false));
-const content = computed(() => { const f = file.value as { content?: string; truncated?: boolean; binary?: boolean }; return f.truncated || f.binary ? undefined : f.content; });
+const content = computed(() => { const f = file.value as { content?: string; truncated?: boolean; binary?: boolean }; return f.truncated || f.binary ? "" : f.content; }); // "": it can be read no further, the folds stay closed
 // a search result points at a line of the file, which may not have changed: the file itself then
-const asFile = computed(() => !diff.value || !!reveal.value);
+// (nor for a change without lines: renamed, emptied, binary)
+const asFile = computed(() => !!reveal.value || !parseDiff(diff.value)[0]?.lines.length);
 </script>
 
 <template>

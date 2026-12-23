@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import SelectMenu from "@/components/SelectMenu.vue";
 import { ExternalLink, GitMerge, GitPullRequest, MessageSquarePlus, RefreshCw } from "@lucide/vue";
 import type { UiApi } from "@maalem/ext-api";
 import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, reactive, ref, watch } from "vue";
@@ -187,9 +188,7 @@ const lineTarget = (l: { type: string; oldNo?: number; newNo?: number }): { side
     <div class="flex flex-wrap items-center gap-2 border-b px-3 py-2">
       <GitPullRequest class="size-4 text-muted-foreground" />
       <button v-for="r in repos" :key="r.id" type="button" :class="cn('h-7 rounded-md border px-2 text-xs', r.id === repoId ? 'bg-accent font-medium' : 'text-muted-foreground hover:bg-accent/50')" :aria-pressed="r.id === repoId" @click="choose(r.id)">{{ r.name }}<span v-if="counts[r.id] !== undefined" class="ml-1.5 tabular-nums">{{ counts[r.id] }}</span></button>
-      <select v-model="state" class="h-7 rounded-md border bg-background px-2 text-xs">
-        <option value="open">{{ t("forgePanel.filterOpen") }}</option><option value="closed">{{ t("forgePanel.filterClosed") }}</option><option value="all">{{ t("forgePanel.filterAll") }}</option>
-      </select>
+      <SelectMenu :model-value="state" class="h-7" :options="[{ value: 'open', label: t('forgePanel.filterOpen') }, { value: 'closed', label: t('forgePanel.filterClosed') }, { value: 'all', label: t('forgePanel.filterAll') }]" @update:model-value="state = $event as typeof state" />
       <span class="ml-auto text-[0.6875rem] text-muted-foreground" :title="t('forgePanel.accountHint')">{{ t("forgePanel.accountNote") }}</span>
       <Button size="sm" variant="ghost" class="h-7 px-2" :title="t('forgePanel.refresh')" @click="loadList"><RefreshCw :class="cn('size-3.5', loading && 'animate-spin')" /></Button>
     </div>
@@ -272,7 +271,7 @@ const lineTarget = (l: { type: string; oldNo?: number; newNo?: number }): { side
                   <Button v-if="caps.requestChanges" size="sm" variant="secondary" :disabled="busy || !text.trim()" @click="review('request_changes')">{{ t("forgePanel.requestChanges") }}</Button>
                   <span class="ml-auto" />
                   <template v-if="canAdmin">
-                    <select v-model="method" class="h-8 rounded-md border bg-background px-2 text-xs"><option v-for="m in caps.mergeMethods" :key="m" :value="m">{{ m }}</option></select>
+                    <SelectMenu :model-value="method" :options="caps.mergeMethods.map((m) => ({ value: m, label: m }))" @update:model-value="method = $event as MergeMethod" />
                     <Button size="sm" :disabled="busy || pr.mergeable === false" @click="merge"><GitMerge class="size-4" /> {{ t("forgePanel.merge") }}</Button>
                     <Button size="sm" variant="ghost" class="text-red-400" :disabled="busy" @click="close">{{ t("forgePanel.close") }}</Button>
                   </template>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import SelectMenu from "./SelectMenu.vue";
 import PageShell from "./PageShell.vue";
 import AgentSelect from "./AgentSelect.vue";
 import { FolderGit2, FolderOpen, Plus, Trash2, X } from "@lucide/vue";
@@ -71,7 +72,7 @@ function togglePreview(key: string) {
 <template>
   <PageShell v-if="ws">
     <template #title>
-      <Input v-model="name" class="h-8 min-w-0 flex-1 border-transparent bg-transparent px-1 text-base font-semibold shadow-none hover:border-input focus-visible:border-input" :disabled="!store.isAdmin" @blur="rename" @keydown.enter="($event.target as HTMLInputElement).blur()" />
+      <Input v-model="name" class="-ml-2 h-8 min-w-0 max-w-md flex-1 border-transparent bg-transparent px-2 text-base font-semibold shadow-none dark:bg-transparent hover:border-input focus-visible:border-input" :disabled="!store.isAdmin" @blur="rename" @keydown.enter="($event.target as HTMLInputElement).blur()" />
     </template>
     <FolderPicker v-if="picking" @pick="picked" @close="picking = false" />
 
@@ -140,9 +141,9 @@ function togglePreview(key: string) {
         </ul>
         <p v-else class="text-xs text-muted-foreground">{{ t("workspaceView.noRules") }}</p>
         <form v-if="store.isAdmin" class="flex flex-wrap items-center gap-2 text-sm" @submit.prevent="addRule">
-          <select v-model="rule.action" class="h-8 rounded-md border bg-background px-2" :aria-label="t('workspaceView.actionLabel')"><option value="allow">{{ t("workspaceView.allow") }}</option><option value="ask">{{ t("workspaceView.ask") }}</option><option value="deny">{{ t("workspaceView.deny") }}</option></select>
-          <select v-model="rule.tool" class="h-8 rounded-md border bg-background px-2" :aria-label="t('workspaceView.toolLabel')"><option v-for="k in ['*', ...TOOL_KINDS]" :key="k" :value="k">{{ toolLabel(k as ToolKind) }}</option></select>
-          <select v-model="rule.scope" class="h-8 rounded-md border bg-background px-2" :aria-label="t('workspaceView.scopeLabel')"><option value="worktree">{{ t("workspaceView.scopeWorktree") }}</option><option value="any">{{ t("workspaceView.scopeAny") }}</option></select>
+          <SelectMenu :model-value="rule.action" class="text-sm" :label="t('workspaceView.actionLabel')" :options="(['allow', 'ask', 'deny'] as const).map((a) => ({ value: a, label: t(`workspaceView.${a}`) }))" @update:model-value="rule.action = $event as typeof rule.action" />
+          <SelectMenu :model-value="rule.tool" class="text-sm" :label="t('workspaceView.toolLabel')" :options="['*', ...TOOL_KINDS].map((k) => ({ value: k, label: toolLabel(k as ToolKind) }))" @update:model-value="rule.tool = $event as typeof rule.tool" />
+          <SelectMenu :model-value="rule.scope" class="text-sm" :label="t('workspaceView.scopeLabel')" :options="[{ value: 'worktree', label: t('workspaceView.scopeWorktree') }, { value: 'any', label: t('workspaceView.scopeAny') }]" @update:model-value="rule.scope = $event as typeof rule.scope" />
           <Button size="sm" type="submit"><Plus class="size-4" /> {{ t("workspaceView.add") }}</Button>
         </form>
       </section>

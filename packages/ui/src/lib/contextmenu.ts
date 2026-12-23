@@ -1,5 +1,5 @@
 import type { Component } from "vue";
-import { ref } from "vue";
+import { shallowRef } from "vue";
 import { toast } from "vue-sonner";
 import { t } from "@/i18n";
 
@@ -8,7 +8,7 @@ export type MenuItem =
   | { separator: true };
 
 /** The one menu that is open, if any (see ContextMenu.vue). */
-export const menu = ref<{ x: number; y: number; items: MenuItem[] } | null>(null);
+export const menu = shallowRef<{ x: number; y: number; items: MenuItem[]; /** The button it opened under: at least as wide, and a second click on it closes. */ anchor?: HTMLElement } | null>(null);
 
 /** Show `items` where the right click happened; replaces the browser's own menu. */
 export function openMenu(e: MouseEvent, items: (MenuItem | false | null | undefined)[]) {
@@ -19,6 +19,14 @@ export function openMenu(e: MouseEvent, items: (MenuItem | false | null | undefi
   e.preventDefault();
   e.stopPropagation();
   menu.value = { x: e.clientX, y: e.clientY, items: clean };
+}
+/** The same menu under the button that opens it, aligned with its left edge. */
+export function openMenuUnder(e: MouseEvent, items: Parameters<typeof openMenu>[1]) {
+  const anchor = e.currentTarget as HTMLElement;
+  if (menu.value?.anchor === anchor) return void closeMenu();
+  const r = anchor.getBoundingClientRect();
+  openMenu(e, items);
+  if (menu.value) menu.value = { ...menu.value, x: r.left, y: r.bottom + 4, anchor };
 }
 export const closeMenu = () => (menu.value = null);
 

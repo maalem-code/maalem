@@ -93,7 +93,6 @@ export const shellFr = {
     noneYet: "Aucun workspace n'existe encore : demandez à un administrateur d'en créer un.",
   },
   workspaceSelect: {
-    actions: "Actions du workspace",
     label: "Workspace",
     openInWindow: "Ouvrir ce workspace dans une nouvelle fenêtre",
     new: "Nouveau workspace",

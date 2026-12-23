@@ -10,6 +10,7 @@ export const reviewEn: typeof reviewFr = {
     open: "Show these lines",
   },
   explorer: {
+    repo: "Repository",
     addRepoLine: "Add a repository",
     worktree: "Worktree | Worktrees",
     worktreeTitle: "A separate copy of the repository, on its own branch.",
@@ -96,6 +97,7 @@ export const reviewEn: typeof reviewFr = {
     allShown: "No other view to show",
   },
   contextMenu: {
+    filter: "Filter",
     copied: "Copied",
     copyFailed: "Could not copy",
   },

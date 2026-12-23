@@ -150,7 +150,9 @@ describe("Session lifecycle", () => {
       expect((await s.diff())[0]!.diff).toContain("+done before the import");
       expect(s.title).toBe("Past work");
       expect(s.events.find((e) => e.kind === "imported")!.data).toMatchObject({ entries: past.events });
-      expect(s.mounts[0]!.base).toBe(git("merge-base", "origin/main", "HEAD").trim());
+      expect(s.mounts[0]!.base).toBe(git("rev-parse", "HEAD").trim()); // nothing new to deliver yet
+      const again = Session.restore(store.sessions.listSessions().find((r) => r.id === s.id)!, store, services);
+      expect((await again.diff())[0]!.diff).toContain("+done before the import");
     } finally {
       services.agentFor = scripted;
     }

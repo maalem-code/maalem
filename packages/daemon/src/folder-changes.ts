@@ -28,12 +28,29 @@ const lines = (z: string) => z.split("\0").filter(Boolean);
 
 export interface Folder { id: string; name: string; dir: string }
 
-/** The commit this checkout's work starts from: where its branch left the default branch. */
+/** Is HEAD one of the commits `ref` itself went through, rather than a branch that was merged into it? */
+const onLine = async (dir: string, ref: string) => {
+  const head = (await read(dir, ["rev-parse", "HEAD"])).trim();
+  return (await read(dir, ["rev-list", "--first-parent", ref, "--not", "HEAD^@"])).split("\n").includes(head);
+};
+
+/** The commit this checkout's work starts from: where its branch left the default branch, or the shared one it was cut from. */
 export async function baseOf(dir: string): Promise<{ base: string; against?: string }> {
   const head = await read(dir, ["symbolic-ref", "-q", "--short", "refs/remotes/origin/HEAD"]).then((s) => s.trim(), () => "");
-  for (const ref of [head, "origin/main", "origin/master", "main", "master"].filter(Boolean)) {
+  const since = async (ref: string) => {
     const base = await read(dir, ["merge-base", ref, "HEAD"]).then((s) => s.trim(), () => "");
-    if (base) return { base, against: ref };
+    return base ? { base, against: ref, n: Number(await read(dir, ["rev-list", "--count", `${base}..HEAD`])) } : undefined;
+  };
+  for (const ref of [head, "origin/main", "origin/master", "main", "master"].filter(Boolean)) {
+    const main = await since(ref);
+    if (!main) continue;
+    // work that left a shared branch such as develop is not all that develop has beyond main
+    const shared = (await Promise.all(["origin/develop", "origin/dev"].filter((r) => r !== ref).map(async (r) => {
+      const s = await since(r);
+      return s && (s.n || (await onLine(dir, r))) ? s : undefined;
+    }))).filter((x) => !!x);
+    const { base, against } = [main, ...shared].sort((a, b) => a.n - b.n)[0]!;
+    return { base, against };
   }
   return { base: "HEAD" };
 }

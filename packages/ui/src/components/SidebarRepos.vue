@@ -101,6 +101,10 @@ const isCurrentSession = (path: string) => {
 const searchRef = ref<InstanceType<typeof ExplorerSearch> | null>(null);
 const searching = computed(() => !!searchRef.value?.active);
 const openRepos = ref(new Set<string>());
+/** In the panel a lone repository has no line of its own: the title above already names it, its files come at once. */
+const lone = computed(() => (props.only === "repos" && store.wsRepos.length === 1 ? store.wsRepos[0]!.id : undefined));
+watch(lone, (id) => { if (id && !store.repoFiles[id]) store.refreshRepo(id); }, { immediate: true });
+const repoOpen = (id: string) => id === lone.value || openRepos.value.has(id);
 const openDirs = ref<Record<string, Set<string>>>({});
 /** The row with the keyboard cursor, as `repo\0path`. */
 const cursor = ref("");
@@ -180,7 +184,7 @@ function rowMenu(e: MouseEvent, id: string, row: Row) {
 function repoMenu(e: MouseEvent, id: string) {
   const r = repo(id);
   openMenu(e, [
-    { label: openRepos.value.has(id) ? t("explorer.fold") : t("explorer.unfold"), icon: ChevronRight, action: () => toggleRepo(id) },
+    id !== lone.value && { label: openRepos.value.has(id) ? t("explorer.fold") : t("explorer.unfold"), icon: ChevronRight, action: () => toggleRepo(id) },
     { label: t("explorer.refresh"), icon: RefreshCw, action: () => store.refreshRepo(id) },
     { separator: true },
     { label: t("explorer.newSessionOnRepo"), icon: Sparkles, action: () => store.createSession({ repoIds: [id], prompt: "" }) },
@@ -196,6 +200,7 @@ const isCurrent = (id: string, path: string) => {
   const t = g?.tabs.find((x) => x.id === g.active);
   return store.view.kind === "session" && t?.kind === "file" && t.scope === "repo" && t.owner === id && t.path === path;
 };
+defineExpose({ repoMenu }); // for the title that stands for a lone repository
 </script>
 
 <template>
@@ -205,7 +210,7 @@ const isCurrent = (id: string, path: string) => {
       <button type="button" role="tab" :aria-selected="mode === 'repos'" :class="cn('flex h-7 flex-1 items-center justify-center gap-1.5 rounded text-xs', mode === 'repos' ? 'bg-accent text-foreground' : 'text-muted-foreground hover:bg-accent/50')" @click="mode = 'repos'"><FolderGit2 class="size-3.5" />{{ t("explorer.repos") }}</button>
     </div>
 
-    <p v-if="only === 'session' && store.selected" class="flex min-w-0 shrink-0 items-center gap-1.5 px-3 pb-1.5 text-[0.6875rem] text-muted-foreground" :title="t('explorer.worktreeTitle')">
+    <p v-if="only === 'session' && store.selected" class="flex min-w-0 shrink-0 items-center gap-1.5 pb-1.5 pl-[26px] pr-2 text-[0.6875rem] text-muted-foreground" :title="t('explorer.worktreeTitle')">
       <span class="inline-flex shrink-0 items-center gap-1 rounded border px-1"><GitBranch class="size-3" /> {{ t("explorer.worktree", store.selected.mounts.length) }}</span>
       <span class="truncate">{{ store.selected.mounts.map((m) => m.name).join(", ") }} · {{ store.selected.mounts[0]?.branch }}</span>
       <button type="button" class="ml-auto shrink-0 rounded p-0.5 hover:bg-accent" :title="t('explorer.refresh')" :aria-label="t('explorer.refresh')" @click="store.loadFiles()"><RefreshCw class="size-3" /></button>
@@ -232,12 +237,12 @@ const isCurrent = (id: string, path: string) => {
             role="treeitem"
             :aria-expanded="row.node.dir ? row.open : undefined"
             :title="row.node.path"
-            :class="cn('relative flex h-[22px] w-full items-center gap-1 pr-2 text-left text-[0.8125rem] hover:bg-accent/40', isCurrentSession(row.node.path) && 'bg-accent', sCursor === row.node.path && 'ring-1 ring-inset ring-ring/60')"
-            :style="{ paddingLeft: `${row.depth * 12 + 8}px` }"
+            :class="cn('relative flex h-[22px] w-full items-center gap-1.5 pr-3 text-left text-[0.8125rem] hover:bg-accent/40', isCurrentSession(row.node.path) && 'bg-accent', sCursor === row.node.path && 'ring-1 ring-inset ring-ring/60')"
+            :style="{ paddingLeft: `${row.depth * 14 + 26}px` }"
             @click="activateSession(row)"
             @contextmenu="sessionMenu($event, row)"
           >
-            <span v-for="d in row.depth" :key="d" class="pointer-events-none absolute inset-y-0 w-px bg-border/60" :style="{ left: `${(d - 1) * 12 + 14}px` }" />
+            <span v-for="d in row.depth" :key="d" class="pointer-events-none absolute inset-y-0 w-px bg-border/60" :style="{ left: `${(d - 1) * 14 + 33}px` }" />
             <ChevronRight v-if="row.node.dir" :class="cn('size-3.5 shrink-0 transition-transform', row.open && 'rotate-90')" />
             <span v-else class="size-3.5 shrink-0" />
             <component :is="fileIcon(row.node.name).icon" v-if="!row.node.dir" :class="cn('size-3.5 shrink-0', fileIcon(row.node.name).color)" />
@@ -257,20 +262,20 @@ const isCurrent = (id: string, path: string) => {
       </button>
       <button type="button" class="ml-auto rounded p-0.5 hover:bg-accent" :title="t('explorer.manageRepos')" @click="store.showWorkspace()"><Plus class="size-3.5" /></button>
     </div>
-    <p v-if="listOpen && !store.wsRepos.length" class="px-3 pb-2 text-xs text-muted-foreground">{{ t("explorer.noRepo") }} <button type="button" class="underline" @click="store.showWorkspace()">{{ t("explorer.addRepo") }}</button></p>
+    <p v-if="listOpen && !store.wsRepos.length" class="pb-2 pl-[26px] pr-3 text-xs text-muted-foreground">{{ t("explorer.noRepo") }} <button type="button" class="underline" @click="store.showWorkspace()">{{ t("explorer.addRepo") }}</button></p>
     <div v-show="listOpen" class="min-h-0 flex-1 overflow-y-auto pb-1">
       <div v-for="r in store.wsRepos" :key="r.id">
-        <div class="group flex h-[22px] items-center hover:bg-accent/40" @contextmenu="repoMenu($event, r.id)">
-          <button type="button" class="flex min-w-0 flex-1 items-center gap-0.5 pl-1.5 text-left text-[0.6875rem] font-semibold uppercase tracking-wide" @click="toggleRepo(r.id)">
-            <ChevronRight :class="cn('size-3.5 shrink-0 transition-transform', openRepos.has(r.id) && 'rotate-90')" />
+        <div v-if="r.id !== lone" class="group flex h-[22px] items-center pr-2 hover:bg-accent/40" @contextmenu="repoMenu($event, r.id)">
+          <button type="button" class="flex min-w-0 flex-1 items-center gap-1.5 pl-[26px] text-left text-[0.8125rem]" @click="toggleRepo(r.id)">
+            <ChevronRight :class="cn('size-3.5 shrink-0 transition-transform', repoOpen(r.id) && 'rotate-90')" />
             <span class="truncate">{{ r.name }}</span>
           </button>
           <button type="button" class="mr-1 hidden rounded p-0.5 text-muted-foreground hover:bg-accent group-hover:block" :title="t('explorer.refresh')" @click="store.refreshRepo(r.id)"><RefreshCw class="size-3" /></button>
           <span v-if="changes(r.id)" class="mr-2 grid h-4 min-w-4 place-items-center rounded-full bg-amber-500/25 px-1 text-[0.625rem] text-amber-200" :title="t('explorer.uncommitted', { count: changes(r.id) })">{{ changes(r.id) }}</span>
         </div>
-        <div v-if="openRepos.has(r.id)" class="outline-none" tabindex="0" role="tree" @keydown="onKey($event, r.id)">
-          <p v-if="!store.repoFiles[r.id]" class="px-7 py-0.5 text-xs text-muted-foreground">{{ t("explorer.reading") }}</p>
-          <p v-else-if="!store.repoFiles[r.id]!.files.length" class="px-7 py-0.5 text-xs text-muted-foreground">{{ t("explorer.emptyRepo") }}</p>
+        <div v-if="repoOpen(r.id)" class="outline-none" tabindex="0" role="tree" @keydown="onKey($event, r.id)">
+          <p v-if="!store.repoFiles[r.id]" class="py-0.5 pl-[26px] text-xs text-muted-foreground">{{ t("explorer.reading") }}</p>
+          <p v-else-if="!store.repoFiles[r.id]!.files.length" class="py-0.5 pl-[26px] text-xs text-muted-foreground">{{ t("explorer.emptyRepo") }}</p>
           <button
             v-for="row in rows[r.id]"
             :id="`row-${key(r.id, row.node.path)}`"
@@ -280,13 +285,13 @@ const isCurrent = (id: string, path: string) => {
             role="treeitem"
             :aria-expanded="row.node.dir ? row.open : undefined"
             :title="row.node.path"
-            :class="cn('relative flex h-[22px] w-full items-center gap-1 pr-2 text-left text-[0.8125rem] hover:bg-accent/40', isCurrent(r.id, row.node.path) && 'bg-accent', cursor === key(r.id, row.node.path) && 'ring-1 ring-inset ring-ring/60')"
-            :style="{ paddingLeft: `${row.depth * 12 + 8}px` }"
+            :class="cn('relative flex h-[22px] w-full items-center gap-1.5 pr-3 text-left text-[0.8125rem] hover:bg-accent/40', isCurrent(r.id, row.node.path) && 'bg-accent', cursor === key(r.id, row.node.path) && 'ring-1 ring-inset ring-ring/60')"
+            :style="{ paddingLeft: `${(row.depth + (r.id === lone ? 0 : 1)) * 14 + 26}px` }"
             @click="activate(r.id, row)"
             @contextmenu="rowMenu($event, r.id, row)"
           >
             <!-- one faint guide per level, as in the editor -->
-            <span v-for="d in row.depth" :key="d" class="pointer-events-none absolute inset-y-0 w-px bg-border/60" :style="{ left: `${(d - 1) * 12 + 14}px` }" />
+            <span v-for="d in row.depth" :key="d" class="pointer-events-none absolute inset-y-0 w-px bg-border/60" :style="{ left: `${(d - (r.id === lone ? 1 : 0)) * 14 + 33}px` }" />
             <ChevronRight v-if="row.node.dir" :class="cn('size-3.5 shrink-0 transition-transform', row.open && 'rotate-90')" />
             <span v-else class="size-3.5 shrink-0" />
             <component :is="fileIcon(row.node.name).icon" v-if="!row.node.dir" :class="cn('size-3.5 shrink-0', fileIcon(row.node.name).color)" />
@@ -296,7 +301,7 @@ const isCurrent = (id: string, path: string) => {
           </button>
         </div>
       </div>
-      <button v-if="only === 'repos' && store.isAdmin && store.wsRepos.length" type="button" class="flex items-center gap-1.5 px-3 py-1.5 text-xs text-muted-foreground hover:text-foreground" @click="store.showWorkspace()"><Plus class="size-3.5" /> {{ t("explorer.addRepoLine") }}</button>
+      <button v-if="only === 'repos' && store.isAdmin && store.wsRepos.length" type="button" class="flex h-7 items-center gap-1.5 pl-[26px] text-xs text-muted-foreground hover:text-foreground" @click="store.showWorkspace()"><Plus class="size-3.5" /> {{ t("explorer.addRepoLine") }}</button>
     </div>
   </section>
   </div>

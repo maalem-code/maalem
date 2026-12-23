@@ -93,15 +93,15 @@ function sessionMenu(e: MouseEvent, s: (typeof store.wsSessions)[number]) {
     </div>
     <!-- the form takes the place of the list: two things to read at once were one too many -->
     <div v-if="newSession" ref="form" class="min-h-0 flex-1 overflow-y-auto">
-      <button type="button" class="flex items-center gap-1 px-3 py-1.5 text-xs text-muted-foreground hover:text-foreground" @click="newSession = false"><ArrowLeft class="size-3.5" /> {{ t("sessionPicker.backToList") }}</button>
-      <NewSessionForm @keydown.esc="!$event.defaultPrevented && (newSession = false)" @created="newSession = false" />
+      <button type="button" class="flex items-center gap-1.5 py-1.5 pl-[26px] pr-3 text-xs text-muted-foreground hover:text-foreground" @click="newSession = false"><ArrowLeft class="size-3.5" /> {{ t("sessionPicker.backToList") }}</button>
+      <NewSessionForm class="border-t-0 pl-[26px] pt-1.5" @keydown.esc="!$event.defaultPrevented && (newSession = false)" @created="newSession = false" />
     </div>
     <div v-else class="min-h-0 flex-1 overflow-y-auto">
       <p v-if="store.creating" role="status" class="flex items-center gap-2 px-3 py-2 text-[0.8125rem] text-muted-foreground"><LoaderCircle class="size-4 animate-spin motion-reduce:animate-none" /> {{ t("sessionPicker.starting") }}</p>
-      <p v-if="!listed.length && !newSession && !store.creating" class="px-3 py-2 text-xs text-muted-foreground">{{ t("sessionPicker.none") }} <button type="button" class="underline" @click="newSession = true">{{ t("sessionPicker.createOne") }}</button></p>
+      <p v-if="!listed.length && !newSession && !store.creating" class="pb-2 pl-[26px] pr-3 text-xs text-muted-foreground">{{ t("sessionPicker.none") }} <button type="button" class="underline" @click="newSession = true">{{ t("sessionPicker.createOne") }}</button></p>
       <div v-for="s in listed" :key="s.id" :class="cn('group relative transition-colors hover:bg-accent/50', s.id === store.selectedId && store.view.kind === 'session' && 'bg-accent font-medium')" @contextmenu="sessionMenu($event, s)">
-        <button type="button" class="flex w-full items-start gap-2 py-1.5 pl-3 pr-10 text-left" :aria-current="s.id === store.selectedId" @click="pick(s.id)">
-          <StateBadge :state="s.state" class="mt-0.5" />
+        <button type="button" class="flex w-full items-start gap-1.5 py-1.5 pl-[26px] pr-10 text-left" :aria-current="s.id === store.selectedId" @click="pick(s.id)">
+          <StateBadge :state="s.state" class="mt-[3px] [&_svg]:size-3.5" />
           <span class="min-w-0 flex-1">
             <span class="block truncate text-[0.8125rem]">{{ s.title }}</span>
             <span class="flex items-center gap-1 text-[0.6875rem] text-muted-foreground">
@@ -116,10 +116,10 @@ function sessionMenu(e: MouseEvent, s: (typeof store.wsSessions)[number]) {
       </div>
       <template v-if="store.isAdmin && store.wsRepos.length">
         <button v-if="isMobile" type="button" class="flex w-full items-center gap-2 border-t px-3 py-2 text-left text-[0.8125rem] hover:bg-accent/50" @click="showFolders"><FolderGit2 class="size-4 shrink-0 text-muted-foreground" /> {{ t("folders.menu", { count: store.wsRepos.length }, store.wsRepos.length) }}</button>
-        <div v-if="outside.length" class="border-t px-3 pb-1 pt-2 text-xs text-muted-foreground">{{ t("folders.outsideTitle") }}</div>
+        <div v-if="outside.length" class="pb-1 pl-[26px] pt-3 text-xs text-muted-foreground">{{ t("folders.outsideTitle") }}</div>
         <div v-for="s in outside" :key="s.id" :class="cn('group relative hover:bg-accent/50', store.view.kind === 'external' && store.view.id === s.id && 'bg-accent')">
-          <button type="button" class="flex w-full items-start gap-2 px-3 py-1.5 text-left" :title="t('folders.follow')" @click="follow(s.id)">
-            <AgentIcon :agent="DEFAULT_AGENT" class="mt-0.5 size-4 shrink-0" />
+          <button type="button" class="flex w-full items-start gap-1.5 py-1.5 pl-[26px] pr-3 text-left" :title="t('folders.follow')" @click="follow(s.id)">
+            <AgentIcon :agent="DEFAULT_AGENT" class="mt-[3px] size-3.5 shrink-0" />
             <span class="min-w-0 flex-1"><span class="block truncate pr-16 text-[0.8125rem]">{{ s.title }}</span><span class="block truncate text-[0.6875rem] text-muted-foreground" :title="s.at ?? s.cwd">{{ ago(s.updatedAt) || t("sessionPicker.justNow") }} · {{ store.wsRepos.find((r) => r.id === repoFor(s.cwd, store.wsRepos))?.name ?? s.cwd.split("/").pop() }}{{ s.worktree ? ` · ${t("explorer.worktree", 1)}` : "" }}{{ s.branch ? ` · ${s.branch}` : "" }}</span></span>
           </button>
           <button v-if="s.maalemSession" type="button" class="absolute right-2 top-1.5 rounded px-1.5 py-0.5 text-[0.6875rem] text-muted-foreground hover:bg-accent hover:text-foreground" :title="t('folders.importedTitle')" @click="pick(s.maalemSession)">{{ t("folders.imported") }}</button>

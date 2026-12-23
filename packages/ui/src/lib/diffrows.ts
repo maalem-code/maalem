@@ -22,8 +22,11 @@ const side = (start: string, count: string | undefined) => {
   return { first, last: first + n - 1 };
 };
 
+/** Without the carriage return a Windows checkout may have and its diff not. */
+const bare = (l: string | undefined) => (l?.endsWith("\r") ? l.slice(0, -1) : l);
+
 /** Does the file read still match the diff? It may have changed in between: lines unfolded from it would then be the wrong ones. */
-export const matches = (file: DiffFile, content: string[]) => file.lines.every((l) => l.newNo === undefined || content[l.newNo - 1] === l.text);
+export const matches = (file: DiffFile, content: string[]) => file.lines.every((l) => l.newNo === undefined || bare(content[l.newNo - 1]) === bare(l.text));
 
 /**
  * `content` = the lines of the file as it is now (none while it is not read: the gaps are there, nothing in them yet).
@@ -41,7 +44,7 @@ export function diffRows(file: DiffFile, content: string[] | undefined, unfolded
     if (count !== undefined && count <= 0) return;
     const id = `o${next.old}`;
     const asked = all ? { top: ALL, bottom: 0 } : (unfolded[id] ?? { top: 0, bottom: 0 });
-    const line = (n: number) => rows.push({ kind: "line", key: `n${n}`, line: { type: "ctx", text: usable![n - 1]!, oldNo: next.old + (n - next.new), newNo: n } });
+    const line = (n: number) => rows.push({ kind: "line", key: `n${n}`, line: { type: "ctx", text: bare(usable![n - 1])!, oldNo: next.old + (n - next.new), newNo: n } });
     const top = usable && count ? Math.min(asked.top, count) : 0;
     const bottom = usable && count ? Math.min(asked.bottom, count - top) : 0;
     for (let i = 0; i < top; i++) line(next.new + i);
@@ -59,7 +62,8 @@ export function diffRows(file: DiffFile, content: string[] | undefined, unfolded
     next = { old: o.last + 1, new: n.last + 1 };
     seen = true;
   });
-  if (seen) gap(usable ? lastLine(usable) : stale ? next.new - 1 : undefined, "last");
+  const unread = content?.length === 1 && !content[0]; // too large: there is more, which cannot be shown
+  if (seen) gap(usable ? lastLine(usable) : stale && !unread ? next.new - 1 : undefined, "last");
   return rows;
 }
 /** A final newline is the end of the last line, not one more. */

@@ -1,4 +1,4 @@
-import { copyFile, mkdir, readdir, readFile, realpath, stat } from "node:fs/promises";
+import { copyFile, mkdir, open, readdir, readFile, realpath, stat } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
@@ -33,14 +33,30 @@ interface Scan {
   cost?: number;
   remote: boolean;
 }
-const cache = new Map<string, { key: string; scan: Scan }>();
+const cache = new Map<string, { key: string; scan: Scan; ino: number; offset: number }>();
 
 /** Reads what the list needs from one transcript. Lines are cheap-filtered before JSON.parse: transcripts reach tens of MB. */
 async function scanFile(file: string, key: string): Promise<Scan> {
   const hit = cache.get(file);
   if (hit?.key === key) return hit.scan;
-  const scan: Scan = { remote: false };
-  const text = await readFile(file, "utf8");
+  // a transcript only grows: go on from where the last reading stopped, at the end of a line
+  const fh = await open(file, "r");
+  let text: string;
+  let grown = false;
+  let offset = 0;
+  const st = await fh.stat();
+  try {
+    grown = !!hit && hit.ino === st.ino && st.size >= hit.offset;
+    offset = grown ? hit!.offset : 0;
+    const buf = Buffer.alloc(st.size - offset);
+    const { bytesRead } = await fh.read(buf, 0, buf.length, offset);
+    const end = buf.lastIndexOf(10, bytesRead - 1) + 1;
+    text = buf.toString("utf8", 0, end);
+    offset += end;
+  } finally {
+    await fh.close();
+  }
+  const scan: Scan = grown ? { ...hit!.scan } : { remote: false };
   for (const line of text.split("\n")) {
     if (!line) continue;
     const b = /"gitBranch":"([^"\\]+)"/.exec(line.slice(-600)); // the branch it is on now, not the one it began on
@@ -69,7 +85,7 @@ async function scanFile(file: string, key: string): Promise<Scan> {
       } catch {}
     }
   }
-  cache.set(file, { key, scan });
+  cache.set(file, { key, scan, ino: st.ino, offset });
   return scan;
 }
 
@@ -114,6 +130,7 @@ async function find(root: string, id: string): Promise<string | undefined> {
 /** Claude Code's own session history, read from its folder. Read-only, except `prepare`, which writes a copy for the new session. */
 export function claudeHistory(root: () => string = claudeDir) {
   const live = new Map<string, LiveTranscript>();
+  const where = new Map<string, { file: string; at: number }>();
   return {
     async list(since = 0): Promise<ExternalSession[]> {
       const out: ExternalSession[] = [];
@@ -136,7 +153,11 @@ export function claudeHistory(root: () => string = claudeDir) {
     },
 
     async open(id: string, cursor?: string, all?: boolean): Promise<ExternalConversation> {
-      const file = await find(root(), id);
+      // asked every few seconds while it is followed: which file it is hardly changes, looking once a minute is enough
+      const known = where.get(id);
+      const fresh = known && Date.now() - known.at < 60_000 && existsSync(known.file);
+      const file = fresh ? known.file : await find(root(), id);
+      if (file && !fresh) where.set(id, { file, at: Date.now() });
       if (!file) throw new Error("that Claude Code session no longer exists on this machine");
       const t = live.get(file) ?? new LiveTranscript(file);
       live.delete(file);
