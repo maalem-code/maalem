@@ -53,7 +53,8 @@ export const transcriptFr = {
     },
   },
   sessionOptions: {
-    busyHint: "{label} (modifiable entre deux tours)",
+    busyHint: "{label} (appliqué au tour suivant)",
+    nextTurn: "au tour suivant",
     cycleHint: "Maj + Tab pour changer",
     mode: {
       default: "Demande avant les modifications et la plupart des commandes",
@@ -89,7 +90,7 @@ export const transcriptFr = {
     closed: "fermée",
   },
   modelMenu: {
-    busyTitle: "Modifiable entre deux tours",
+    busyTitle: "Appliqué au tour suivant",
     title: "Modèle et effort",
     model: "Modèle",
     defaultModel: "{description} (défaut)",

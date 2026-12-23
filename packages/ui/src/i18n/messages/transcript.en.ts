@@ -55,7 +55,8 @@ export const transcriptEn: typeof transcriptFr = {
     },
   },
   sessionOptions: {
-    busyHint: "{label} (can be changed between turns)",
+    busyHint: "{label} (applies from the next turn)",
+    nextTurn: "next turn",
     cycleHint: "Shift + Tab to change",
     mode: {
       default: "Asks before edits and most commands",
@@ -91,7 +92,7 @@ export const transcriptEn: typeof transcriptFr = {
     closed: "closed",
   },
   modelMenu: {
-    busyTitle: "Can be changed between turns",
+    busyTitle: "Applies from the next turn",
     title: "Model and effort",
     model: "Model",
     defaultModel: "{description} (default)",

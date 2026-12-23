@@ -16,7 +16,7 @@ export function busyForQueue(state: SessionState, claimed: boolean): boolean {
   return turnRunning(state, claimed) || state === "starting";
 }
 
-/** Options (model, mode…) cannot change in the middle of a turn. */
+/** Options (model, mode…) are not changed in the middle of a turn: a change asked then waits for its end. */
 export function canChangeOptions(state: SessionState): boolean {
   return state !== "working" && state !== "waiting-approval";
 }

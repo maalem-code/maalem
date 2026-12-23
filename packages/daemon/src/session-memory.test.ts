@@ -328,15 +328,24 @@ describe("Session against an in-memory agent", () => {
     await expect(c.readTextFile({ sessionId: "acp-1", path: "/etc/hosts" })).rejects.toThrow();
   });
 
-  test("changing an option needs an idle agent, then forwards it and records the new options", async () => {
+  test("an option chosen during a turn waits for its end, and applies before the next queued prompt", async () => {
     setup();
     const s = await start();
     await s.setConfigOption("model", "fast");
     expect(agents[0]!.calls).toContain("config:model");
-    expect(s.events.filter((e) => e.kind === "update").at(-1)!.data).toMatchObject({ sessionUpdate: "config_option_update" });
-    await go(s, "go");
-    await expect(s.setConfigOption("model", "slow")).rejects.toThrow(/wait for the current turn/);
+
+    await go(s, "one");
+    await s.submit("two");
+    const before = agents[0]!.calls.length;
+    await s.setConfigOption("mode", "plan");
+    await s.setConfigOption("model", "slow");
+    expect(agents[0]!.calls.length).toBe(before); // nothing is sent during the turn
+    expect(s.summary().pendingConfig).toEqual({ mode: "plan", model: "slow" });
+
     agents[0]!.turns[0]!.end();
+    await waitFor("the change", () => !s.summary().pendingConfig && agents[0]!.calls.length >= before + 2);
+    expect(agents[0]!.calls.slice(before, before + 2)).toEqual(["config:model", "config:mode"]);
+    expect(s.summary().pendingConfig).toBeUndefined();
   });
 
   test("an agent that is not available fails the start with a clear message", async () => {

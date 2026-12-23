@@ -301,6 +301,7 @@ export class Session {
       createdAt: this.createdAt,
       ...(this.createdBy ? { createdBy: this.createdBy } : {}),
       queued: this.queued.length,
+      ...(this.pendingConfig.size ? { pendingConfig: Object.fromEntries(this.pendingConfig) } : {}),
       pendingApprovals: this.pending.size,
       inboxPending: this.store.coordination.pendingInbox(this.id).length,
       lastSeq: this.events[this.events.length - 1]?.seq ?? 0,
@@ -615,6 +616,7 @@ export class Session {
   private async startTurn(text: string, onAccepted?: () => void, by?: string): Promise<void> {
     await this.resume(); // transparently restarts a suspended/failed session
     if (!this.link || !this.acpSessionId) throw new Error("agent not ready");
+    await this.applyPendingConfig(); // left over by a turn that failed
     if (!this.title) {
       this.setTitle(text.slice(0, 80), "prompt");
     }
@@ -634,6 +636,7 @@ export class Session {
       const res = (await this.turnRequest) as { stopReason?: string; usage?: unknown; _meta?: { quota?: unknown } | null };
       const r = res;
       this.emit("turn_end", { stopReason: res.stopReason, usage: r.usage ?? null, quota: r._meta?.quota ?? null });
+      await this.applyPendingConfig(); // still `working`: the next queued prompt goes out after it
       this.setState("idle");
     } catch (err) {
       if (this.expectedExit) return; // we stopped the agent on purpose (suspend / close)
@@ -758,8 +761,29 @@ export class Session {
 
   /** Model, effort, permission mode… : whatever the agent lists in its config options. */
   async setConfigOption(configId: string, value: string | boolean): Promise<void> {
-    if (!canChangeOptions(this.state)) throw new Error("wait for the current turn to end (or interrupt it) before changing options");
+    if (!canChangeOptions(this.state)) {
+      this.pendingConfig.set(configId, value); // applied when the turn ends, before the next prompt
+      return;
+    }
+    this.pendingConfig.delete(configId); // this later choice replaces one still waiting
     await this.resume();
+    await this.applyConfig(configId, value);
+  }
+
+  /** Changes asked during a turn, by config id (kept in memory: a daemon restart forgets them). */
+  private pendingConfig = new Map<string, string | boolean>();
+
+  /** The model goes first: what the other options offer depends on it. A change the agent refuses is reported, not retried. */
+  private async applyPendingConfig(): Promise<void> {
+    while (this.pendingConfig.size) {
+      const configId = this.pendingConfig.has("model") ? "model" : this.pendingConfig.keys().next().value!;
+      const value = this.pendingConfig.get(configId)!;
+      this.pendingConfig.delete(configId);
+      await this.applyConfig(configId, value).catch((err) => this.emit("error", { message: `could not change "${configId}": ${errMsg(err)}` }));
+    }
+  }
+
+  private async applyConfig(configId: string, value: string | boolean): Promise<void> {
     if (!this.link || !this.acpSessionId) throw new Error("agent not ready");
     const res = await this.link.setConfigOption((typeof value === "boolean" ? { sessionId: this.acpSessionId, configId, type: "boolean", value } : { sessionId: this.acpSessionId, configId, value }) as never);
     this.emit("update", { sessionUpdate: "config_option_update", configOptions: (res as { configOptions: unknown }).configOptions });

@@ -284,6 +284,8 @@ export interface SessionSummary {
   pendingApprovals: number;
   /** Prompts typed while the agent was busy, waiting to be sent (see `foldPromptQueue`). */
   queued: number;
+  /** Options (model, mode…) chosen during a turn, by config id: applied when it ends. */
+  pendingConfig?: Record<string, string | boolean>;
   /** Approved messages from other sessions waiting for this one to be free. */
   inboxPending: number;
   lastSeq: number;
