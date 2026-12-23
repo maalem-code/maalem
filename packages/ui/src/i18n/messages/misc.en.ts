@@ -129,6 +129,17 @@ export const miscEn: typeof miscFr = {
       }
     },
     sessions: {
+      defaultMode: {
+        label: "Default permission mode",
+        description: "The mode a session starts in. It does not change a session whose mode was already chosen. Modes that act without asking concern every member: only an admin sets this.",
+        options: {
+          default: "Manual (ask)",
+          acceptEdits: "Accept edits",
+          plan: "Plan",
+          auto: "Auto",
+          bypassPermissions: "Allow everything"
+        }
+      },
       resumeOnStart: {
         label: "Resume sessions at start",
         description: "When the daemon restarts, brings back the agent of this workspace's sessions that were active when it stopped (at most 8, the most recent). Otherwise they stay suspended until the next message."

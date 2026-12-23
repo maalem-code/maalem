@@ -305,6 +305,10 @@ export async function createApp(opts: { port: number; defaultRepo: string }): Pr
     onQuota: (pools) => broadcast({ t: "quota", pools }),
     rulesFor: (w) => (w ? store.governance.listRules().filter((r) => r.workspaceId === w) : []),
     isOwnTool: (params, toolName) => coordinator.isOwnTool(params, toolName),
+    defaultMode: (w) => {
+      const mode = workspaceSetting<string>(w, "sessions.defaultMode");
+      return mode === "default" ? undefined : mode;
+    },
     confinementMode: (s) => (workspaceSetting<string>(s.workspaceId, "agents.confinement") === "files" ? "files" : "off"),
     budgetBlock: (s) => budgets.block(s),
   };

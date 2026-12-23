@@ -385,6 +385,18 @@ describe("Session against an in-memory agent", () => {
     expect(agents[1]!.calls.filter((c) => c.startsWith("config:"))).toEqual(["config:model", "config:effort", "config:mode"]);
   });
 
+  test("a new session starts in the mode the settings ask for, and keeps it when the setting changes", async () => {
+    setup(() => new FakeAgent({ resume: true, modes: { currentModeId: "auto", availableModes: [{ id: "default", name: "d" }, { id: "plan", name: "p" }, { id: "auto", name: "a" }] } }));
+    let asked = "plan";
+    services.defaultMode = () => asked;
+    const s = await start();
+    expect(agents[0]!.calls).toContain("mode:plan");
+    asked = "auto";
+    await s.suspend();
+    await s.resume();
+    expect(store.sessions.listSessions().find((r) => r.id === s.id)!.config).toContain("plan");
+  });
+
   test("an agent that is not available fails the start with a clear message", async () => {
     setup();
     services.agentFor = () => undefined;

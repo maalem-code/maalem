@@ -40,6 +40,8 @@ export interface SessionServices {
   confinementMode?(s: Session): "off" | "files";
   /** The approval rules of a workspace. */
   rulesFor?(workspaceId: string | undefined): ApprovalRule[];
+  /** The permission mode the settings ask new sessions to start in (undefined: manual). */
+  defaultMode?(workspaceId: string | undefined): string | undefined;
   /** Whether a permission request is one of our own coordination tools (their real gate is the human handoff approval). */
   /** `toolName`: the agent's name for the tool, as its provider reads it. */
   isOwnTool?(params: acp.RequestPermissionRequest, toolName?: string): boolean;
@@ -501,7 +503,7 @@ export class Session {
   /** The adapter may start permissive (Claude's is "auto"). Maalem is about control: default to manual. */
   private async applyMode(modes: acp.SessionModeState | null | undefined): Promise<void> {
     const chosen = typeof this.chosen.mode === "string" ? this.chosen.mode : undefined;
-    const wanted = chosen ?? process.env.MAALEM_MODE ?? "default";
+    const wanted = chosen ?? this.services.defaultMode?.(this.workspaceId) ?? process.env.MAALEM_MODE ?? "default";
     const available = modes?.availableModes?.map((m) => m.id) ?? [];
     let mode = modes?.currentModeId;
     if (mode !== wanted && available.includes(wanted)) {
@@ -509,6 +511,8 @@ export class Session {
       mode = wanted;
     }
     this.emit("mode", { mode }, mode ? { mode } : undefined);
+    // the mode a session started in is its own from then on: changing the default later does not move it
+    if (mode === wanted && available.includes(wanted)) this.remember("mode", wanted);
   }
 
   private askPermission(params: acp.RequestPermissionRequest): Promise<acp.RequestPermissionResponse> {

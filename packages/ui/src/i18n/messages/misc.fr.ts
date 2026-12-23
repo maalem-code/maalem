@@ -128,6 +128,17 @@ export const miscFr = {
       }
     },
     sessions: {
+      defaultMode: {
+        label: "Mode de permission par défaut",
+        description: "Le mode dans lequel démarre une session. Il ne change pas une session dont le mode a déjà été choisi. Les modes qui agissent sans demander engagent tous les membres : seul un admin règle ceci.",
+        options: {
+          default: "Manuel (demander)",
+          acceptEdits: "Accepter les modifications",
+          plan: "Plan",
+          auto: "Auto",
+          bypassPermissions: "Tout autoriser"
+        }
+      },
       resumeOnStart: {
         label: "Reprendre les sessions au démarrage",
         description: "Au redémarrage du démon, relance l'agent des sessions de ce workspace qui étaient actives à l'arrêt (au plus 8, les plus récentes). Sinon elles restent suspendues jusqu'au prochain message."
