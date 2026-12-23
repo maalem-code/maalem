@@ -1,6 +1,7 @@
 import { Reassembler, RTC_CHANNEL, chunkMessage, rtcSignal, type IceConfig } from "@maalem/protocol";
 import type { SocketLike } from "./connection.js";
 import { RelaySocket, type RawSocket } from "./relaysocket.js";
+import { routeFromStats, type IceStat, type Route } from "./route.js";
 
 /** The members of a browser RTCPeerConnection / RTCDataChannel this module uses (tests hand in fakes). */
 export interface DataChannelLike {
@@ -21,6 +22,7 @@ export interface PeerConnectionLike {
   setRemoteDescription(d: { type: "answer"; sdp: string }): Promise<void>;
   addIceCandidate(c: { candidate: string; sdpMid?: string | null; sdpMLineIndex?: number | null }): Promise<void>;
   localDescription: { sdp: string } | null;
+  getStats?(): Promise<{ forEach(cb: (s: IceStat) => void): void }>;
   close(): void;
 }
 
@@ -165,6 +167,15 @@ export class RtcSocket implements SocketLike {
     if (this.fallback) return this.fallback.send(data);
     if (this.readyState !== 1 || !this.dc) return;
     for (const piece of chunkMessage(data, ++this.seq)) this.dc.send(piece);
+  }
+
+  /** The path the traffic takes now: frames relayed by the hosted service, or whatever WebRTC settled on (undefined until known). */
+  async route(): Promise<Route | undefined> {
+    if (this.fallback) return { kind: "relay", via: "frames", secure: true };
+    if (this.readyState !== 1 || !this.pc?.getStats) return undefined;
+    const stats: IceStat[] = [];
+    await this.pc.getStats().then((r) => r.forEach((s) => stats.push(s)), () => undefined);
+    return routeFromStats(stats);
   }
 
   close(): void {

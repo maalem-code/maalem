@@ -39,6 +39,7 @@ import ContextMenu from "@/components/ContextMenu.vue";
 import { Toaster } from "@/components/ui/sonner";
 import EditorNode from "@/components/EditorNode.vue";
 import ActivityBar from "@/components/ActivityBar.vue";
+import StatusBar from "@/components/StatusBar.vue";
 import MobileNav from "@/components/MobileNav.vue";
 import MobileSession from "@/components/MobileSession.vue";
 import { isMobile, mobileDetail } from "@/lib/mobile";
@@ -158,7 +159,8 @@ onBeforeUnmount(() => removeEventListener("keydown", onKey));
         </div>
       </template>
     </div>
-    <div v-else class="flex h-full min-w-0">
+    <div v-else class="flex h-full min-w-0 flex-col">
+    <div class="flex min-h-0 min-w-0 flex-1">
     <ActivityBar />
     <ResizablePanelGroup direction="horizontal" class="min-w-0 flex-1">
       <ResizablePanel ref="side" collapsible :collapsed-size="0" :default-size="startOpen ? 24 : 0" :min-size="16" :max-size="40" @collapse="sidebarOpen = false" @expand="sidebarOpen = true"><SessionSidebar /></ResizablePanel>
@@ -210,6 +212,8 @@ onBeforeUnmount(() => removeEventListener("keydown", onKey));
         </main>
       </ResizablePanel>
     </ResizablePanelGroup>
+    </div>
+    <StatusBar v-if="store.isRemote" />
     </div>
     <!-- hidden bar: a strip on the left edge reveals it over the page -->
     <template v-if="store.auth === 'ready' && !isMobile && !sidebarOpen">

@@ -163,3 +163,21 @@ describe("RtcSocket", () => {
     expect(closes).toEqual([]);
   });
 });
+
+describe("route", () => {
+  test("unknown before the channel opens, read from the peer connection's stats once it has", async () => {
+    const { s, raw, pc } = make();
+    raw.deliver({ t: "connected", daemon: "d1", peer: "p" });
+    await flush();
+    expect(await s.route()).toBeUndefined();
+    (pc() as unknown as { getStats: PeerConnectionLike["getStats"] }).getStats = async () => ({
+      forEach: (cb) => [
+        { type: "local-candidate", id: "l", candidateType: "host" },
+        { type: "remote-candidate", id: "r", candidateType: "srflx" },
+        { type: "candidate-pair", id: "p", localCandidateId: "l", remoteCandidateId: "r", nominated: true, state: "succeeded" },
+      ].forEach(cb),
+    });
+    pc().dc.onopen?.();
+    expect(await s.route()).toEqual({ kind: "internet", via: "direct", secure: true });
+  });
+});

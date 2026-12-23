@@ -5,6 +5,7 @@ import { isTyping, judgeBuild, shouldReloadForProtocol } from "@/lib/buildcheck"
 import { Connection } from "@/lib/connection";
 import { errorLevel } from "@/lib/errorlevel";
 import { RtcSocket } from "@/lib/rtcsocket";
+import { routeOfAddress, type Route } from "@/lib/route";
 import { createBrowse } from "./slices/browse";
 import { createGovernance } from "./slices/governance";
 import { createRelay } from "./slices/relay";
@@ -294,13 +295,30 @@ export const useMaalem = defineStore("maalem", () => {
     else if (verdict === "reload") location.reload();
     // "wait": the person is typing; asked again within a minute
   }
+  /** How the page reaches its daemon, and the name to show for it; nothing for the machine's own daemon (the status bar stays hidden). */
+  const route = ref<Route>();
+  const remoteName = ref("");
+  const viaRelayService = ref(false);
+  /** The daemon is not on this machine: through the hosted service, or at an address that is not loopback. */
+  const isRemote = computed(() => viaRelayService.value || (route.value !== undefined && route.value.kind !== "local"));
+  let rtc: RtcSocket | undefined;
+  let routeTimer: ReturnType<typeof setInterval> | undefined;
+  async function refreshRoute() {
+    route.value = rtc ? await rtc.route() : routeOfAddress(location);
+  }
   function connect() {
     const viaDaemon = chosenDaemon();
+    rtc = undefined;
+    viaRelayService.value = !!viaDaemon;
+    remoteName.value = (viaDaemon && relay.value?.daemons.find((d) => d.id === viaDaemon)?.name) || location.host;
     conn ??= new Connection({
       url: () => `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}${viaDaemon ? "/app/ws" : "/ws"}`,
-      ...(viaDaemon ? { makeSocket: (u: string) => new RtcSocket(u, viaDaemon) } : {}),
+      ...(viaDaemon ? { makeSocket: (u: string) => (rtc = new RtcSocket(u, viaDaemon)) } : {}),
       onConnected: (v) => (connected.value = v),
       onOpen: () => {
+        void refreshRoute();
+        // the path can change under a live connection (a relay replaced by a direct one): look again from time to time
+        routeTimer ??= setInterval(() => void refreshRoute(), 15_000);
         void reloadIfNewBuild();
         syncScope();
       },
@@ -502,5 +520,5 @@ export const useMaalem = defineStore("maalem", () => {
     if (selectedId.value) send({ t: "cancel", session: selectedId.value });
   }
 
-  return { agentLogin, incompatible, workspacesLoaded, links, renaming, renameSession, wsLinks, linksOf, externalSessions, loadHistory, addLink, deleteLink, linkContext, checkAgent, cloneRepo, search, showUsage, wsRecipes, addRecipe, deleteRecipe, startReview, proposedComments, send, keepRacer, raceOf, showRace, wsChecks, checkResults, requireChecks, gateFor, runChecks, addCheck, deleteCheck, wsRules, addRule, deleteRule, queue, cancelQueued, moveQueued, attention, markSeen, settingSchema, settingsApp, settingsUser, settingsWs, setting, setSetting, showSettings, extensions, agents, openWorkspaceWindow, meta, quota, fetchQuota, setConfig, workspaces, workspace, wsRepos, wsSessions, wsTasks, showWorkspace, openWorkspace, createWorkspace, renameWorkspace, deleteWorkspace, addWorkspaceRepo, removeWorkspaceRepo, dirListing, listDirs, repoFiles, refreshRepo, loadRepoFile, repoFile, loadSessionFile, sessionFile, previews, containerLogs, apiSpecs, scanPreview, dockerLogs, dockerAction, loadApi, apiRequest, changedFiles, historyAgent, auth, relay, relayLink, connectRelay, disconnectRelay, chooseDaemon, leaveDaemon, loginError, me, users, issued, login, logout, userName, isAdmin, teamAction, dismissIssued, delivery, inspectDelivery, setTaskOrder, deliver, handoffs, contracts, pendingHandoffs, decideHandoff, saveContract, sessionLabel, repos, tasks, view, showTask, addRepo, removeRepo, createTask, updateTask, deleteTask, setSessionTask, taskOf, connected, sessions, selectedId, selected, events, diffs, files, openPath, sessionComments, openComments, addComment, removeComment, setCommentStatus, sendReview, loadFiles, transcript, pendingTotal, init, select, refreshDiff, createSession, prompt, decide, cancel, resume };
+  return { route, remoteName, isRemote, agentLogin, incompatible, workspacesLoaded, links, renaming, renameSession, wsLinks, linksOf, externalSessions, loadHistory, addLink, deleteLink, linkContext, checkAgent, cloneRepo, search, showUsage, wsRecipes, addRecipe, deleteRecipe, startReview, proposedComments, send, keepRacer, raceOf, showRace, wsChecks, checkResults, requireChecks, gateFor, runChecks, addCheck, deleteCheck, wsRules, addRule, deleteRule, queue, cancelQueued, moveQueued, attention, markSeen, settingSchema, settingsApp, settingsUser, settingsWs, setting, setSetting, showSettings, extensions, agents, openWorkspaceWindow, meta, quota, fetchQuota, setConfig, workspaces, workspace, wsRepos, wsSessions, wsTasks, showWorkspace, openWorkspace, createWorkspace, renameWorkspace, deleteWorkspace, addWorkspaceRepo, removeWorkspaceRepo, dirListing, listDirs, repoFiles, refreshRepo, loadRepoFile, repoFile, loadSessionFile, sessionFile, previews, containerLogs, apiSpecs, scanPreview, dockerLogs, dockerAction, loadApi, apiRequest, changedFiles, historyAgent, auth, relay, relayLink, connectRelay, disconnectRelay, chooseDaemon, leaveDaemon, loginError, me, users, issued, login, logout, userName, isAdmin, teamAction, dismissIssued, delivery, inspectDelivery, setTaskOrder, deliver, handoffs, contracts, pendingHandoffs, decideHandoff, saveContract, sessionLabel, repos, tasks, view, showTask, addRepo, removeRepo, createTask, updateTask, deleteTask, setSessionTask, taskOf, connected, sessions, selectedId, selected, events, diffs, files, openPath, sessionComments, openComments, addComment, removeComment, setCommentStatus, sendReview, loadFiles, transcript, pendingTotal, init, select, refreshDiff, createSession, prompt, decide, cancel, resume };
 });
