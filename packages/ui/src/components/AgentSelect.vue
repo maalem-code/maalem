@@ -24,7 +24,7 @@ function pick(id: string) {
 </script>
 
 <template>
-  <div ref="root" class="relative h-8 min-w-0" @keydown.esc="open = false">
+  <div ref="root" class="relative h-8 min-w-0" @keydown.esc="open && ($event.preventDefault(), (open = false))">
     <button type="button" :title="title" :aria-label="title ?? t('agentSelect.label')" aria-haspopup="listbox" :aria-expanded="open" class="flex h-full min-h-7 w-full items-center gap-1.5 rounded-md border bg-background px-2 text-xs" @click="open = !open">
       <AgentIcon v-if="current()" :agent="current()!.id" />
       <span class="min-w-0 flex-1 truncate text-left">{{ current()?.label ?? empty ?? modelValue }}</span>

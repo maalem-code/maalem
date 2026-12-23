@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { GitBranch, History, Link2, Play, ShieldCheck, Swords } from "@lucide/vue";
+import { GitBranch, History, Layers, Link2, Play, Plus, ShieldCheck, Swords } from "@lucide/vue";
 import { ChevronLeft, ChevronRight } from "@lucide/vue";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 
@@ -46,11 +46,13 @@ import { isMobile, mobileDetail } from "@/lib/mobile";
 import { activityItems } from "@/extensions/host";
 import { activate, visibleItems } from "@/lib/activity";
 import { sidebarOpen } from "@/lib/layout";
+import { askNewSession, sessionMenuOpen } from "@/lib/newsession";
 import { watchPreviewEntries } from "@/lib/preview";
 import { linksOpen } from "@/lib/history";
 import { wizardDismissed, wizardOpen } from "@/lib/onboarding";
 import { useEditor } from "@/stores/editor";
 import { setLocale } from "@/i18n";
+import { cn } from "@/lib/utils";
 import { useMaalem } from "@/stores/maalem";
 import { useI18n } from "vue-i18n";
 
@@ -162,7 +164,8 @@ onBeforeUnmount(() => removeEventListener("keydown", onKey));
     <div v-else class="flex h-full min-w-0 flex-col">
     <div class="flex min-h-0 min-w-0 flex-1">
     <ActivityBar />
-    <ResizablePanelGroup direction="horizontal" class="min-w-0 flex-1">
+    <!-- hidden bar: leave room for its strip, which would cover the start of the title -->
+    <ResizablePanelGroup direction="horizontal" :class="cn('min-w-0 flex-1', !sidebarOpen && 'pl-4')">
       <ResizablePanel ref="side" collapsible :collapsed-size="0" :default-size="startOpen ? 24 : 0" :min-size="16" :max-size="40" @collapse="sidebarOpen = false" @expand="sidebarOpen = true"><SessionSidebar /></ResizablePanel>
       <ResizableHandle with-handle />
       <ResizablePanel :default-size="76">
@@ -179,6 +182,8 @@ onBeforeUnmount(() => removeEventListener("keydown", onKey));
         <AuditView v-else-if="store.view.kind === 'audit'" />
         <main v-else class="flex h-full min-h-0 flex-col">
           <header v-if="store.selected" class="flex min-w-0 items-center gap-2 border-b px-3 py-1 text-xs">
+            <Button size="sm" variant="outline" class="h-6 shrink-0 px-2" :title="t('activityBar.pickSession')" aria-haspopup="dialog" :aria-expanded="sessionMenuOpen" @click="sessionMenuOpen = true"><Layers class="size-3.5" /> {{ t("sessionPicker.sessions") }} <span class="tabular-nums">{{ store.wsSessions.length }}</span></Button>
+            <Button size="sm" variant="ghost" class="size-6 shrink-0 p-0" :title="t('sessionPicker.newSession')" :aria-label="t('sessionPicker.newSession')" @click="askNewSession"><Plus class="size-3.5" /></Button>
             <input
               v-if="store.renaming === store.selected.id"
               v-model="renameText"

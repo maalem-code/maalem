@@ -23,7 +23,7 @@ export const coreFr = {
   },
   session: {
     backToList: "Retour à la liste",
-    untitled: "(sans titre)",
+    untitled: "Nouvelle session",
     transcript: "Transcript",
     review: "Review",
     preview: "Aperçu",

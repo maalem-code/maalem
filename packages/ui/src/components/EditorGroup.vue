@@ -6,7 +6,7 @@ import { computed, provide, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import TabContent from "./TabContent.vue";
 import { openMenu } from "@/lib/contextmenu";
-import type { Group, Panel, Side, Tab } from "@/lib/editorlayout";
+import { TRANSCRIPT, type Group, type Panel, type Side, type Tab } from "@/lib/editorlayout";
 import { fileIcon } from "@/lib/fileicon";
 import { cn } from "@/lib/utils";
 import { useEditor } from "@/stores/editor";
@@ -57,7 +57,7 @@ function splitButton(e: MouseEvent, side: Side) {
 function tabMenu(e: MouseEvent, t: Tab) {
   const many = props.group.tabs.length > 1;
   openMenu(e, [
-    { label: tr("editor.close"), action: () => editor.close(t.id) },
+    { label: tr("editor.close"), disabled: t.id === TRANSCRIPT, action: () => editor.close(t.id) },
     { label: tr("editor.closeOthers"), disabled: !many, action: () => editor.closeOthers(t.id) },
     { separator: true },
     { label: tr("editor.splitRight"), disabled: !many, action: () => split("right", t.id) },
@@ -120,7 +120,7 @@ function dragStart(e: DragEvent, t: Tab) {
         >
           <component :is="meta(t).icon" :class="cn('size-3.5 shrink-0', meta(t).color)" />
           <span class="truncate">{{ meta(t).label }}</span>
-          <span class="ml-1 grid size-4 shrink-0 place-items-center rounded opacity-0 hover:bg-accent group-hover:opacity-100" :class="t.id === group.active && 'opacity-60'" :title="tr('editor.close')" @click.stop="editor.close(t.id)"><X class="size-3" /></span>
+          <span v-if="t.id !== TRANSCRIPT" class="ml-1 grid size-4 shrink-0 place-items-center rounded opacity-0 hover:bg-accent group-hover:opacity-100" :class="t.id === group.active && 'opacity-60'" :title="tr('editor.close')" @click.stop="editor.close(t.id)"><X class="size-3" /></span>
         </button>
       </div>
       <div class="flex shrink-0 items-center gap-0.5 px-1 text-muted-foreground">

@@ -30,6 +30,8 @@ export const ClientMessage = z.discriminatedUnion("t", [
    */
   z.object({
     t: z.literal("create"),
+    /** Repeated in the `created` answer, so the page knows which session it asked for (or that there is none). */
+    ref: z.string().min(1).max(100).optional(),
     /** The workspace the session belongs to; without `repoIds` it mounts every repository of the workspace. */
     workspaceId: z.string().optional(),
     repo: z.string().optional(),

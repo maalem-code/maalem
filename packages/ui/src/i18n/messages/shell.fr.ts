@@ -162,6 +162,12 @@ export const shellFr = {
     confirmDelete: "Supprimer la tâche « {title} » ? Les sessions restent, détachées de la tâche.",
   },
   sessionPicker: {
+    justNow: "à l'instant",
+    actions: "Actions de la session",
+    actionsFor: "Actions de {title}",
+    starting: "Démarrage de la session…",
+    remove: "Supprimer la session…",
+    confirmRemove: "Supprimer « {title} » ? Sa conversation, son historique, ses commentaires et ses messages sont supprimés, avec sa branche et son dossier de travail : toutes les modifications qui n'ont pas été fusionnées ailleurs sont perdues. C'est définitif.",
     attention: "À traiter",
     sessions: "Sessions",
     hideReviewers: "Masquer les sessions de relecture",

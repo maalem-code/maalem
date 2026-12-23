@@ -1,5 +1,5 @@
 import { formatTag, locale, t } from "@/i18n";
-import type { SessionEvent } from "@maalem/protocol";
+import type { SessionEvent, SessionSummary } from "@maalem/protocol";
 
 export interface ConfigChoice {
   value: string;
@@ -147,3 +147,6 @@ export function windowLabel(w?: string | null): string {
   if (!m) return "";
   return m[1] ? t("sessionMeta.windowDays", { n: m[1] }) : m[2] ? t("sessionMeta.windowHours", { n: m[2] }) : "";
 }
+
+/** Newest first: the list, and the session a page opens on. */
+export const newestFirst = (list: SessionSummary[]) => [...list].sort((a, b) => b.createdAt - a.createdAt);

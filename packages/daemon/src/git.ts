@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { existsSync } from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
 
@@ -35,7 +36,9 @@ export async function createWorktree(repo: string, id: string, dir?: string): Pr
 }
 
 export async function removeWorktree(wt: Worktree): Promise<void> {
-  await git(wt.repoRoot, ["worktree", "remove", "--force", wt.dir]);
+  await git(wt.repoRoot, ["worktree", "remove", "--force", wt.dir]).catch((err) => {
+    if (existsSync(wt.dir)) throw err; // already gone (by hand, or by a removal that failed on a later repository): nothing left to remove
+  });
   await git(wt.repoRoot, ["branch", "-D", wt.branch]).catch(() => {});
 }
 

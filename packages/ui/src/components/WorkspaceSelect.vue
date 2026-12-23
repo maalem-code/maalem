@@ -33,7 +33,7 @@ function addWorkspace() {
         <button v-if="store.isAdmin" type="button" class="rounded p-1 hover:bg-accent" :title="t('workspaceSelect.new')" @click="creatingWorkspace = !creatingWorkspace"><Plus class="size-3.5" /></button>
       </div>
       <form v-if="creatingWorkspace" class="pt-1.5" @submit.prevent="addWorkspace">
-        <input v-model="newWorkspace" autofocus :placeholder="t('workspaceSelect.namePlaceholder')" class="h-7 w-full rounded-md border bg-background px-2 text-xs" @keydown.esc="creatingWorkspace = false" />
+        <input v-model="newWorkspace" autofocus :placeholder="t('workspaceSelect.namePlaceholder')" class="h-7 w-full rounded-md border bg-background px-2 text-xs" @keydown.esc.prevent="creatingWorkspace = false" />
       </form>
     </div>
 </template>

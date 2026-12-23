@@ -96,14 +96,18 @@ function pruneEmpty(s: EditorState, g: Group) {
   setRoot(s, rewrite(s.root, g.id, () => null));
 }
 
+/** The conversation always has a tab: without it there is nowhere left to talk to the agent. */
+export const TRANSCRIPT = tabKey({ kind: "panel", panel: "transcript" });
+
 export function closeTab(s: EditorState, tabId: string) {
+  if (tabId === TRANSCRIPT) return;
   const d = detach(s, tabId);
   if (d) pruneEmpty(s, d.from);
 }
 export function closeOthers(s: EditorState, tabId: string) {
   const g = groupOfTab(s, tabId);
   if (g) {
-    g.tabs = g.tabs.filter((t) => t.id === tabId);
+    g.tabs = g.tabs.filter((t) => t.id === tabId || t.id === TRANSCRIPT);
     g.active = tabId;
   }
 }
@@ -118,6 +122,15 @@ export function moveTab(s: EditorState, tabId: string, toGroupId: string, index?
   to.active = d.tab.id;
   s.focused = to.id;
   if (d.from !== to) pruneEmpty(s, d.from);
+}
+
+/** Close a group with its tabs; the transcript moves to another group. */
+export function closeGroup(s: EditorState, groupId: string) {
+  const other = groups(s.root).find((g) => g.id !== groupId);
+  for (const t of [...(findGroup(s, groupId)?.tabs ?? [])]) {
+    if (t.id !== TRANSCRIPT) closeTab(s, t.id);
+    else if (other) moveTab(s, t.id, other.id, 0);
+  }
 }
 
 /** Put a tab in a new group beside (or above, below) another one. */
@@ -150,6 +163,9 @@ export function restore(raw: unknown): EditorState {
         g.tabs = g.tabs.filter((t) => !(t.kind === "panel" && (t.panel as string) === "code"));
         if (g.active && !g.tabs.some((t) => t.id === g.active)) g.active = g.tabs[0]?.id ?? null;
       }
+      // layouts saved when the transcript could be closed
+      if (!groupOfTab(s, TRANSCRIPT)) groups(s.root)[0]!.tabs.unshift(toTab({ kind: "panel", panel: "transcript" }));
+      for (const g of groups(s.root)) g.active ??= g.tabs[0]?.id ?? null;
       if (!findGroup(s, s.focused)) s.focused = groups(s.root)[0]!.id;
       return s;
     }

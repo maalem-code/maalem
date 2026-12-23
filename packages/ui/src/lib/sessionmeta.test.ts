@@ -1,6 +1,6 @@
-import type { SessionEvent } from "@maalem/protocol";
+import type { SessionEvent, SessionSummary } from "@maalem/protocol";
 import { describe, expect, it } from "vitest";
-import { ago, meterLabel, poolLabel, choiceLabel, choiceName, fmtCost, fmtTokens, optionOf, sessionMeta, windowLabel } from "./sessionmeta";
+import { ago, meterLabel, poolLabel, choiceLabel, choiceName, fmtCost, fmtTokens, newestFirst, optionOf, sessionMeta, windowLabel } from "./sessionmeta";
 
 const ev = (seq: number, kind: string, data: unknown) => ({ seq, ts: 0, kind, data }) as SessionEvent;
 const model = (v: string) => ({ id: "model", name: "Model", category: "model", type: "select", currentValue: v, options: [{ value: "default", name: "Default (recommended)", description: "Opus 5.5" }, { value: "sonnet", name: "Sonnet 5.5" }] });
@@ -62,5 +62,13 @@ describe("labels", () => {
     expect(poolLabel("seven_day_fable", "Fable weekly")).toBe("Fable · hebdomadaire");
     expect(meterLabel("five_hour", "5-hour limit")).toBe("Limite sur 5 h");
     expect(meterLabel("x", "Custom")).toBe("Custom");
+  });
+});
+
+describe("newestFirst", () => {
+  it("sorts a copy, by creation", () => {
+    const list = [1, 3, 2].map((createdAt) => ({ id: String(createdAt), createdAt }) as SessionSummary);
+    expect(newestFirst(list).map((s) => s.id)).toEqual(["3", "2", "1"]);
+    expect(list[0]!.id).toBe("1");
   });
 });
