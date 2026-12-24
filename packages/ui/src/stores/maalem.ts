@@ -20,7 +20,7 @@ import { createSessionLog } from "@/lib/sessionlog";
 import { createSeen } from "@/lib/seen";
 import { newestFirst } from "@/lib/sessionmeta";
 import { createRpc } from "@/lib/rpc";
-import { closeNotification, showNotification, type NotificationClick } from "@/lib/desktopnotify";
+import { closeNotification, notificationsAllowed, notificationsSupported, showNotification, askNativeNotifications, watchNotificationClicks, type NotificationClick } from "@/lib/desktopnotify";
 import { createNotifier } from "@/lib/notifier";
 import { defineStore } from "pinia";
 import { computed, ref, watch } from "vue";
@@ -132,6 +132,8 @@ export const useMaalem = defineStore("maalem", () => {
       if (m?.t === "notification") onNotification(m);
     });
   }
+  watchNotificationClicks(onNotification);
+  watch(() => setting<boolean>("ui.notifications"), (on) => on && askNativeNotifications(), { immediate: true });
   let asking = new Set<string>();
   watch(everywhere, (items) => {
     const now = new Set(items.filter((i) => i.kind === "approval").map((i) => i.sessionId));
@@ -139,13 +141,13 @@ export const useMaalem = defineStore("maalem", () => {
     asking = now;
   });
   watch(everywhere, (items) => {
-    const supported = typeof Notification !== "undefined";
-    const show = notifier.pick(items, { enabled: setting<boolean>("ui.notifications") === true, focused: document.hasFocus(), selectedId: selectedId.value, supported });
+    const supported = notificationsSupported();
+    const show = notifier.pick(items, { enabled: setting<boolean>("ui.notifications") === true, focused: document.visibilityState === "visible" && document.hasFocus(), selectedId: selectedId.value, supported });
     if (!show.length) return;
-    if (Notification.permission === "default") void Notification.requestPermission();
-    if (Notification.permission !== "granted") return;
     const names = { allow: t("attention.allow"), reject: t("attention.reject") };
-    for (const i of show) void showNotification(`Maalem — ${i.title}`, i, ATTENTION_LABEL[i.kind], names, onNotification);
+    void notificationsAllowed().then((ok) => {
+      if (ok) for (const i of show) void showNotification(`Maalem — ${i.title}`, i, ATTENTION_LABEL[i.kind], names, onNotification);
+    });
   });
   /** Prompts of the selected session waiting for the agent (see `foldPromptQueue`). */
   const queue = computed(() => foldPromptQueue(events[selectedId.value ?? ""] ?? []));

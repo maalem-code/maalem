@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The mark of packages/ui/public/favicon.svg (140x140), inside the adaptive icon's safe zone -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="180" android:viewportHeight="180">
+    <group android:translateX="20" android:translateY="20">
+        <path android:pathData="M70,30L44,112M70,30L96,112" android:strokeColor="#94C3CE" android:strokeWidth="9" android:strokeLineCap="round" />
+        <path android:pathData="M54,88H86" android:strokeColor="#448D9D" android:strokeWidth="5" android:strokeLineCap="round" />
+        <path android:pathData="M59,30a11,11 0,1 0,22 0a11,11 0,1 0,-22 0z" android:fillColor="#D4EAE3" />
+    </group>
+</vector>

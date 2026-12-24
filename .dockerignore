@@ -4,3 +4,5 @@
 **/release
 **/.DS_Store
 deploy/relay/.env
+packages/mobile/android/**/build
+packages/mobile/android/.gradle

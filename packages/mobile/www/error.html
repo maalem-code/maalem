@@ -1,0 +1,19 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Maalem</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font: 16px system-ui, sans-serif; margin: 0; min-height: 100vh; display: grid; place-content: center; text-align: center; padding: 24px; }
+  button { font: inherit; padding: 10px 20px; border-radius: 8px; border: 1px solid; background: transparent; color: inherit; }
+</style>
+<p id="m">Maalem cannot be reached.</p>
+<p><button id="r">Try again</button></p>
+<script>
+  // Too small for the interface's i18n: the two languages it has
+  if (navigator.language.startsWith("fr")) {
+    document.getElementById("m").textContent = "Maalem est injoignable.";
+    document.getElementById("r").textContent = "Réessayer";
+  }
+  document.getElementById("r").onclick = () => history.back();
+</script>
