@@ -125,7 +125,7 @@ onBeforeUnmount(() => removeEventListener("keydown", onKey));
 </script>
 
 <template>
-  <div class="h-dvh bg-background text-foreground">
+  <div class="h-[var(--app-height,100dvh)] bg-background text-foreground">
     <div class="window-drag" /><!-- first, so that what one can click is taken out of it -->
     <Toaster position="top-right" />
     <div v-if="store.incompatible" role="alert" class="fixed inset-x-0 top-0 z-50 flex items-center justify-center gap-3 bg-amber-500 px-3 py-2 text-sm text-black">
