@@ -64,7 +64,14 @@ self.addEventListener("fetch", (e) => {
   if (request.method !== "GET") return;
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
-  if ((request.mode === "navigate" && url.pathname === "/") || OURS(url.pathname)) e.respondWith(answer(request, url.pathname));
+  if (!((request.mode === "navigate" && url.pathname === "/") || OURS(url.pathname))) return;
+  // the kept files can become unreadable (a damaged cache after the app was killed): the network still has the interface
+  e.respondWith(
+    answer(request, url.pathname).catch(() => {
+      const net = fetch(request);
+      return url.pathname === "/" ? net.catch(offline) : net;
+    }),
+  );
 });
 
 // A click on a notification of the page (src/lib/desktopnotify.ts): hand it to an open page, which answers or opens the session.
