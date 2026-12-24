@@ -213,7 +213,8 @@ export const ClientMessage = z.discriminatedUnion("t", [
   z.object({ t: z.literal("agent_login"), session: sessionId, method: z.string().min(1).max(100) }),
   z.object({ t: z.literal("diff"), session: sessionId }),
   /** Read-only code browsing, always scoped to the session's worktree. */
-  z.object({ t: z.literal("files"), session: sessionId }),
+  /** The files of a session's worktrees. `known`: the `tag` of the list the page already has, which is then not sent again (a large repository's weighs megabytes). */
+  z.object({ t: z.literal("files"), session: sessionId, known: z.string().max(64).optional() }),
   /** Search the session's worktree(s): the text of the files, with include/exclude globs. */
   z.object({ t: z.literal("search"), session: sessionId, ...searchOptions }),
   z.object({ t: z.literal("file"), session: sessionId, path: z.string().min(1) }),

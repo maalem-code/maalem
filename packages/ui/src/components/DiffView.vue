@@ -2,12 +2,13 @@
 import { DEFAULT_AGENT } from "@maalem/protocol";
 import AgentSelect from "./AgentSelect.vue";
 import { Bot, Check, ChevronDown, FileDiff, MessageSquarePlus, RotateCcw, Send, X } from "@lucide/vue";
-import { computed, reactive, ref, watch } from "vue";
+import { computed, nextTick, reactive, ref, shallowReactive, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import ChecksPanel from "./ChecksPanel.vue";
 import ReviewTree from "./ReviewTree.vue";
 import SideColumn from "./SideColumn.vue";
 import DiffLines from "./DiffLines.vue";
+import WhenNear from "./WhenNear.vue";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -32,7 +33,7 @@ const totals = computed(() => ({ adds: files.value.reduce((n, f) => n + f.adds, 
 
 // Syntax colours arrive after the plain diff is shown (progressive enhancement).
 // Cache key = path + content hash, so an edit that keeps the same +/- counts is still re-highlighted.
-const tokens = reactive<Record<string, (ThemedToken[] | null)[]>>({});
+const tokens = shallowReactive<Record<string, (ThemedToken[] | null)[]>>({});
 const inFlight = new Set<string>();
 
 function fingerprint(f: DiffFile): string {
@@ -42,10 +43,17 @@ function fingerprint(f: DiffFile): string {
 }
 const keyOf = new WeakMap<DiffFile, string>();
 
+// A session can change a hundred files: only those that came near the screen are drawn and coloured. All of them at once are more
+// than a hundred thousand elements, and every resize of a panel then takes a quarter of a second.
+const near = reactive(new Set<string>());
+watch(() => store.selectedId, () => near.clear()); // before the colours below: another session starts from its own first files
+const heightOf = (f: DiffFile) => f.lines.length * 20 + 8;
+
 watch(
-  files,
-  (fs) => {
+  [files, () => near.size],
+  ([fs]) => {
     for (const f of fs) {
+      if (!near.has(f.path)) continue;
       const key = fingerprint(f);
       keyOf.set(f, key);
       if (key in tokens || inFlight.has(key)) continue;
@@ -104,10 +112,11 @@ function sendReview() {
 watch(() => store.selectedId, () => (draft.value = null));
 
 // the tree jumps to a file's diff
-const main = ref<HTMLElement>();
-function goto(path: string) {
-  const el = document.getElementById(`diff-${path}`);
-  if (el) el.scrollIntoView({ block: "start", behavior: "smooth" });
+async function goto(path: string) {
+  near.add(path);
+  await nextTick();
+  // at once: a smooth scroll would go past, and draw, every file on the way
+  document.getElementById(`diff-${path}`)?.scrollIntoView({ block: "start" });
 }
 
 // the files whose surroundings were asked for: read then, and again when the agent changes them
@@ -129,7 +138,7 @@ const contentOf = (path: string) => {
   <div class="flex h-full min-h-0">
   <SideColumn name="review">
   <template v-if="files.length && !isMobile" #side><ReviewTree :files="files" @goto="goto" /></template>
-  <div ref="main" class="min-h-0 min-w-0 flex-1 overflow-y-auto">
+  <div data-scroller class="min-h-0 min-w-0 flex-1 overflow-y-auto">
     <div v-if="store.wsChecks.length" class="px-4 pt-3"><ChecksPanel /></div>
     <p v-if="!state" class="p-4 text-sm text-muted-foreground">{{ t("diffView.loading") }}</p>
     <div v-else-if="!files.length" class="grid place-items-center p-10 text-sm text-muted-foreground">
@@ -186,7 +195,7 @@ const contentOf = (path: string) => {
           </div>
         </div>
       </div>
-      <Collapsible v-for="f in files" :id="`diff-${f.path}`" :key="f.path" default-open class="border-t">
+      <Collapsible v-for="f in files" :id="`diff-${f.path}`" :key="`${store.selectedId}:${f.path}`" default-open class="border-t">
         <CollapsibleTrigger class="group/file sticky top-0 z-10 flex h-8 w-full items-center gap-2 bg-background/95 px-4 text-left font-mono text-xs backdrop-blur hover:bg-accent">
           <ChevronDown class="size-3.5 shrink-0 text-muted-foreground transition-transform group-data-[state=closed]/file:-rotate-90" />
           <span class="min-w-0 truncate">{{ f.path }}</span>
@@ -194,6 +203,7 @@ const contentOf = (path: string) => {
           <span class="ml-auto shrink-0 tabular-nums text-muted-foreground"><span v-if="f.adds" class="text-emerald-400/80">+{{ f.adds }}</span> <span v-if="f.dels" class="text-red-400/80">−{{ f.dels }}</span></span>
         </CollapsibleTrigger>
         <CollapsibleContent>
+          <WhenNear :on="near.has(f.path)" :height="heightOf(f)" @near="near.add(f.path)">
           <DiffLines :file="f" :content="contentOf(f.path)" :tokens="tokens[keyOf.get(f) ?? '']" @need="need(f.path)">
             <template #gutter="{ line }">
               <button v-if="anchorOf(f.path, line)" type="button" class="absolute left-0.5 top-0.5 hidden size-4 items-center justify-center rounded text-muted-foreground hover:bg-primary hover:text-primary-foreground group-hover:flex" :title="t('diffView.commentLine')" @click="startDraft(anchorOf(f.path, line)!)"><MessageSquarePlus class="size-3" /></button>
@@ -228,6 +238,7 @@ const contentOf = (path: string) => {
               </div>
             </template>
           </DiffLines>
+          </WhenNear>
         </CollapsibleContent>
       </Collapsible>
     </div>

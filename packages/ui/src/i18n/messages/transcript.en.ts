@@ -149,6 +149,7 @@ export const transcriptEn: typeof transcriptFr = {
     working: "The agent is working",
   },
   artifacts: {
+    title: "Documents",
     loading: "Loading…",
     enlarge: "Enlarge",
     image: "Picture",

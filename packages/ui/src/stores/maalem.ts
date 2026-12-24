@@ -23,7 +23,7 @@ import { createRpc } from "@/lib/rpc";
 import { closeNotification, showNotification, type NotificationClick } from "@/lib/desktopnotify";
 import { createNotifier } from "@/lib/notifier";
 import { defineStore } from "pinia";
-import { computed, ref, watch } from "vue";
+import { markRaw, computed, ref, watch } from "vue";
 import { toast } from "vue-sonner";
 import { t } from "@/i18n";
 import { ATTENTION_LABEL, attentionItems } from "@/lib/attention";
@@ -54,6 +54,8 @@ export const useMaalem = defineStore("maalem", () => {
   const { events, lastTurnEnd, cursors } = log;
   const diffs = ref<Record<string, { mount: string; diff: string; status: string }[]>>({});
   /** Sessions an agent kept on the daemon's machine, by agent id (admin only). */
+  /** Names the list of files the page has of each session, so that it is not sent again unchanged. */
+  const fileTags: Record<string, string> = {};
   const externalSessions = ref<Record<string, { sessions: ExternalSession[]; error?: string; loading: boolean }>>({});
   // workspaces: a named set of repositories; the sidebar, tasks and new sessions are scoped to the current one
   // The workspace belongs to the window, as in VS Code: the address (?w=) wins, then this tab's own choice,
@@ -200,15 +202,15 @@ export const useMaalem = defineStore("maalem", () => {
         diffs.value[msg.session] = msg.parts;
         // The agent just changed files: keep an open Code view current.
         const open = openPath.value[msg.session];
-        if (open) {
-          send({ t: "file", session: msg.session, path: open });
-          send({ t: "files", session: msg.session });
-        }
+        if (open) send({ t: "file", session: msg.session, path: open });
         break;
       }
       case "files":
-        files.value[msg.session] = msg.files;
-        changedFiles.value[msg.session] = msg.changed ?? {};
+        if (msg.files) {
+          files.value[msg.session] = markRaw(msg.files); // tens of thousands of lines in a large repository: replaced as a whole, never watched one by one
+          if (msg.tag) fileTags[msg.session] = msg.tag;
+        }
+        if (JSON.stringify(changedFiles.value[msg.session]) !== JSON.stringify(msg.changed ?? {})) changedFiles.value[msg.session] = msg.changed ?? {};
         break;
       case "web_response":
       case "web_ws":
@@ -239,7 +241,7 @@ export const useMaalem = defineStore("maalem", () => {
         break;
       }
       case "repo_files":
-        repoFiles.value[msg.repo] = { files: msg.files, changed: msg.changed };
+        repoFiles.value[msg.repo] = { files: markRaw(msg.files), changed: msg.changed };
         break;
       case "repo_file":
         repoContent.value[`${msg.repo}\0${msg.path}`] = { content: msg.content, truncated: msg.truncated, binary: msg.binary, ...(msg.mime ? { mime: msg.mime } : {}) };
@@ -580,7 +582,8 @@ export const useMaalem = defineStore("maalem", () => {
   // what the worktree holds is not only for the file tree (which may not be on screen): the documents the agent made are offered from it too
   watch([selectedId, connected, () => diffs.value[selectedId.value ?? ""]], () => { if (connected.value) loadFiles(); });
   function loadFiles() {
-    if (selectedId.value) send({ t: "files", session: selectedId.value });
+    const id = selectedId.value;
+    if (id) send({ t: "files", session: id, ...(files.value[id] && fileTags[id] ? { known: fileTags[id] } : {}) });
   }
   function refreshDiff() {
     if (selectedId.value) send({ t: "diff", session: selectedId.value });

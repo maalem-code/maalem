@@ -147,6 +147,7 @@ export const transcriptFr = {
     working: "L'agent travaille",
   },
   artifacts: {
+    title: "Documents",
     loading: "Chargement…",
     enlarge: "Agrandir",
     image: "Image",

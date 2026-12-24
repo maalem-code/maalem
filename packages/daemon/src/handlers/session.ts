@@ -1,4 +1,5 @@
 import { toolImages } from "../tool-images.js";
+import { createHash } from "node:crypto";
 import { keepRace } from "../keep-race.js";
 import { PROTOCOL_VERSION, isAdminRole, canUseMode, forbidden, notFound, type UserInfo } from "@maalem/protocol";
 import { can } from "../auth.js";
@@ -105,8 +106,10 @@ export const sessionHandlers: Handlers<"hello" | "create" | "race_keep" | "promp
   async diff(_m, { s, reply }) {
     reply({ t: "diff", session: s.id, parts: await s.diff() });
   },
-  async files(_m, { s, reply }) {
-    reply({ t: "files", session: s.id, ...(await s.listFiles()) });
+  async files(m, { s, reply }) {
+    const { files, changed } = await s.listFiles();
+    const tag = createHash("sha1").update(files.join("\0")).digest("base64url");
+    reply({ t: "files", session: s.id, tag, changed, ...(m.known === tag ? {} : { files }) });
   },
   tool_images(m, { app, s, reply }) {
     reply({ t: "tool_images", session: s.id, toolCallId: m.toolCallId, images: toolImages(app.store.events.loadToolUpdates(s.id, m.toolCallId), m.toolCallId) });

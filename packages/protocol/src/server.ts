@@ -85,7 +85,8 @@ export type ServerMessage =
   | { t: "created"; ref: string; session?: string }
   | { t: "clone_result"; url: string; repoId?: string; error?: string }
   | { t: "search_result"; id: string; hits: SearchHit[]; truncated: boolean; error?: string }
-  | { t: "files"; session: string; files: string[]; changed?: Record<string, "A" | "M"> }
+  /** `files` is left out when it is the list the page said it has (`known`). `tag` names the list. */
+  | { t: "files"; session: string; files?: string[]; tag?: string; changed?: Record<string, "A" | "M"> }
   | { t: "dir_list"; path: string; parent: string | null; home: string; isRepo: boolean; entries: { name: string; isRepo: boolean }[] }
   | { t: "repo_files"; repo: string; files: string[]; changed: Record<string, "A" | "M"> }
   | { t: "repo_file"; repo: string; path: string; content: string; truncated: boolean; binary: boolean; mime?: string }

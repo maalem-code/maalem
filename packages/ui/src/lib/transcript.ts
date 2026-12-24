@@ -1,4 +1,4 @@
-import { formatTag, t } from "@/i18n";
+import { i18n, formatTag, t } from "@/i18n";
 import { describeRule } from "@/lib/protocolText";
 import { toolMetaOf, type PermissionEventData, type PermissionOption, type SessionEvent } from "@maalem/protocol";
 
@@ -109,6 +109,7 @@ function mergeTool(t: ToolItem, u: Update): void {
 }
 
 /** Fold the append-only event log into what a human wants to read. */
+const pasts = new WeakMap<object, { lang: string; items: TranscriptItem[] }>();
 export function buildTranscript(events: SessionEvent[]): TranscriptItem[] {
   const out: TranscriptItem[] = [];
   const tools = new Map<string, Extract<TranscriptItem, { kind: "tool" }>>();
@@ -245,7 +246,11 @@ export function buildTranscript(events: SessionEvent[]): TranscriptItem[] {
         // its numbering is its own: keep its keys apart from this log's
         const own = <T extends TranscriptItem>(i: T): T => ({ ...i, key: `i${i.key}`, ...(i.kind === "tool" ? { children: i.children.map(own) } : {}) });
         if (before.earlier) out.push({ kind: "note", key: `${key}-cut`, text: t("transcriptLib.importedCut") });
-        out.push(...buildTranscript(before.entries ?? []).map(own), { kind: "note", key, text: t("transcriptLib.importedEnd") });
+        // a whole past conversation that never changes: not read again at every word the agent writes
+        const lang = i18n.global.locale.value;
+        const read = pasts.get(d)?.lang === lang ? pasts.get(d)!.items : buildTranscript(before.entries ?? []).map(own);
+        pasts.set(d, { lang, items: read });
+        out.push(...read, { kind: "note", key, text: t("transcriptLib.importedEnd") });
         break;
       }
       case "context_lost":

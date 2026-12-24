@@ -168,11 +168,13 @@ onBeforeUnmount(() => removeEventListener("keydown", onKey));
     <ResizablePanelGroup direction="horizontal" class="min-w-0 flex-1">
       <ResizablePanel ref="side" class="window-start" collapsible :collapsed-size="0" :default-size="startOpen ? 24 : 0" :min-size="16" :max-size="40" @collapse="panelShown && (sidebarOpen = false)" @expand="sidebarOpen = true"><SessionSidebar /></ResizablePanel>
       <ResizableHandle :with-handle="panelShown" :class="!panelShown && 'invisible w-0'" />
-      <ResizablePanel :default-size="76" :class="!panelShown && 'window-start'">
+      <ResizablePanel :default-size="76" :class="panelShown ? 'window-main' : 'window-start'">
         <component :is="extView.view" v-if="extView" :key="extView.key" :api="extView.api" />
         <SettingsView v-else-if="store.view.kind === 'settings'" />
-        <Onboarding v-else-if="wizardOpen" />
-        <WorkspaceWelcome v-else-if="!store.workspaces.length" />
+        <div v-else-if="wizardOpen || !store.workspaces.length" class="flex h-full flex-col">
+          <div class="window-empty" />
+          <div class="min-h-0 flex-1"><Onboarding v-if="wizardOpen" /><WorkspaceWelcome v-else /></div>
+        </div>
         <PageShell v-else-if="store.view.kind === 'help'" :title="t('gettingStarted.title')"><GettingStarted /></PageShell>
         <AgentHistory v-else-if="store.view.kind === 'history'" class="h-full overflow-y-auto" />
         <ExternalSession v-else-if="store.view.kind === 'external'" :agent="store.view.agent" :id="store.view.id" :resume="store.view.resume" />
@@ -203,7 +205,7 @@ onBeforeUnmount(() => removeEventListener("keydown", onKey));
               <Button v-if="store.selected.resumable" size="sm" variant="outline" class="h-6 shrink-0" @click="store.resume()"><Play class="size-3.5" /> {{ t("app.resume") }}</Button>
             </div>
           </header>
-          <div v-else-if="!panelShown" class="window-below" /><!-- nothing else keeps the window's buttons off the tabs -->
+          <div v-else class="window-empty" /><!-- no title to show: the bar goes on, and keeps the window's buttons off the tabs -->
           <SessionLinks />
           <SessionMessages />
           <div class="min-h-0 flex-1"><EditorNode :node="editor.state.root" /></div>

@@ -9,6 +9,7 @@ import { menu, openMenu } from "@/lib/contextmenu";
 import { iconFor } from "@/lib/icons";
 import { hiddenPreviewEntries } from "@/lib/preview";
 import { isShown, openView, previewView, sessionViews } from "@/lib/sessionviews";
+import { panelFits, sidebarOpen } from "@/lib/layout";
 import { cn } from "@/lib/utils";
 import { useMaalem } from "@/stores/maalem";
 import { useI18n } from "vue-i18n";
@@ -73,7 +74,7 @@ function showTip(e: Event) {
 </script>
 
 <template>
-  <nav class="window-below flex h-full w-12 shrink-0 flex-col items-center border-r bg-card/60 py-1" :aria-label="t('activityBar.label')" @mouseover="showTip" @focusin="showTip" @mouseleave="tip = null" @focusout="tip = null" @click="tip = null">
+  <nav :class="cn('window-rail flex h-full w-12 shrink-0 flex-col items-center border-r bg-card/40 py-1', !(sidebarOpen && panelFits(store.view.kind)) && 'window-rail-alone')" :aria-label="t('activityBar.label')" @mouseover="showTip" @focusin="showTip" @mouseleave="tip = null" @focusout="tip = null" @click="tip = null">
     <div class="relative flex shrink-0 flex-col items-center">
       <button type="button" :class="cn('relative grid size-10 shrink-0 place-items-center [@media(max-height:820px)]:size-8 rounded-md text-muted-foreground transition-colors hover:text-foreground', isActive('explorer') && 'bg-accent text-foreground')" :data-tip="t('activityBar.sessionsAndFiles')" :aria-label="t('activityBar.sessionsAndFiles') + (current ? ` · ${t('activityBar.sessionNamed', { title: current.title })}` : '')" :aria-expanded="isActive('explorer')" @click="activate('explorer')">
         <Layers class="size-5" />

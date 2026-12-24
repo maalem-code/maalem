@@ -12,6 +12,8 @@ export interface TreeNode {
   change?: Change;
 }
 
+/** One for all: making a comparison from scratch for every pair is most of the work in a large tree. */
+const byName = new Intl.Collator(undefined, { numeric: true });
 /** Build a tree from sorted-or-not paths. Directories first, then files, both alphabetical. */
 export function buildTree(paths: string[], changed: Record<string, Change> = {}): TreeNode[] {
   const root: TreeNode = { name: "", path: "", dir: true, children: [], changes: 0 };
@@ -33,7 +35,7 @@ export function buildTree(paths: string[], changed: Record<string, Change> = {})
     parent.children.push({ name: parts.at(-1)!, path: p, dir: false, children: [], changes: c ? 1 : 0, ...(c ? { change: c } : {}) });
   }
   const finish = (n: TreeNode): TreeNode => {
-    n.children = n.children.map(finish).sort((a, b) => Number(b.dir) - Number(a.dir) || a.name.localeCompare(b.name, undefined, { numeric: true }));
+    n.children = n.children.map(finish).sort((a, b) => Number(b.dir) - Number(a.dir) || byName.compare(a.name, b.name));
     n.changes = n.dir ? n.children.reduce((s, c) => s + c.changes, 0) : n.changes;
     // merge a directory whose only child is a directory
     while (n.dir && n.path !== "" && n.children.length === 1 && n.children[0]!.dir) {
