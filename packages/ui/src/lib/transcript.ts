@@ -234,6 +234,9 @@ export function buildTranscript(events: SessionEvent[]): TranscriptItem[] {
         streaming = null;
         out.push(interruptedNote(key, String(d.reason)));
         break;
+      case "preview":
+        out.push({ kind: "note", key, text: t(d.action === "hide" ? "preview.noteHidden" : "preview.noteShown", { panel: String(d.panel).split(":").pop()!, url: typeof d.url === "string" ? d.url : "" }) });
+        break;
       case "session_resumed":
         out.push({ kind: "note", key, text: t("transcriptLib.resumed") });
         break;

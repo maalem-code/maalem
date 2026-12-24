@@ -218,6 +218,8 @@ export const ClientMessage = z.discriminatedUnion("t", [
    * The HTTP client only reaches this machine (loopback), never the network.
    */
   z.object({ t: z.literal("preview_scan"), session: sessionId }),
+  /** Which Preview panels are worth showing for this session: what runs on the machine, and what its agent asked for. */
+  z.object({ t: z.literal("preview_state"), session: sessionId }),
   /** The Web preview from far away: one HTTP request of the previewed page, made on the daemon's machine (loopback only). */
   z.object({ t: z.literal("web_request"), session: sessionId, id: webId, method: z.string().max(10), url: z.string().max(8000), headers: z.array(z.tuple([z.string().max(200), z.string().max(16_000)])).max(100), body: z.string().max(7_000_000).optional() }),
   /** Stop a request still streaming (the page went elsewhere). */

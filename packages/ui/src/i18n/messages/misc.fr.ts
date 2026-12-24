@@ -1,6 +1,14 @@
 /** French messages of the "misc" area: Preview panels (services, web, API) and Settings. Top-level keys are namespaces owned by this file only (see docs/I18N.md).
  *  `settingDefs.<setting key>` mirrors CORE_SETTINGS (packages/protocol/src/settings.ts): a unit test keeps the two equal. */
 export const miscFr = {
+  preview: {
+    all: "Tous les panneaux (+{n})",
+    useful: "Panneaux utiles seulement",
+    agentShows: "L'agent a ouvert le panneau {panel}",
+    open: "Ouvrir",
+    noteShown: "L'agent a ouvert l'aperçu {panel} {url}",
+    noteHidden: "L'agent a masqué l'aperçu {panel}",
+  },
   services: {
     sessionServers: "Serveurs lancés par cette session",
     rescan: "Relire",

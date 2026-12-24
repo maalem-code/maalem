@@ -2,6 +2,14 @@ import type { miscFr } from "./misc.fr";
 
 /** English messages of the "misc" area: same shape as the French file. */
 export const miscEn: typeof miscFr = {
+  preview: {
+    all: "Show all panels (+{n})",
+    useful: "Only useful panels",
+    agentShows: "The agent opened the {panel} panel",
+    open: "Open",
+    noteShown: "Agent opened the {panel} preview {url}",
+    noteHidden: "Agent hid the {panel} preview",
+  },
   services: {
     sessionServers: "Servers started by this session",
     rescan: "Rescan",

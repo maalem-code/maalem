@@ -54,6 +54,7 @@ export default defineExtension({
     reaper.unref?.();
 
     return {
+      previews: { vm: async () => (await machines()).length > 0 },
       handlers: {
         scan: async (_d, req) => {
           admin(req);

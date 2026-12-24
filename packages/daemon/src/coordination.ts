@@ -1,6 +1,8 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import type { ContractVersion, HandoffInfo } from "@maalem/protocol";
 import { ToolError, safeEqual, type McpHandler, type McpTool } from "./mcp.js";
+import { PANEL_KEYS } from "./preview-panels.js";
+import { loopbackTarget } from "./preview.js";
 import type { Session } from "./session.js";
 import type { Store } from "./store.js";
 
@@ -44,7 +46,27 @@ const REVIEW_TOOL: McpTool = {
   },
 };
 
+const PREVIEW_TOOL: McpTool = {
+  name: "preview",
+  description:
+    "Drive the Preview panels the human watches beside this conversation. Call it with action \"show\" as soon as there is something for them to look at: " +
+    "a web server you started (panel web, with its url), an HTTP API (api, with its base url), an Android emulator or device (android), a QEMU machine (qemu), " +
+    "files, pictures or documents you produced (artifacts), running servers and containers (services), a shell (terminal). " +
+    "Use action \"hide\" for a panel that is no longer of use. Panels with nothing to show are already hidden.",
+  inputSchema: {
+    type: "object",
+    properties: {
+      panel: { type: "string", enum: Object.keys(PANEL_KEYS) },
+      action: { type: "string", enum: ["show", "hide"], description: "show (default) also brings the panel in front of the human" },
+      url: { type: "string", description: "web and api only: a local address, such as http://127.0.0.1:3000/" },
+    },
+    required: ["panel"],
+    additionalProperties: false,
+  },
+};
+
 const TOOLS: McpTool[] = [
+  PREVIEW_TOOL,
   {
     name: "peers",
     description:
@@ -152,6 +174,23 @@ export class Coordinator implements McpHandler {
       return "Recorded: the human will triage it. Continue with the next finding, or finish when you have no more.";
     }
     if (me.reviewOf) throw new ToolError("A reviewer session only has review_comment: it reads the diff it was given and proposes comments.");
+    if (tool === "preview") {
+      const name = str("panel", 40);
+      const panel = Object.hasOwn(PANEL_KEYS, name) ? PANEL_KEYS[name]! : undefined;
+      if (!panel) throw new ToolError(`unknown panel; use one of ${Object.keys(PANEL_KEYS).join(", ")}`);
+      const action = args.action === "hide" ? "hide" : "show";
+      let url: string | undefined;
+      if (action === "show" && args.url !== undefined && (name === "web" || name === "api")) {
+        url = str("url", 2000);
+        try {
+          loopbackTarget(url, [Number(new URL(this.host.baseUrl).port)]);
+        } catch {
+          throw new ToolError('"url" must be a local http address (localhost or 127.0.0.1), other than Maalem');
+        }
+      }
+      me.note("preview", { panel, action, ...(url ? { url } : {}) });
+      return action === "show" ? `The human's Preview now offers the ${name} panel${url ? ` at ${url}` : ""}.` : `The ${name} panel is hidden.`;
+    }
     const taskId = me.taskId;
     const needTask = (): string => {
       if (!taskId) throw new ToolError("This session is not attached to a task, so it has no shared contract. Ask the human to attach it to a task.");

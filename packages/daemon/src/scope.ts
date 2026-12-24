@@ -21,6 +21,7 @@ export function scopeMessage(msg: ServerMessage, scope: string | undefined, look
     case "diff":
     case "comments":
     case "preview":
+    case "preview_state":
     case "container_logs":
     case "api_spec":
     case "api_response":

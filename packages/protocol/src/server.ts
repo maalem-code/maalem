@@ -11,7 +11,7 @@ import type { AgentCheckStep, AgentSummary, ApiResult, ApiSpec, ContractVersion,
 /** Every server message type, checked against `ServerMessage` by the compiler: a new message fails the build until it is listed here. */
 export const SERVER_MESSAGE_TYPES = {
   sessions: 1, event: 1, events: 1, repos: 1, workspaces: 1, quota: 1, tasks: 1, handoffs: 1, rules: 1, recipes: 1, links: 1, history: 1, checks: 1,
-  preview: 1, ext: 1, extensions: 1, settings: 1, container_logs: 1, api_spec: 1, api_response: 1, web_response: 1, web_ws: 1, me: 1, users: 1, user_token: 1, relay_status: 1, delivery: 1,
+  preview: 1, preview_state: 1, ext: 1, extensions: 1, settings: 1, container_logs: 1, api_spec: 1, api_response: 1, web_response: 1, web_ws: 1, me: 1, users: 1, user_token: 1, relay_status: 1, delivery: 1,
   contract: 1, diff: 1, agent_check_result: 1, clone_result: 1, created: 1, search_result: 1, files: 1, dir_list: 1, repo_files: 1, repo_file: 1, file: 1, tool_images: 1,
   comments: 1, pong: 1, ui_file: 1, incompatible: 1, error: 1,
 } as const satisfies Record<ServerMessage["t"], 1>;
@@ -19,6 +19,18 @@ export const SERVER_MESSAGE_TYPES = {
 /** What a page may safely hand to its message handler: an object whose `t` is a message type this version knows. */
 export function isServerMessage(x: unknown): x is ServerMessage {
   return typeof x === "object" && x !== null && typeof (x as { t?: unknown }).t === "string" && Object.hasOwn(SERVER_MESSAGE_TYPES, (x as { t: string }).t);
+}
+
+/**
+ * Keys of the Preview panels (`services`, `web`, `api`, `artifacts`, `ext:<extension>:<tab>`): `hidden` have nothing to show here,
+ * `shown` were asked for by the agent and win over everything. A panel in neither list is shown.
+ */
+export interface PreviewState {
+  hidden: string[];
+  shown: string[];
+  /** Addresses the agent last showed in the Web and API panels. */
+  web?: string;
+  api?: string;
 }
 
 export type ServerMessage =
@@ -36,6 +48,7 @@ export type ServerMessage =
   | { t: "links"; list: SessionLink[] }
   | { t: "history"; agent: string; sessions: ExternalSession[]; error?: string }
   | { t: "checks"; list: CheckDef[] }
+  | ({ t: "preview_state"; session: string } & PreviewState)
   | { t: "preview"; session: string; mine: PreviewPort[]; others: PreviewPort[]; docker: { ok: true; containers: PreviewContainer[] } | { ok: false; reason: string } }
   /** A message from an extension's daemon half to its UI half. */
   | { t: "ext"; ext: string; type: string; data?: unknown }

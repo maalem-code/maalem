@@ -1,8 +1,14 @@
+import { existsSync } from "node:fs";
 import { realpath } from "node:fs/promises";
 import path from "node:path";
 import { defineExtension } from "@maalem/ext-api";
 import { z } from "zod";
 import { androidStatus, findApks, installApk, isSerial, logcat, openUrl, screenshot, sendInput, startEmulator, stopEmulator } from "./android.js";
+
+async function isAndroidProject(dirs: string[]): Promise<boolean> {
+  const marks = ["AndroidManifest.xml", "src/main/AndroidManifest.xml", "app/src/main/AndroidManifest.xml", "android/app/src/main/AndroidManifest.xml"];
+  return dirs.some((d) => marks.some((m) => existsSync(path.join(d, m))));
+}
 
 const Serial = z.object({ serial: z.string().max(64) });
 const Input = z.discriminatedUnion("kind", [
@@ -24,6 +30,8 @@ export default defineExtension({
   description: "Preview → Android: run and drive an emulator or device from the browser.",
   activate(ctx) {
     return {
+      // a device or emulator already there, or a project one would build for Android
+      previews: { android: async (dirs) => (await isAndroidProject(dirs)) || (await androidStatus()).devices.length > 0 },
       handlers: {
         scan: async (_d, req) => req.reply("status", await androidStatus()),
         start: async (d, req) => {

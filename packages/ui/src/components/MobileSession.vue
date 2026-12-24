@@ -10,6 +10,7 @@ import { groups } from "@/lib/editorlayout";
 import { fileIcon } from "@/lib/fileicon";
 import { activePanel } from "@/lib/activity";
 import { mobileDetail } from "@/lib/mobile";
+import { hiddenPreviewCount, showAllPreviews } from "@/lib/preview";
 import { isShown, openView, sessionViews } from "@/lib/sessionviews";
 import { cn } from "@/lib/utils";
 import { useEditor } from "@/stores/editor";
@@ -63,6 +64,7 @@ function more(e: MouseEvent) {
       <button v-for="v in viewsBefore" :key="v.key" type="button" role="tab" :aria-selected="showing(v)" :class="chip(showing(v))" @click="openView(v)"><component :is="v.icon" class="size-3.5" />{{ v.label }}</button>
       <button type="button" :class="chip(false)" @click="openFiles"><FolderTree class="size-3.5" />{{ t("session.files") }}</button>
       <button v-for="v in viewsAfter" :key="v.key" type="button" role="tab" :aria-selected="showing(v)" :class="chip(showing(v))" @click="openView(v)"><component :is="v.icon" class="size-3.5" />{{ v.label }}</button>
+      <button v-if="hiddenPreviewCount" type="button" :class="chip(false)" :aria-pressed="showAllPreviews" @click="showAllPreviews = !showAllPreviews">{{ showAllPreviews ? t("preview.useful") : t("preview.all", { n: hiddenPreviewCount }) }}</button>
       <button v-for="x in files" :key="x.id" type="button" role="tab" :aria-selected="x.active" :class="chip(x.active)" @click="show(x.group, x.id)">
         <component :is="fileIcon(fileName(x.path)).icon" class="size-3.5" />{{ fileName(x.path) }}
       </button>

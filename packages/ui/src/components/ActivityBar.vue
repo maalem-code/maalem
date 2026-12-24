@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { CircleHelp, Ellipsis, History, FolderTree, Gauge, Layers, ListChecks, Settings, type LucideIcon } from "@lucide/vue";
+import { ChevronDown, ChevronUp, CircleHelp, Ellipsis, History, FolderTree, Gauge, Layers, ListChecks, Settings, type LucideIcon } from "@lucide/vue";
 import AccountMenu from "./AccountMenu.vue";
 import SessionPicker from "./SessionPicker.vue";
 import StateBadge from "./StateBadge.vue";
@@ -10,6 +10,7 @@ import { activate, activityHidden, hideItem, hiddenItems, isActive, moveItem, sh
 import { openMenu } from "@/lib/contextmenu";
 import { iconFor } from "@/lib/icons";
 import { newSessionOpen, sessionMenuOpen as picker } from "@/lib/newsession";
+import { hiddenPreviewCount, showAllPreviews } from "@/lib/preview";
 import { isShown, openView, sessionViews } from "@/lib/sessionviews";
 import { cn } from "@/lib/utils";
 import { useMaalem } from "@/stores/maalem";
@@ -141,6 +142,17 @@ function showTip(e: Event) {
         >
           <component :is="v.icon" class="size-5" />
           <span v-if="v.panel === 'transcript' && current.state === 'waiting-approval'" class="absolute right-1.5 top-1.5 size-2 rounded-full bg-amber-400" />
+        </button>
+        <button
+          v-if="hiddenPreviewCount"
+          type="button"
+          class="grid size-10 shrink-0 place-items-center [@media(max-height:820px)]:size-8 rounded-md text-muted-foreground hover:text-foreground"
+          :data-tip="showAllPreviews ? t('preview.useful') : t('preview.all', { n: hiddenPreviewCount })"
+          :aria-label="showAllPreviews ? t('preview.useful') : t('preview.all', { n: hiddenPreviewCount })"
+          :aria-pressed="showAllPreviews"
+          @click="showAllPreviews = !showAllPreviews"
+        >
+          <component :is="showAllPreviews ? ChevronUp : ChevronDown" class="size-4" />
         </button>
       </template>
       <hr class="my-1 w-8 shrink-0 border-border" />

@@ -1,13 +1,20 @@
 import { parseSpecText, summarizeOpenApi } from "../openapi.js";
+import { previewState } from "../preview-panels.js";
 import { attributePorts, dockerAct, dockerContainers, httpCall, listeningPorts } from "../preview.js";
 import type { Handlers } from "./types.js";
 
 /** What a session produced: running ports and containers, and the API client. */
-export const previewHandlers: Handlers<"preview_scan" | "docker_logs" | "docker_action" | "api_load" | "api_request"> = {
+export const previewHandlers: Handlers<"preview_scan" | "preview_state" | "docker_logs" | "docker_action" | "api_load" | "api_request"> = {
   async preview_scan(_m, { app, s, reply }) {
     const dirs = app.sessionDirs(s);
     const [ports, docker] = await Promise.all([listeningPorts(), dockerContainers(dirs)]);
     reply({ t: "preview", session: s.id, ...attributePorts(ports, dirs, [app.port]), docker });
+  },
+  async preview_state(_m, { app, s, reply }) {
+    const dirs = app.sessionDirs(s);
+    const [ports, docker, relevant] = await Promise.all([listeningPorts(), dockerContainers(dirs), app.previewRelevance(dirs)]);
+    const serving = attributePorts(ports, dirs, [app.port]).mine.length > 0 || (docker.ok && docker.containers.some((c) => c.mine));
+    reply({ t: "preview_state", session: s.id, ...previewState(s.events, serving, relevant) });
   },
   async docker_logs(m, { app, s, reply }) {
     reply({ t: "container_logs", session: s.id, container: m.container, text: await dockerAct(m.container, "logs", app.sessionDirs(s)) });
