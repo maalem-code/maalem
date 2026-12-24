@@ -50,6 +50,8 @@ export function scopeMessage(msg: ServerMessage, scope: string | undefined, look
     case "quota":
     case "history":
     case "history_open":
+    case "history_done":
+    case "kept": // covers every workspace: the app sends it to admins only
     case "folder_changes":
     case "folder_diff":
     case "ext":

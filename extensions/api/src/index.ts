@@ -54,18 +54,33 @@ export interface AgentProvider {
   /**
    * Sessions this agent kept on this machine outside Maalem, so they can be listed, adopted and linked. Optional: an agent
    * without it simply has no history page. Only for admins.
+   *
+   * `kept` is the folder `keep` filled for that session, if any: to use when the agent's own copy is gone (the original wins).
    */
   history?: {
-    /** With `since` (ms), only the sessions written to after it. */
+    /** With `since` (ms), only the sessions written to after it. `gone` on the ones of which only a copy made by `prepare` is left. */
     list(since?: number): Promise<ExternalSession[]>;
     /** The conversation of a session, readable while the agent goes on: with `cursor`, only what came after; `all`, from the start. */
-    open?(id: string, cursor?: string, all?: boolean): Promise<ExternalConversation>;
-    /** Make session `id` resumable by a new session running in `cwd` (before the agent starts). Returns the id to resume; must not touch the original. */
-    prepare(id: string, cwd: string): Promise<string>;
+    open?(id: string, cursor?: string, all?: boolean, kept?: string): Promise<ExternalConversation>;
+    /**
+     * Make session `id` resumable by a new session running in `cwd` (before the agent starts), as it is now. Returns the id to resume; must not
+     * touch the original.
+     */
+    prepare(id: string, cwd: string, kept?: string): Promise<string>;
+    /** Take back what `prepare` put for `cwd`: the new session could not be started. Called while `cwd` still exists; never touches the original. */
+    discard?(id: string, cwd: string): Promise<void>;
+    /**
+     * Put in the folder `dir` what it takes to read and resume the session once the agent deleted it, and describe what the copy holds. Called
+     * again to bring the copy up to date; when there is nothing newer (the original is gone) the copy stays. An interrupted call must not
+     * leave something that would be taken for a good copy, nor may a version that holds no conversation replace one that does. `dir` exists; `meta.json` in it is not yours.
+     */
+    keep?(id: string, dir: string): Promise<ExternalSession>;
+    /** Put the session kept in `dir` back in the agent's own history, unless it is still there: never overwrites. */
+    restore?(id: string, dir: string): Promise<void>;
     /** Shell command that goes on with session `id` in the agent's own program, in the folder it ran in. */
     continueCommand?(id: string, cwd: string): string;
     /** Plain text gist of a session (title, first request, last exchanges), a few thousand characters at most. */
-    digest(id: string): Promise<string>;
+    digest(id: string, kept?: string): Promise<string>;
   };
   /**
    * Reads the agent's own convention for naming a tool call and its parent out of the `_meta` of an ACP tool call or update

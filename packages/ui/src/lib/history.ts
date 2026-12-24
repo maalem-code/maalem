@@ -8,7 +8,11 @@ export interface HistoryFilter {
   onlyRemote: boolean;
 }
 export interface ProjectGroup {
+  /** The repository's main folder when there is one (its worktrees count with it), else the folder the sessions began in. */
   cwd: string;
+  /** The registered repository, or the main folder of one that is not registered yet. Neither: no repository. */
+  repoId?: string;
+  root?: string;
   /** Last folder name. */
   name: string;
   sessions: ExternalSession[];
@@ -26,20 +30,33 @@ export function filterSessions(all: ExternalSession[], f: HistoryFilter): Extern
     return [s.title, s.firstPrompt, s.cwd, s.branch].some((t) => t?.toLowerCase().includes(q));
   });
 }
-/** One group per project folder, most recently active first; sessions inside too. */
-export function groupByProject(list: ExternalSession[]): ProjectGroup[] {
+/** One group per project, most recently active first; sessions inside too. */
+export function groupByProject(list: ExternalSession[], repos: { id: string; path: string }[] = []): ProjectGroup[] {
+  const paths = new Map(repos.map((r) => [r.id, r.path]));
   const by = new Map<string, ProjectGroup>();
   for (const s of list) {
-    const g = by.get(s.cwd) ?? { cwd: s.cwd, name: lastSegment(s.cwd), sessions: [], costUsd: 0, updatedAt: 0 };
+    const cwd = (s.repoId && paths.get(s.repoId)) ?? s.root ?? s.cwd;
+    const g = by.get(cwd) ?? { cwd, name: lastSegment(cwd), ...(s.repoId ? { repoId: s.repoId } : s.root ? { root: s.root } : {}), sessions: [], costUsd: 0, updatedAt: 0 };
     g.sessions.push(s);
     g.costUsd += s.costUsd ?? 0;
     g.updatedAt = Math.max(g.updatedAt, s.updatedAt);
-    by.set(s.cwd, g);
+    by.set(cwd, g);
   }
   const groups = [...by.values()];
   for (const g of groups) g.sessions.sort((a, b) => b.updatedAt - a.updatedAt);
   return groups.sort((a, b) => b.updatedAt - a.updatedAt);
 }
+/** Not in Maalem yet, in any form: what "recover" is for. */
+export const canRecover = (s: ExternalSession) => !s.inMaalem && !s.maalemSession && !s.kept;
+/** The workspace a recovered session goes under: the one on screen when it has the repository, else one that has it, else the one on screen. */
+export function workspaceFor(s: ExternalSession, workspaces: { id: string; repoIds: string[] }[], current?: string): string | undefined {
+  const has = (w: { repoIds: string[] }) => !!s.repoId && w.repoIds.includes(s.repoId);
+  return (workspaces.find((w) => w.id === current && has(w)) ?? workspaces.find(has))?.id ?? current;
+}
+export const fmtSize = (bytes: number) => {
+  const [n, unit] = bytes >= 1e9 ? [bytes / 1e9, "gigabyte"] : [bytes / 1e6, "megabyte"];
+  return new Intl.NumberFormat(formatTag.value, { style: "unit", unit, maximumFractionDigits: n < 10 ? 1 : 0 }).format(n);
+};
 export const totalCost = (list: ExternalSession[]) => list.reduce((n, s) => n + (s.costUsd ?? 0), 0);
 export const fmtUsd = (n: number) => new Intl.NumberFormat(formatTag.value, { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: n < 1 ? 3 : 2 }).format(n);
 

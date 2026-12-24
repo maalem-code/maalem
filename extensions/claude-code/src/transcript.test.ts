@@ -61,4 +61,17 @@ describe("LiveTranscript", () => {
     expect(end.events.at(-1)!.seq).toBe(300);
     expect((await t.read(undefined, true)).events).toHaveLength(300);
   });
+
+  test("of a very long one only the end is held; following it goes on, and the numbers stay the same", async () => {
+    const f = file("e.jsonl", Array.from({ length: 2600 }, (_, i) => user(`${i} ${"z".repeat(10_000)}`)).join(""));
+    const t = new LiveTranscript(f);
+    const all = await t.read(undefined, true);
+    expect(all.events.at(-1)!.seq).toBe(2600);
+    expect(all.earlier).toBe(all.events[0]!.seq - 1);
+    expect(all.events.length).toBeGreaterThan(1000);
+    appendFileSync(f, user("one more"));
+    const more = await t.read(all.cursor);
+    expect([more.reset, more.events.map((e) => e.seq)]).toEqual([false, [2601]]);
+    expect((await t.read(`${all.cursor.split(":")[0]}:3`)).reset).toBe(true); // from before what is held
+  });
 });

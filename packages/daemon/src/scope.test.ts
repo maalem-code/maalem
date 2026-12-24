@@ -49,6 +49,10 @@ describe("scopeMessage", () => {
       expect(scopeMessage({ ...m, session: "s1" } as ServerMessage, "wA", look)).not.toBeNull();
     }
   });
+  test("what is kept covers every workspace: it is not trimmed here, the app sends it to admins only", () => {
+    const m: ServerMessage = { t: "kept", list: [{ agent: "a", id: "x", cwd: "/w", title: "x", startedAt: 1, updatedAt: 1, keptAt: 1, workspaceId: "wB" }] };
+    expect(scopeMessage(m, "wA", look)).toEqual(m);
+  });
   test("an unclassified message is dropped, not leaked", () => {
     expect(scopeMessage({ t: "brand_new" } as never, "wA", look)).toBeNull();
   });

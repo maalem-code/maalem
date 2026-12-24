@@ -6,6 +6,7 @@ import { computed, reactive, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import ChecksPanel from "./ChecksPanel.vue";
 import ReviewTree from "./ReviewTree.vue";
+import SideColumn from "./SideColumn.vue";
 import DiffLines from "./DiffLines.vue";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -14,6 +15,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { type DiffFile, type DiffLine, parseDiff } from "@/lib/diff";
 import { highlightDiffFile, type ThemedToken } from "@/lib/highlight";
 import { anchorComments, lineKey } from "@/lib/review";
+import { isMobile } from "@/lib/mobile";
 import { cn } from "@/lib/utils";
 import AgentIcon from "./AgentIcon.vue";
 import { useMaalem } from "@/stores/maalem";
@@ -125,8 +127,9 @@ const contentOf = (path: string) => {
 
 <template>
   <div class="flex h-full min-h-0">
-  <aside v-if="files.length" class="hidden w-64 shrink-0 border-r md:block"><ReviewTree :files="files" @goto="goto" /></aside>
-  <div ref="main" class="min-w-0 flex-1 overflow-y-auto">
+  <SideColumn name="review">
+  <template v-if="files.length && !isMobile" #side><ReviewTree :files="files" @goto="goto" /></template>
+  <div ref="main" class="min-h-0 min-w-0 flex-1 overflow-y-auto">
     <div v-if="store.wsChecks.length" class="px-4 pt-3"><ChecksPanel /></div>
     <p v-if="!state" class="p-4 text-sm text-muted-foreground">{{ t("diffView.loading") }}</p>
     <div v-else-if="!files.length" class="grid place-items-center p-10 text-sm text-muted-foreground">
@@ -229,5 +232,6 @@ const contentOf = (path: string) => {
       </Collapsible>
     </div>
   </div>
+  </SideColumn>
   </div>
 </template>

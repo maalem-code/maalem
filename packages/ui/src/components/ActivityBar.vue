@@ -74,7 +74,7 @@ function showTip(e: Event) {
 </script>
 
 <template>
-  <nav class="flex h-full w-12 shrink-0 flex-col items-center border-r bg-card/60 py-1" :aria-label="t('activityBar.label')" @mouseover="showTip" @focusin="showTip" @mouseleave="tip = null" @focusout="tip = null" @click="tip = null">
+  <nav class="window-below flex h-full w-12 shrink-0 flex-col items-center border-r bg-card/60 py-1" :aria-label="t('activityBar.label')" @mouseover="showTip" @focusin="showTip" @mouseleave="tip = null" @focusout="tip = null" @click="tip = null">
     <div class="relative flex shrink-0 flex-col items-center">
       <button type="button" :class="cn('relative grid size-10 shrink-0 place-items-center [@media(max-height:820px)]:size-8 rounded-md text-muted-foreground transition-colors hover:text-foreground', isActive('explorer') && 'bg-accent text-foreground')" :data-tip="t('activityBar.sessionsAndFiles')" :aria-label="t('activityBar.sessionsAndFiles') + (current ? ` · ${t('activityBar.sessionNamed', { title: current.title })}` : '')" :aria-expanded="isActive('explorer')" @click="activate('explorer')">
         <Layers class="size-5" />
@@ -139,7 +139,7 @@ function showTip(e: Event) {
     </div>
     <div class="flex shrink-0 flex-col items-center gap-0.5 border-t pt-1">
       <button type="button" :class="pageBtn('help')" :data-tip="t('activityBar.help')" :aria-label="t('activityBar.help')" @click="store.view = { kind: 'help' }"><CircleHelp class="size-5" /></button>
-      <button v-if="store.isAdmin" type="button" :class="pageBtn('history')" :data-tip="t('activityBar.history')" :aria-label="t('activityBar.history')" @click="store.view = { kind: 'history' }"><History class="size-5" /></button>
+      <button v-if="store.isAdmin && store.withHistory.length" type="button" :class="pageBtn('history')" :data-tip="t('activityBar.history')" :aria-label="t('activityBar.history')" @click="store.view = { kind: 'history' }"><History class="size-5" /></button>
       <button type="button" :class="pageBtn('usage')" :data-tip="t('activityBar.usage')" :aria-label="t('activityBar.usage')" @click="store.showUsage()"><Gauge class="size-5" /></button>
       <button type="button" :class="pageBtn('settings')" :data-tip="t('activityBar.settingsShortcut', { mod })" :aria-label="t('activityBar.settings')" @click="store.showSettings()"><Settings class="size-5" /></button>
       <button v-if="store.me" type="button" class="mt-1 grid size-7 place-items-center rounded-full bg-accent text-xs font-semibold hover:ring-2 hover:ring-ring/40" :data-tip="t('activityBar.signedIn', { name: store.me.name })" :aria-label="t('activityBar.account')" @click="accountOpen = !accountOpen">{{ initial }}</button>

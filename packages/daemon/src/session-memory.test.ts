@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type * as acp from "@agentclientprotocol/sdk/unstable";
@@ -248,6 +248,59 @@ describe("Session against an in-memory agent", () => {
     // nobody was bringing it back any more: it stays suspended until its next message
     await s.suspend();
     expect(s.wasActiveAtShutdown).toBe(false);
+  });
+
+  test("closed and removed while its agent starts: no agent, no worktree, no row, and it does not come back", async () => {
+    for (const step of ["initialize", "resumeSession", "newSession"] as const) {
+      setup(() => new FakeAgent({ resume: true }));
+      const s = await start();
+      await s.suspend();
+      let answer = () => {};
+      next = () => {
+        const a = new FakeAgent({ resume: true, resumeFails: step === "newSession" });
+        const real = a.link[step] as (p: never) => Promise<unknown>;
+        a.link[step] = (async (p: never) => { await new Promise<void>((r) => (answer = r)); return real(p); }) as never;
+        return a;
+      };
+      const states: string[] = [];
+      s.onState(() => states.push(s.state));
+      const starting = s.resume();
+      starting.catch(() => {});
+      await new Promise((r) => setTimeout(r, 10));
+      await s.close(true);
+      answer(); // the agent answers after all
+      await expect(starting).rejects.toThrow("was closed while its agent started");
+      const asked = { initialize: ["initialize"], resumeSession: ["initialize", "resume:acp-1"], newSession: ["initialize", "resume:acp-1", "new"] }[step];
+      expect(agents[1]!.calls.filter((c) => c !== "close")).toEqual(asked); // nothing more is asked of it
+      const after = kinds(s).slice(kinds(s).lastIndexOf("state"));
+      expect(after.filter((k) => ["initialized", "session_resumed", "session_created", "context_lost", "error", "mode"].includes(k))).toEqual([]);
+      expect(states).toEqual(["starting", "closed"]);
+      expect(agents).toHaveLength(2);
+      expect(agents[1]!.closed).toBe(true);
+      expect(existsSync(s.mounts[0]!.dir)).toBe(false);
+      expect(store.sessions.listSessions().some((r) => r.id === s.id)).toBe(false);
+    }
+  });
+
+  test("a start that fails before the agent takes back what it made, also what was prepared for the agent", async () => {
+    setup();
+    const git = (...a: string[]) => execFileSync("git", ["-C", repo, ...a], { encoding: "utf8" });
+    const before = [git("worktree", "list"), git("branch", "--list")];
+    const asked: string[] = [];
+    const base = services.agentFor;
+    const history = { list: async () => [], digest: async () => "", open: async () => { throw new Error("not readable"); }, prepare: async (id: string, _cwd: string, kept?: string) => { asked.push(`prepare ${id} ${kept}`); return id; }, discard: async (id: string, cwd: string) => void asked.push(`discard ${id} ${existsSync(cwd)}`) };
+    services.agentFor = (id) => ({ ...base(id)!, history });
+    services.keptDir = (agent, id) => `/kept/${agent}/${id}`;
+    const go = (carry: boolean) => Session.create([{ id: "r1", name: "app", path: repo, createdAt: 1 }], store, services, undefined, "tester", "no-such-workspace", "fake", undefined, undefined, { id: "ext-1", carry });
+    await expect(go(false)).rejects.toThrow();
+    expect(asked).toEqual(["prepare ext-1 /kept/fake/ext-1", "discard ext-1 true"]);
+    // without the conversation, nobody knows whose uncommitted work it is: nothing is guessed
+    await expect(go(true)).rejects.toThrow("not readable");
+    history.open = undefined as never;
+    await expect(go(true)).rejects.toThrow("does not tell where");
+    expect(asked).toHaveLength(2);
+    expect([git("worktree", "list"), git("branch", "--list")]).toEqual(before);
+    expect(agents).toEqual([]);
   });
 
   test("without `resume`, `load` restores the context and the replayed history is not stored twice", async () => {

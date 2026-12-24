@@ -22,12 +22,38 @@ export interface ExternalSession {
   costUsd?: number;
   /** The agent is driven from elsewhere (Remote Control / bridge): its work may continue outside this machine. */
   remote?: boolean;
-  /** A Maalem session already runs it (its id), so adopting it again would fork it. */
+  /** Bytes its conversation takes on disk, when known. */
+  size?: number;
+  /** The registered repository its folder is in (a linked worktree stands for its repository). */
+  repoId?: string;
+  /** Its folder is in a repository that is not registered: the main folder of it, to offer to add it. */
+  root?: string;
+  /** Maalem holds a copy of it (see `KeptSession`). */
+  kept?: boolean;
+  /**
+   * Only in `history`: the agent no longer has the original. What is listed is the copy Maalem kept (`kept`), or without one, the copy made for
+   * a Maalem session that went on with it.
+   */
+  gone?: boolean;
+  /** A Maalem session that is not closed already goes on with it (its id), so adopting it again would fork it. */
   maalemSession?: string;
   /** It works in a git worktree of its own, not in the repository's main folder. */
   worktree?: boolean;
   /** The folder is one of Maalem's own worktrees. */
   inMaalem?: boolean;
+}
+
+/**
+ * A copy Maalem holds of a session an agent kept outside it. Not a Maalem session: no worktree, no agent. It is read with `history_open`
+ * and gone on with through `create` + `adopt`, like the original, which is used as long as it exists.
+ */
+export interface KeptSession extends ExternalSession {
+  agent: string;
+  keptAt: number;
+  /** The account that asked for it. */
+  keptBy?: string;
+  /** The workspace it was filed under (absent when that workspace is gone). */
+  workspaceId?: string;
 }
 
 /** The conversation of an external session, as events the transcript can draw (long results shortened), read while the agent goes on. */

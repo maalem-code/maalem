@@ -14,7 +14,9 @@ import { decidePermission } from "./permission-policy.js";
 import { WorktreeFiles, type Mount } from "./worktree-files.js";
 import { runCommand } from "./checks.js";
 import { baseOf } from "./folder-changes.js";
-import { createWorktree, removeWorktree } from "./git.js";
+import { carryPending, refuseTooLarge } from "./carry.js";
+import { commitOf, createWorktree, removeWorktree } from "./git.js";
+import { startPoints } from "./start-point.js";
 import type { SessionRow, SessionRowPatch, Store } from "./store.js";
 
 type McpServerConfig = acp.NewSessionRequest["mcpServers"][number];
@@ -23,6 +25,14 @@ export type { Mount };
 
 interface PendingPermission {
   resolve: (r: acp.RequestPermissionResponse) => void;
+}
+
+/** A session to go on with that an agent kept outside Maalem. */
+export interface Adoption {
+  /** The agent's own id for it. */
+  id: string;
+  /** Copy what the checkout it used has not committed. */
+  carry?: boolean | undefined;
 }
 
 /** What a session needs from the daemon around it. The app builds one and hands it to every session; tests hand in a fake. */
@@ -44,6 +54,10 @@ export interface SessionServices {
   /** Whether a permission request is one of our own coordination tools (their real gate is the human handoff approval). */
   /** `toolName`: the agent's name for the tool, as its provider reads it. */
   isOwnTool?(params: acp.RequestPermissionRequest, toolName?: string): boolean;
+  /** The folder of the copy Maalem kept of an outside session, if any (its provider uses it when the original is gone). */
+  keptDir?(agentId: string, externalId: string): string | undefined;
+  /** Bytes free on the disk of a folder (tests hand in their own). */
+  freeBytes?(dir: string): Promise<number>;
   /** Starts agents (default: the provider's process). Tests hand in an in-memory agent. */
   launchAgent?: AgentLauncher;
 }
@@ -75,6 +89,8 @@ export class Session {
   raceId?: string;
   /** A reviewer session: the id of the session whose diff it reads. */
   reviewOf?: string;
+  /** The outside session it goes on with (the agent's own id for it, which stays the same when the agent loses the context and begins another). */
+  adoptedId?: string;
 
   private listeners = new Set<(e: SessionEvent) => void>();
   private stateListeners = new Set<() => void>();
@@ -122,52 +138,72 @@ export class Session {
     }));
     this.cwd = row.cwd ?? row.worktree_dir;
     this.files = new WorktreeFiles(this.mounts, this.cwd);
-    this.readFrom((this.events.find((e) => e.kind === "adopted")?.data as { reviewFrom?: Record<string, string> } | undefined)?.reviewFrom);
+    const adopted = this.events.find((e) => e.kind === "adopted")?.data as Partial<EventData<"adopted">> | undefined;
+    this.adoptedId = adopted?.externalId;
+    this.readFrom(adopted?.reviewFrom);
   }
 
   /**
    * New session over one or several registered repositories: one worktree + branch per repo, then the agent.
    * One repo: the agent runs inside its worktree. Several: in a folder holding one worktree per repo
    * (`<data>/sessions/<id>/<repoName>`), so paths are `<repoName>/<path>`.
+   * What fails before the agent is started leaves nothing behind: no worktree, no branch, no transcript prepared for the agent.
    */
-  static async create(repos: RepoInfo[], store: Store, services: SessionServices, taskId?: string, createdBy?: string, workspaceId?: string, agentId = DEFAULT_AGENT, raceId?: string, reviewOf?: string, adopt?: string): Promise<Session> {
+  static async create(repos: RepoInfo[], store: Store, services: SessionServices, taskId?: string, createdBy?: string, workspaceId?: string, agentId = DEFAULT_AGENT, raceId?: string, reviewOf?: string, adopt?: Adoption): Promise<Session> {
     if (!repos.length) throw new Error("a session needs at least one repository");
     const id = randomUUID().slice(0, 8);
     const multi = repos.length > 1;
     const sessionDir = path.join(store.dataDir, "sessions", id);
     const made: Mount[] = [];
     const reviewFrom: Record<string, string> = {};
-    try {
-      for (const r of repos) {
-        const wt = await createWorktree(r.path, id, multi ? path.join(sessionDir, r.name) : undefined);
-        // an adopted session comes with work its branch already holds: its review starts where the branch left the default one. Only the
-        // review: what there is to deliver is still counted from the import (`base`)
-        if (adopt) {
-          const { base } = await baseOf(wt.dir);
-          if (base !== "HEAD" && base !== wt.base) reviewFrom[r.name] = base;
-        }
-        made.push({ ...wt, name: r.name, repoId: r.id });
-      }
-    } catch (err) {
+    const history = adopt ? services.agentFor(agentId)?.history : undefined;
+    if (adopt && !history) throw new Error(`the agent "${agentId}" cannot adopt sessions`);
+    const kept = adopt && services.keptDir?.(agentId, adopt.id);
+    // what was said before, and where: a failure here costs the reading, not the session, unless files are to be taken from where it worked
+    const past = adopt && (await history!.open?.(adopt.id, undefined, undefined, kept).catch((e) => {
+      if (adopt.carry) throw e;
+      console.warn(`[${id}] the past conversation could not be read: ${errMsg(e)}`);
+    }));
+    if (adopt?.carry && !past) throw new Error(`the agent "${agentId}" does not tell where its session worked: its uncommitted work cannot be taken along`);
+    const starts = adopt ? await startPoints(repos, past || undefined, !!adopt.carry) : undefined;
+    const from = adopt?.carry ? [...starts!.values()].flatMap((p) => p.checkout ?? []) : [];
+    if (from.length) await refuseTooLarge(from, multi ? store.dataDir : path.dirname(repos[0]!.path), services.freeBytes);
+    let preparedIn: string | undefined;
+    const undo = async () => {
+      if (preparedIn) await history?.discard?.(adopt!.id, preparedIn).catch((e) => console.warn(`[${id}] what was prepared for the agent is left behind: ${errMsg(e)}`));
       for (const m of made) await removeWorktree(m).catch(() => {});
       await rmdir(sessionDir).catch(() => {});
+    };
+    let carried = 0;
+    const left: string[] = [];
+    let acpSessionId: string | null = null;
+    try {
+      for (const r of repos) {
+        const start = starts?.get(r.id);
+        const wt = await createWorktree(r.path, id, multi ? path.join(sessionDir, r.name) : undefined, start?.commit);
+        made.push({ ...wt, name: r.name, repoId: r.id });
+        if (!adopt || !start) continue;
+        // an adopted session comes with work its branch already holds: its review starts where the branch left the default one. Only the
+        // review: what there is to deliver is still counted from the import (`base`)
+        const { base } = await baseOf(wt.dir);
+        if (base !== "HEAD" && base !== wt.base) reviewFrom[r.name] = base;
+        if (!start.checkout) continue;
+        const moved = await carryPending(start.checkout, wt.dir);
+        if ((await commitOf(start.checkout, "HEAD")) !== start.commit) throw new Error(`${start.checkout} moved to another commit while its work was copied: try again`);
+        carried += moved.carried;
+        left.push(...moved.left.map((f) => (multi ? `${r.name}/${f}` : f)));
+      }
+      if (adopt) {
+        // resume a session the agent kept outside Maalem: its provider makes it findable from the new working directory
+        preparedIn = multi ? sessionDir : made[0]!.dir;
+        acpSessionId = await history!.prepare(adopt.id, preparedIn, kept);
+      }
+    } catch (err) {
+      await undo();
       throw err;
     }
     const first = made[0]!;
     const now = Date.now();
-    let acpSessionId: string | null = null;
-    if (adopt) {
-      // resume a session the agent kept outside Maalem: its provider makes it findable from the new working directory
-      try {
-        const history = services.agentFor(agentId)?.history;
-        if (!history) throw new Error(`the agent "${agentId}" cannot adopt sessions`);
-        acpSessionId = await history.prepare(adopt, multi ? sessionDir : first.dir);
-      } catch (err) {
-        for (const m of made) await removeWorktree(m).catch(() => {});
-        await rmdir(sessionDir).catch(() => {});
-        throw err;
-      }
-    }
     const row: SessionRow = {
       id,
       repo_root: first.repoRoot,
@@ -191,19 +227,18 @@ export class Session {
     try {
       store.sessions.createSession(row, made.map((m) => ({ name: m.name, repo_id: m.repoId, worktree_dir: m.dir, branch: m.branch, base: m.base })));
     } catch (err) {
-      // nothing was recorded: do not leave the worktrees behind
-      for (const m of made) await removeWorktree(m).catch(() => {});
-      await rmdir(sessionDir).catch(() => {});
+      await undo(); // nothing was recorded
       throw err;
     }
     const s = new Session(store, services, { row, events: [] });
     if (adopt) {
-      s.emit("adopted", { agent: agentId, externalId: adopt, ...(Object.keys(reviewFrom).length ? { reviewFrom } : {}) });
+      s.adoptedId = adopt.id;
+      s.emit("adopted", { agent: agentId, externalId: adopt.id, ...(createdBy ? { by: createdBy } : {}), ...(Object.keys(reviewFrom).length ? { reviewFrom } : {}), ...(adopt.carry ? { carried } : {}) });
       s.readFrom(reviewFrom);
-      // what was said before: a failure here costs the reading, not the session
-      const past = await services.agentFor(agentId)?.history?.open?.(adopt).catch((e) => void console.warn(`[${id}] the past conversation could not be read: ${errMsg(e)}`));
       if (past?.events.length) s.emit("imported", { entries: past.events, earlier: past.earlier });
       if (past?.title) s.setTitle(past.title, "agent");
+      if (adopt.carry && !carried && !left.length) s.emit("error", { message: from.length ? `there was no uncommitted work to bring along in ${from.join(", ")}` : "its uncommitted work could not be brought along: the folder it worked in is gone, or is not in these repositories" });
+      if (left.length) s.emit("error", { message: `not everything uncommitted was copied (a repository inside the repository, or a file git no longer follows): ${left.slice(0, 20).join(", ")}${left.length > 20 ? ` and ${left.length - 20} more` : ""}` });
     }
     s.emit("worktree", { cwd: s.cwd, mounts: s.mounts.map((m) => ({ name: m.name, dir: m.dir, branch: m.branch, base: m.base })) });
     try {
@@ -296,7 +331,7 @@ export class Session {
   }
 
   private setState(s: SessionState): void {
-    if (this.state === s) return;
+    if (this.state === s || this.state === "closed") return; // closed is for good: a start that was under way does not bring it back
     this.state = s;
     this.emit("state", { state: s }, { state: s });
     for (const l of this.stateListeners) l();
@@ -388,9 +423,15 @@ export class Session {
       clientCapabilities: clientCapabilities(provider),
       clientInfo: { name: "maalem", version: "0.0.0" },
     });
+    this.stillOpen();
     this.agentCaps = init.agentCapabilities ?? undefined;
     this.logins = loginMethods(init.authMethods);
     this.emit("initialized", { agentInfo: init.agentInfo, agentCapabilities: init.agentCapabilities, authMethods: init.authMethods });
+  }
+
+  /** A person may close (and remove) the session while its agent starts: the start then stops there. */
+  private stillOpen(): void {
+    if (this.state === "closed") throw new Error("the session was closed while its agent started");
   }
 
   /** What the agent may ask of us, answered by this session. */
@@ -436,6 +477,7 @@ export class Session {
         if (this.agentCaps?.sessionCapabilities?.resume) {
           // Restores the agent's context without replaying the conversation to us.
           const r = await agent.resumeSession({ sessionId: this.acpSessionId, cwd, mcpServers: this.mcpServers() });
+          this.stillOpen();
           modes = r.modes;
           configOptions = (r as { configOptions?: unknown }).configOptions;
           this.emit("session_resumed", { acpSessionId: this.acpSessionId, via: "resume", configOptions: configOptions ?? null });
@@ -448,6 +490,7 @@ export class Session {
           } finally {
             this.replaying = false;
           }
+          this.stillOpen();
           this.emit("session_resumed", { acpSessionId: this.acpSessionId, via: "load", configOptions: configOptions ?? null });
         } else {
           throw new Error("agent cannot resume sessions");
@@ -455,12 +498,14 @@ export class Session {
         await this.applyMode(modes);
         return;
       } catch (err) {
+        this.stillOpen();
         // e.g. the agent's own transcript was purged. Keep the worktree, start a fresh agent session.
         this.emit("context_lost", { message: errMsg(err), previous: this.acpSessionId });
       }
     }
 
     const created = await agent.newSession({ cwd, mcpServers: this.mcpServers() });
+    this.stillOpen();
     this.acpSessionId = created.sessionId;
     this.emit("session_created", { acpSessionId: created.sessionId, modes: created.modes ?? null, configOptions: (created as { configOptions?: unknown }).configOptions ?? null }, { acp_session_id: created.sessionId });
     await this.applyMode(created.modes);
@@ -545,10 +590,11 @@ export class Session {
         this.setState("starting");
         await this.launch();
         await this.openAgentSession();
+        this.stillOpen();
         this.setState("idle");
       } catch (err) {
         this.kill();
-        this.reportFailure(err);
+        if ((this.state as SessionState) !== "closed") this.reportFailure(err);
         this.setState("failed");
         throw err;
       } finally {

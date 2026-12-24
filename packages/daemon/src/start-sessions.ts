@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { applyRecipe, canUseMode, forbidden, notFound, recipeAsksInput, type ClientMessage, type Recipe, type RepoInfo, type TaskInfo, type UserInfo, type WorkspaceInfo } from "@maalem/protocol";
+import { applyRecipe, canUseMode, forbidden, invalid, notFound, recipeAsksInput, type ClientMessage, type Recipe, type RepoInfo, type TaskInfo, type UserInfo, type WorkspaceInfo } from "@maalem/protocol";
 import type { AgentProvider } from "@maalem/ext-api";
 import { can } from "./auth.js";
 import { DEFAULT_AGENT } from "./builtin.js";
@@ -22,7 +22,9 @@ export interface StartPlan {
   prompt?: string | undefined;
   racers: Racer[];
   isRace: boolean;
+  /** The outside session to go on with; `carry`: with the uncommitted work of the checkout it used. */
   adopt?: string | undefined;
+  carry?: boolean | undefined;
 }
 
 export interface PlanDeps {
@@ -76,12 +78,13 @@ export async function planStart(m: StartRequest, me: UserInfo, d: PlanDeps): Pro
     const av = await provider.availability?.();
     if (av && !av.ok) throw new Error(`${provider.label} is not available: ${av.reason}`);
   }
+  if (m.carry && !m.adopt) throw invalid("only a session that is adopted can bring its uncommitted work along");
   if (m.adopt) {
     if (!can.manageRepos(me)) throw forbidden("only an admin can adopt a session kept outside Maalem (it carries the context of another project)");
     if (m.racers) throw new Error("a race cannot adopt a session");
     if (!d.provider(racers[0]!.agent)?.history) throw new Error(`the agent "${racers[0]!.agent}" cannot adopt sessions`);
   }
-  return { repos, workspace, task, recipe, recipeTaskTitle: task ? undefined : applied.taskTitle, prompt, racers, isRace: Boolean(m.racers), adopt: m.adopt };
+  return { repos, workspace, task, recipe, recipeTaskTitle: task ? undefined : applied.taskTitle, prompt, racers, isRace: Boolean(m.racers), adopt: m.adopt, carry: m.carry };
 }
 
 /** What a started session must offer for the follow-up (model, mode, first prompt). */
@@ -98,7 +101,7 @@ export interface StartDeps<S extends StartedSession> {
   workspaceFor(repoIds: string[]): string;
   insertTask(t: { id: string; title: string; workspaceId: string; repoIds: string[] }): void;
   deleteTask(id: string): void;
-  create(o: { repos: RepoInfo[]; taskId?: string | undefined; workspaceId: string; agent: string; raceId?: string | undefined; adopt?: string | undefined }): Promise<S>;
+  create(o: { repos: RepoInfo[]; taskId?: string | undefined; workspaceId: string; agent: string; raceId?: string | undefined; adopt?: string | undefined; carry?: boolean | undefined }): Promise<S>;
   /** Registers a session with the daemon (listeners, list) as soon as it exists. */
   track(s: S): void;
   /** Forgets a session that was started and then discarded. */
@@ -118,7 +121,7 @@ export async function startSessions<S extends StartedSession>(plan: StartPlan, d
   const taskId = plan.task?.id ?? madeTask;
   try {
     for (const r of plan.racers) {
-      const s = await d.create({ repos: plan.repos, taskId, workspaceId, agent: r.agent, raceId, adopt: plan.adopt });
+      const s = await d.create({ repos: plan.repos, taskId, workspaceId, agent: r.agent, raceId, adopt: plan.adopt, carry: plan.carry });
       started.push(s);
       d.track(s);
     }

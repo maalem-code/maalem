@@ -190,7 +190,7 @@ const blameStart = (i: number) => i === 0 || blame.value[i]!.hash !== blame.valu
 <template>
   <div class="flex h-full min-h-0 flex-col text-sm">
     <!-- repository, remote, refresh -->
-    <div class="flex flex-wrap items-center gap-2 border-b px-3 py-2">
+    <div class="window-bar flex flex-wrap items-center gap-2 border-b px-3 py-2">
       <GitBranch class="size-4 text-muted-foreground" />
       <SelectMenu v-model="repoId" class="h-7" :options="repos.map((r) => ({ value: r.id, label: r.name }))" />
       <span v-for="u in remoteUrls" :key="u" class="max-w-[28rem] truncate font-mono text-[0.6875rem] text-muted-foreground" :title="u">{{ u }}</span>
@@ -210,7 +210,7 @@ const blameStart = (i: number) => i === 0 || blame.value[i]!.hash !== blame.valu
           <li
             v-for="(c, i) in commits"
             :key="c.hash"
-            :class="cn('flex cursor-pointer items-center gap-2 pr-3 hover:bg-muted/50', c.hash === selected && 'bg-primary/15')"
+            :class="cn('flex cursor-pointer items-center gap-2 pr-3 hover:bg-muted/50', c.hash === selected && 'bg-primary/15 hover:bg-primary/15')"
             :style="{ height: ROW + 'px' }"
             @click="select(c.hash)"
           >
@@ -257,8 +257,8 @@ const blameStart = (i: number) => i === 0 || blame.value[i]!.hash !== blame.valu
           <div class="flex min-h-0 flex-1">
             <!-- changed files -->
             <ul v-if="mode === 'diff'" class="max-h-full w-56 shrink-0 overflow-y-auto border-r text-xs">
-              <li :class="cn('cursor-pointer px-2 py-1 hover:bg-muted/50', activeFile === null && 'bg-primary/15')" @click="pickFile(null)">{{ t("gitPanel.allFilesCount", { count: detail?.files.length ?? "…" }) }}</li>
-              <li v-for="f in detail?.files ?? []" :key="f.path" :class="cn('flex cursor-pointer items-center gap-1 px-2 py-1 hover:bg-muted/50', activeFile === f.path && 'bg-primary/15')" :title="f.path" @click="pickFile(f.path)">
+              <li :class="cn('cursor-pointer px-2 py-1 hover:bg-muted/50', activeFile === null && 'bg-primary/15 hover:bg-primary/15')" @click="pickFile(null)">{{ t("gitPanel.allFilesCount", { count: detail?.files.length ?? "…" }) }}</li>
+              <li v-for="f in detail?.files ?? []" :key="f.path" :class="cn('flex cursor-pointer items-center gap-1 px-2 py-1 hover:bg-muted/50', activeFile === f.path && 'bg-primary/15 hover:bg-primary/15')" :title="f.path" @click="pickFile(f.path)">
                 <span class="min-w-0 flex-1 truncate font-mono">{{ f.path }}</span>
                 <span v-if="f.adds !== null" class="text-emerald-400">+{{ f.adds }}</span>
                 <span v-if="f.dels !== null" class="text-red-400">−{{ f.dels }}</span>

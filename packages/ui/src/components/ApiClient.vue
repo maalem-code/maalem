@@ -113,7 +113,7 @@ const size = (n: number) => (n < 1024 ? t("apiClient.bytes", { n }) : t("apiClie
               v-for="o in ops"
               :key="o.id"
               type="button"
-              :class="cn('flex w-full items-center gap-2 px-3 py-1 text-left text-xs hover:bg-accent/50', op?.id === o.id && 'bg-accent', o.deprecated && 'opacity-60')"
+              :class="cn('flex w-full items-center gap-2 px-3 py-1 text-left text-xs hover:bg-accent/50', op?.id === o.id && 'bg-accent hover:bg-accent', o.deprecated && 'opacity-60')"
               :title="o.summary"
               @click="pick(o)"
             >

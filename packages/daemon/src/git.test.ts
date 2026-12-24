@@ -23,3 +23,24 @@ describe("diffAgainstBase", () => {
     }
   });
 });
+
+describe("createWorktree", () => {
+  test("begins at the commit asked for; one that cannot be made leaves no branch, and never removes another one's", async () => {
+    const repo = mkdtempSync(path.join(os.tmpdir(), "maalem-git-"));
+    const g = (...a: string[]) => execFileSync("git", ["-c", "user.email=t@t", "-c", "user.name=t", ...a], { cwd: repo, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+    g("init", "-q");
+    g("commit", "-q", "--allow-empty", "-m", "one");
+    const one = g("rev-parse", "HEAD");
+    g("commit", "-q", "--allow-empty", "-m", "two");
+    const dir = path.join(repo, "..", `${path.basename(repo)}-wt`);
+    const wt = await createWorktree(repo, "first", dir, one);
+    expect([wt.base, g("rev-parse", "maalem/first")]).toEqual([one, one]);
+    await expect(createWorktree(repo, "first", `${dir}2`)).rejects.toThrow("already");
+    await expect(createWorktree(repo, "second", dir)).rejects.toThrow("already");
+    writeFileSync(path.join(repo, ".git/hooks/post-checkout"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+    await expect(createWorktree(repo, "refused", `${dir}3`)).rejects.toThrow();
+    expect(g("branch", "--list", "maalem/*")).toBe("+ maalem/first");
+    expect(g("worktree", "list").split("\n")).toHaveLength(2);
+    await removeWorktree(wt);
+  });
+});

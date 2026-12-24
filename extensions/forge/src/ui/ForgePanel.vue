@@ -185,7 +185,7 @@ const lineTarget = (l: { type: string; oldNo?: number; newNo?: number }): { side
 
 <template>
   <div class="flex h-full min-h-0 flex-col text-sm">
-    <div class="flex flex-wrap items-center gap-2 border-b px-3 py-2">
+    <div class="window-bar flex flex-wrap items-center gap-2 border-b px-3 py-2">
       <GitPullRequest class="size-4 text-muted-foreground" />
       <button v-for="r in repos" :key="r.id" type="button" :class="cn('h-7 rounded-md border px-2 text-xs', r.id === repoId ? 'bg-accent font-medium' : 'text-muted-foreground hover:bg-accent/50')" :aria-pressed="r.id === repoId" @click="choose(r.id)">{{ r.name }}<span v-if="counts[r.id] !== undefined" class="ml-1.5 tabular-nums">{{ counts[r.id] }}</span></button>
       <SelectMenu :model-value="state" class="h-7" :options="[{ value: 'open', label: t('forgePanel.filterOpen') }, { value: 'closed', label: t('forgePanel.filterClosed') }, { value: 'all', label: t('forgePanel.filterAll') }]" @update:model-value="state = $event as typeof state" />
@@ -200,7 +200,7 @@ const lineTarget = (l: { type: string; oldNo?: number; newNo?: number }): { side
       <div class="flex-[2] overflow-auto border-b" style="min-height: 6rem">
         <div v-if="listed && !prs.length && !loading" class="p-4 text-xs text-muted-foreground">{{ t("forgePanel.noPr") }}</div>
         <ul>
-          <li v-for="p in prs" :key="p.number" :class="cn('flex cursor-pointer items-center gap-2 px-3 py-1.5 hover:bg-muted/50', p.number === selected && 'bg-primary/15')" @click="open(p.number)">
+          <li v-for="p in prs" :key="p.number" :class="cn('flex cursor-pointer items-center gap-2 px-3 py-1.5 hover:bg-muted/50', p.number === selected && 'bg-primary/15 hover:bg-primary/15')" @click="open(p.number)">
             <span :class="cn('shrink-0 rounded border px-1.5 text-[0.625rem] leading-4', STATE_CLASS[p.state])">{{ p.draft ? t("forgePanel.draft") : stateLabel(p.state) }}</span>
             <span class="min-w-0 flex-1 truncate">{{ p.title }} <span class="font-mono text-[0.6875rem] text-muted-foreground">#{{ p.number }}</span></span>
             <span class="hidden min-w-0 max-w-[28%] truncate font-mono text-[0.6875rem] text-muted-foreground lg:inline" :title="`${p.head} → ${p.base}`">{{ p.head }} → {{ p.base }}</span>

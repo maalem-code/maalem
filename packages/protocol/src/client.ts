@@ -1,6 +1,6 @@
 // Client -> server messages, validated at runtime (zod).
 import { z } from "zod";
-import { agentId, OVERRIDE_REASON_MAX, OVERRIDE_REASON_MIN } from "./ids.js";
+import { agentId, externalId, OVERRIDE_REASON_MAX, OVERRIDE_REASON_MIN } from "./ids.js";
 import { LINK_KINDS } from "./history.js";
 import { TOOL_KINDS } from "./rules.js";
 import { SESSION_STATES } from "./types.js";
@@ -8,7 +8,7 @@ import { SESSION_STATES } from "./types.js";
 const sessionId = z.string().min(1);
 const linkEnd = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("maalem"), id: sessionId }),
-  z.object({ kind: z.literal("external"), agent: agentId, id: z.string().regex(/^[A-Za-z0-9._-]{1,100}$/) }),
+  z.object({ kind: z.literal("external"), agent: agentId, id: externalId }),
 ]);
 
 /** What a text search asks for (as in VS Code's search view). `include`/`exclude`: comma-separated globs, relative to the repository. */
@@ -44,7 +44,13 @@ export const ClientMessage = z.discriminatedUnion("t", [
     /** Start from a recipe of the workspace: its agent, model, mode, prompt and task apply (`input` fills its {{input}}). `agent` and `prompt` given here win. */
     recipeId: z.string().min(1).max(100).optional(),
     /** Adopt a session the agent kept outside Maalem (admin only; one agent, no race): its context is restored in the new session. */
-    adopt: z.string().regex(/^[A-Za-z0-9._-]{1,100}$/).optional(),
+    adopt: externalId.optional(),
+    /**
+     * Only with `adopt`: also copy what the checkouts that session used have not committed (they are only read). The new session then starts at
+     * their commit, instead of the branch the session was on. Refused when a merge, a rebase or the like is unfinished there, or when the disk
+     * would be full. A repository it did not use, or whose folder is gone, starts clean; when nothing came along, the session's log says so.
+     */
+    carry: z.boolean().optional(),
     input: z.string().max(5000).optional(),
     racers: z.array(z.object({ agent: agentId, model: z.string().max(200).optional() })).min(2).max(4).optional(),
   }),
@@ -175,10 +181,20 @@ export const ClientMessage = z.discriminatedUnion("t", [
   /** The sessions an agent kept on this machine, all projects together (admin only). */
   z.object({ t: z.literal("history_list"), agent: agentId.optional(), /** Only sessions written to in the last `recentMs`. */ recentMs: z.number().positive().optional() }),
   /** Read the conversation of a session kept outside Maalem (admin only); with `cursor`, only what came after. */
-  z.object({ t: z.literal("history_open"), ref: z.string().min(1).max(100), agent: agentId.optional(), id: z.string().regex(/^[A-Za-z0-9._-]{1,100}$/), cursor: z.string().max(60).optional(), all: z.boolean().optional() }),
+  z.object({ t: z.literal("history_open"), ref: z.string().min(1).max(100), agent: agentId.optional(), id: externalId, cursor: z.string().max(60).optional(), all: z.boolean().optional() }),
+  /**
+   * Keep a copy of sessions an agent holds outside Maalem, so that they can still be read and gone on with once the agent deleted them (admin
+   * only). Nothing is started and no worktree is made. Asked again, it brings the copy up to date (and files it under the workspace given, if any). The copies are
+   * announced by `kept` (with the progress); the end of the request, and the ones that failed, by `history_done`.
+   */
+  z.object({ t: z.literal("history_keep"), ref: z.string().min(1).max(100), agent: agentId.optional(), items: z.array(z.object({ id: externalId, /** Where the person files it; only a label. */ workspaceId: z.string().min(1).max(100).optional() })).min(1).max(500) }),
+  /** Delete the kept copies (admin only). For good when the agent no longer has the session (`gone` in `history`): ask the person first. */
+  z.object({ t: z.literal("history_unkeep"), agent: agentId.optional(), ids: z.array(externalId).min(1).max(500) }),
+  /** Put a kept session back in the agent's own history when it is no longer there; never overwrites (admin only). Answered by `history_done`. */
+  z.object({ t: z.literal("history_restore"), ref: z.string().min(1).max(100), agent: agentId.optional(), id: externalId }),
   /** What the folders of a workspace change since their default branch (admin only). `external`: the session that is looked at, whose own worktree counts. */
-  z.object({ t: z.literal("folder_changes"), ref: z.string().min(1).max(100), workspaceId: z.string().max(100), agent: agentId.optional(), external: z.string().regex(/^[A-Za-z0-9._-]{1,100}$/).optional() }),
-  z.object({ t: z.literal("folder_diff"), ref: z.string().min(1).max(100), workspaceId: z.string().max(100), agent: agentId.optional(), external: z.string().regex(/^[A-Za-z0-9._-]{1,100}$/).optional(), folder: z.string().max(100), path: z.string().min(1).max(2000), /** Only what is not committed. */ uncommitted: z.boolean().optional() }),
+  z.object({ t: z.literal("folder_changes"), ref: z.string().min(1).max(100), workspaceId: z.string().max(100), agent: agentId.optional(), external: externalId.optional() }),
+  z.object({ t: z.literal("folder_diff"), ref: z.string().min(1).max(100), workspaceId: z.string().max(100), agent: agentId.optional(), external: externalId.optional(), folder: z.string().max(100), path: z.string().min(1).max(2000), /** Only what is not committed. */ uncommitted: z.boolean().optional() }),
   /** Links between sessions of a workspace: at least one end is a Maalem session of it. */
   z.object({ t: z.literal("link_add"), workspaceId: z.string().min(1).max(100), from: linkEnd, to: linkEnd, kind: z.enum(LINK_KINDS), note: z.string().trim().max(300).optional() }),
   z.object({ t: z.literal("link_delete"), id: z.string().min(1).max(100) }),

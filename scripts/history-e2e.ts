@@ -1,9 +1,10 @@
 // Adopting a session Claude Code kept outside Maalem, with the real agent (uses a little of the account's quota):
 // session A learns a word, the history lists it, session B adopts it in another worktree and still knows the word,
-// then a link to it passes its gist on. Everything runs in a scratch data folder and a throwaway repository.
+// then a link to it passes its gist on. Last, a session run by Claude Code itself is recovered, its original deleted, gone on with here together with
+// its uncommitted work, and given back to Claude Code (skipped without the `claude` command). Everything runs in a scratch data folder and a throwaway repository.
 // usage: bun scripts/history-e2e.ts
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { Wire, need } from "./lib/wire.js";
@@ -112,6 +113,44 @@ try {
   send({ t: "link_delete", id: links[0].id });
   await waitFor("link removed", () => links.length === 0, 5_000);
   check(true, "a link can be removed");
+
+  log("== phase 5: a session run outside is recovered, outlives its original, is gone on with here, then given back");
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => k === "CLAUDE_CONFIG_DIR" || !k.startsWith("CLAUDE")));
+  const claude = (...args: string[]) => execFileSync("claude", ["-p", "--model", "haiku", ...args], { cwd: repo, env, encoding: "utf8", timeout: 120_000 }).trim();
+  const installed = (() => { try { execFileSync("claude", ["--version"], { env, stdio: "ignore" }); return true; } catch { return false; } })();
+  if (!installed) log("SKIP", "the claude command is not installed");
+  else {
+    const said = JSON.parse(claude("--output-format", "json", "Remember this codeword for later: MANGO-77. Reply with just OK.")) as { session_id: string };
+    const id = said.session_id;
+    writeFileSync(path.join(repo, "draft.md"), "not committed\n");
+    const done: Record<string, { failed: { id: string; error: string }[]; error?: string }> = {};
+    let kept: { id: string; title: string; maalemSession?: string }[] = [];
+    const before = wire.onMessage;
+    wire.onMessage = (m) => { before?.(m); if (m.t === "history_done") done[m.ref] = m; if (m.t === "kept") kept = m.list; };
+    send({ t: "history_keep", ref: "keep", agent: "claude-code", items: [{ id, workspaceId: w.id }] });
+    await waitFor("the copy", () => !!done.keep, 30_000);
+    check(!done.keep!.failed.length && kept.some((k) => k.id === id), "it is recovered", JSON.stringify(done.keep!.failed));
+    check(sessions.length === 2, "nothing was started for it");
+    const projects = path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), ".claude"), "projects");
+    const original = need(readdirSync(projects).filter((d) => d.includes(path.basename(root).replace(/[^A-Za-z0-9]/g, "-"))).map((d) => path.join(projects, d, `${id}.jsonl`)).find((p) => existsSync(p)), "the original transcript");
+    rmSync(original); // ours: the scratch repository's
+    send({ t: "create", workspaceId: w.id, repoIds: [workspaces[0].repoIds[0]], agent: "claude-code", adopt: id, carry: true });
+    await waitFor("session C", () => sessions.length === 3);
+    const c = need(sessions.find((x) => x.id !== a.id && x.id !== b.id));
+    await waitFor("C idle", () => sessions.find((x) => x.id === c.id)?.state === "idle");
+    check(existsSync(path.join(c.cwd, "draft.md")), "its uncommitted file came along");
+    check(existsSync(path.join(repo, "draft.md")), "and is still where it was");
+    check(!(events[c.id] ?? []).some((e) => e.kind === "context_lost"), "the agent took the conversation up from the copy");
+    const from = last(c.id);
+    send({ t: "prompt", session: c.id, text: "What was the codeword I asked you to remember? Answer with just the word." });
+    await waitFor("C turn_end", () => turnEnds(c.id) === 1);
+    check(/MANGO-77/i.test(text(c.id, from)), "C knows the codeword", JSON.stringify(text(c.id, from)));
+    send({ t: "history_restore", ref: "back", agent: "claude-code", id });
+    await waitFor("the restoration", () => !!done.back, 30_000);
+    check(!done.back!.error && existsSync(original), "it is back in Claude Code's own history", done.back!.error ?? "");
+    const again = claude("--resume", id, "What was the codeword I asked you to remember? Answer with just the word.");
+    check(/MANGO-77/i.test(again), "and Claude Code goes on with it", JSON.stringify(again));
+  }
 } catch (err) {
   failures++;
   log("FAIL", err instanceof Error ? err.message : err);

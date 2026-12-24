@@ -113,6 +113,7 @@ onBeforeUnmount(() => removeEventListener("keydown", onKey));
 
 <template>
   <div class="h-dvh bg-background text-foreground">
+    <div class="window-drag" /><!-- first, so that what one can click is taken out of it -->
     <Toaster position="top-right" />
     <div v-if="store.incompatible" role="alert" class="fixed inset-x-0 top-0 z-50 flex items-center justify-center gap-3 bg-amber-500 px-3 py-2 text-sm text-black">
       <span>{{ t("app.incompatible", { server: store.incompatible.server, client: store.incompatible.client }) }}</span>
@@ -123,7 +124,7 @@ onBeforeUnmount(() => removeEventListener("keydown", onKey));
     <RelayDaemons v-else-if="store.auth === 'daemons'" />
     <LoginView v-else-if="store.auth === 'anonymous'" />
     <!-- phone: one thing at a time, a bottom bar for the lists -->
-    <div v-else-if="isMobile" class="flex h-full min-h-0 min-w-0 flex-col">
+    <div v-else-if="isMobile" class="window-below flex h-full min-h-0 min-w-0 flex-col">
       <Onboarding v-if="wizardOpen" class="min-h-0 flex-1" />
       <template v-else-if="store.view.kind === 'session'">
         <MobileSession v-if="mobileDetail" class="min-h-0 flex-1" />
@@ -142,7 +143,7 @@ onBeforeUnmount(() => removeEventListener("keydown", onKey));
           <WorkspaceView v-else-if="store.view.kind === 'workspace'" />
           <PageShell v-else-if="store.view.kind === 'help'" :title="t('gettingStarted.title')"><GettingStarted /></PageShell>
           <AgentHistory v-else-if="store.view.kind === 'history'" />
-          <ExternalSession v-else-if="store.view.kind === 'external'" :agent="store.view.agent" :id="store.view.id" />
+          <ExternalSession v-else-if="store.view.kind === 'external'" :agent="store.view.agent" :id="store.view.id" :resume="store.view.resume" />
           <TaskView v-else-if="store.view.kind === 'task'" />
           <UsageView v-else-if="store.view.kind === 'usage'" />
           <RaceView v-else-if="store.view.kind === 'race'" />
@@ -154,25 +155,25 @@ onBeforeUnmount(() => removeEventListener("keydown", onKey));
     <div class="flex min-h-0 min-w-0 flex-1">
     <ActivityBar />
     <ResizablePanelGroup direction="horizontal" class="min-w-0 flex-1">
-      <ResizablePanel ref="side" collapsible :collapsed-size="0" :default-size="startOpen ? 24 : 0" :min-size="16" :max-size="40" @collapse="panelShown && (sidebarOpen = false)" @expand="sidebarOpen = true"><SessionSidebar /></ResizablePanel>
+      <ResizablePanel ref="side" class="window-start" collapsible :collapsed-size="0" :default-size="startOpen ? 24 : 0" :min-size="16" :max-size="40" @collapse="panelShown && (sidebarOpen = false)" @expand="sidebarOpen = true"><SessionSidebar /></ResizablePanel>
       <ResizableHandle :with-handle="panelShown" :class="!panelShown && 'invisible w-0'" />
-      <ResizablePanel :default-size="76">
+      <ResizablePanel :default-size="76" :class="!panelShown && 'window-start'">
         <component :is="extView.view" v-if="extView" :key="extView.key" :api="extView.api" />
         <SettingsView v-else-if="store.view.kind === 'settings'" />
         <Onboarding v-else-if="wizardOpen" />
         <WorkspaceWelcome v-else-if="!store.workspaces.length" />
         <PageShell v-else-if="store.view.kind === 'help'" :title="t('gettingStarted.title')"><GettingStarted /></PageShell>
         <AgentHistory v-else-if="store.view.kind === 'history'" class="h-full overflow-y-auto" />
-        <ExternalSession v-else-if="store.view.kind === 'external'" :agent="store.view.agent" :id="store.view.id" />
+        <ExternalSession v-else-if="store.view.kind === 'external'" :agent="store.view.agent" :id="store.view.id" :resume="store.view.resume" />
         <WorkspaceView v-else-if="store.view.kind === 'workspace'" />
         <TaskView v-else-if="store.view.kind === 'task'" />
         <UsageView v-else-if="store.view.kind === 'usage'" />
         <RaceView v-else-if="store.view.kind === 'race'" />
         <AuditView v-else-if="store.view.kind === 'audit'" />
         <main v-else class="flex h-full min-h-0 flex-col">
-          <header v-if="store.selected" class="flex min-w-0 items-center gap-2 border-b px-3 py-1 text-xs">
+          <header v-if="store.selected" class="window-bar flex min-w-0 items-center gap-2 border-b px-3 py-1 text-xs">
             <RenameField v-if="store.renaming === store.selected.id" :key="store.selected.id" />
-            <span v-else class="min-w-0 truncate text-sm font-semibold" :title="t('app.renameTitle', { title: store.selected.title })" @dblclick="store.renaming = store.selected.id">{{ store.selected.title }}</span>
+            <span v-else data-no-drag class="min-w-0 truncate text-sm font-semibold" :title="t('app.renameTitle', { title: store.selected.title })" @dblclick="store.renaming = store.selected.id">{{ store.selected.title }}</span>
             <!-- the list is the side panel: hidden, this brings it back -->
             <Button v-if="!panelShown" size="sm" variant="ghost" class="size-6 shrink-0 p-0" :title="t('activityBar.changeSessionShort')" :aria-label="t('activityBar.changeSessionShort')" @click="showSessions"><ChevronsUpDown class="size-3.5" /></Button>
             <span v-if="store.selected.createdBy && store.selected.createdBy !== store.me?.id" class="hidden truncate text-muted-foreground xl:inline">{{ t("app.by", { name: store.userName(store.selected.createdBy) }) }}</span>
@@ -187,10 +188,11 @@ onBeforeUnmount(() => removeEventListener("keydown", onKey));
               <Button v-if="store.selected.raceId" size="sm" variant="outline" class="h-6 shrink-0 px-2" :title="t('app.raceTitle')" @click="store.showRace(store.selected.raceId)"><Swords class="size-3.5" /> {{ t("app.race") }}</Button>
               <Button size="sm" variant="ghost" class="h-6 shrink-0 px-2" :title="t('app.linksTitle')" :aria-pressed="linksOpen" @click="linksOpen = !linksOpen"><Link2 class="size-3.5" /> {{ t("app.links") }}<span v-if="store.linksOf(store.selected.id).length" class="tabular-nums">· {{ store.linksOf(store.selected.id).length }}</span></Button>
               <Button size="sm" variant="ghost" class="h-6 shrink-0 px-2" :title="t('app.historyTitle')" @click="store.view = { kind: 'audit', scope: { session: store.selected.id } }"><History class="size-3.5" /> {{ t("app.history") }}</Button>
-              <Button v-if="store.selected.continueCommand" size="sm" variant="ghost" class="h-6 shrink-0 px-2" :title="t('sessionPicker.continueOutsideTitle')" @click="copyText(store.selected.continueCommand, t('sessionPicker.commandCopied'))"><SquareTerminal class="size-3.5" /> {{ t("sessionPicker.continueOutside") }}</Button>
+              <Button v-if="store.selected.continueCommand" size="sm" variant="ghost" class="h-6 shrink-0 px-2" :title="t('sessionPicker.continueOutsideTitle')" @click="copyText(store.selected.continueCommand, t('sessionPicker.commandCopied'))"><SquareTerminal class="size-3.5" /> {{ t("sessionPicker.continueOutside", { agent: store.agents.find((a) => a.id === store.selected!.agent)?.label ?? store.selected.agent }) }}</Button>
               <Button v-if="store.selected.resumable" size="sm" variant="outline" class="h-6 shrink-0" @click="store.resume()"><Play class="size-3.5" /> {{ t("app.resume") }}</Button>
             </div>
           </header>
+          <div v-else-if="!panelShown" class="window-below" /><!-- nothing else keeps the window's buttons off the tabs -->
           <SessionLinks />
           <SessionMessages />
           <div class="min-h-0 flex-1"><EditorNode :node="editor.state.root" /></div>

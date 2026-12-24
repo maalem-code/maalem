@@ -124,8 +124,13 @@
 }
 
 @layer base {
+  /* The system draws scrollbars and check boxes for a light page unless told otherwise; thin and without a track, they stay out of the way when a mouse makes macOS show them all the time. */
+  html.dark { color-scheme: dark; }
+  iframe { color-scheme: normal; } /* a previewed page keeps its own look */
   * {
     @apply border-border outline-ring/50;
+    scrollbar-width: thin;
+    scrollbar-color: oklch(1 0 0 / 16%) transparent;
   }
   body {
     @apply bg-background text-foreground;
@@ -136,3 +141,15 @@
 @media (max-width: 767px) {
   input, textarea, select { font-size: 16px !important; }
 }
+
+/* The macOS app without a title bar (lib/titlebar.ts): the window's buttons are over the top left corner. */
+html.titlebar {
+  --window-bar: 2.5rem;
+  /* how far the buttons reach over what is right of the activity bar (3rem) */
+  --window-buttons: max(0px, calc(env(titlebar-area-x, 80px) - 3rem));
+}
+html.titlebar .window-drag { display: block; position: fixed; inset: 0 0 auto; height: var(--window-bar); -webkit-app-region: drag; pointer-events: none; }
+html.titlebar :is(button, a, input, textarea, label, [role="menu"], [role="dialog"], [role="separator"], [data-no-drag]) { -webkit-app-region: no-drag; }
+html.titlebar .window-below { padding-top: var(--window-bar); }
+html.titlebar .window-start > * > .window-bar { min-height: var(--window-bar); padding-left: calc(var(--window-buttons) + 0.5rem); }
+.window-drag { display: none; }

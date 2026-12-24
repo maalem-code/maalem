@@ -1,4 +1,4 @@
-import { conflict, forbidden, limit, notFound } from "@maalem/protocol";
+import { conflict, forbidden, limit, notFound, type UserInfo } from "@maalem/protocol";
 import { randomUUID } from "node:crypto";
 import type { ExternalSession, LinkEnd } from "@maalem/protocol";
 import { can } from "../auth.js";
@@ -6,6 +6,7 @@ import { DEFAULT_AGENT } from "../builtin.js";
 import { digestSession } from "../digest.js";
 import type { App } from "../app.js";
 import { readConfined } from "../browse.js";
+import { repoFinder } from "../git-place.js";
 import { folderChanges, folderDiff, foldersFor, isWorktree } from "../folder-changes.js";
 import type { Handlers } from "./types.js";
 
@@ -19,23 +20,38 @@ const KIND_PHRASE = { related: "is related to", continues: "continues", "depends
 async function workspaceFolders(app: App, m: { workspaceId: string; agent?: string | undefined; external?: string | undefined }) {
   const ws = app.workspaceById(m.workspaceId);
   const repos = ws.repoIds.flatMap((id) => app.store.workspaces.listRepos().filter((r) => r.id === id));
-  const places = m.external ? ((await app.extHost.provider(m.agent ?? DEFAULT_AGENT)?.history?.open?.(m.external, undefined))?.places ?? []) : undefined;
+  const places = m.external ? ((await app.extHost.provider(m.agent ?? DEFAULT_AGENT)?.history?.open?.(m.external, undefined, undefined, app.kept.dirOf(m.agent ?? DEFAULT_AGENT, m.external)))?.places ?? []) : undefined;
   return foldersFor(repos, places);
 }
 
+function adminOnly(me: UserInfo): void {
+  if (!can.manageRepos(me)) throw forbidden("only an admin can keep the sessions of this machine (they cover every project)");
+}
+
 /** Sessions an agent kept outside Maalem, and links between sessions. */
-export const historyHandlers: Handlers<"history_list" | "history_open" | "folder_changes" | "folder_diff" | "link_add" | "link_delete" | "link_context"> = {
+export const historyHandlers: Handlers<"history_list" | "history_open" | "history_keep" | "history_unkeep" | "history_restore" | "folder_changes" | "folder_diff" | "link_add" | "link_delete" | "link_context"> = {
   async history_list(m, { app, me, reply }) {
     if (!can.manageRepos(me)) throw forbidden("only an admin can list the sessions kept on this machine (they cover every project)");
     const agent = m.agent ?? DEFAULT_AGENT;
     const history = app.extHost.provider(agent)?.history;
     if (!history) return reply({ t: "history", agent, sessions: [], ...(m.recentMs ? { recent: true } : {}), error: `the agent "${agent}" does not keep a history this app can read` });
     try {
-      const adopted = new Map(app.store.sessions.listSessions().filter((r) => r.acp_session_id && r.agent === agent).map((r) => [r.acp_session_id!, r.id]));
+      const since = m.recentMs ? Date.now() - m.recentMs : undefined;
+      const found = await history.list(since);
+      const kept = app.kept.list().filter((k) => k.agent === agent);
+      const keptIds = new Set(kept.map((k) => k.id));
+      // the ones the agent deleted are still there to read and to go on with, as they were kept (and not as a copy left by a Maalem session tells it)
+      const there = found.filter((s) => !(s.gone && keptIds.has(s.id)));
+      const ids = new Set(there.map((s) => s.id));
+      const gone = kept.filter((k) => !ids.has(k.id) && k.updatedAt >= (since ?? 0)).map(({ agent: _a, keptAt: _k, keptBy: _b, workspaceId: _w, ...s }): ExternalSession => ({ ...s, gone: true }));
+      const goingOn = app.goingOn(agent);
+      const repoOf = repoFinder(app.store.workspaces.listRepos());
       const mine = (cwd: string) => cwd.includes("/.maalem-worktrees/") || cwd.startsWith(`${app.store.dataDir}/`);
-      const sessions: ExternalSession[] = (await history.list(m.recentMs ? Date.now() - m.recentMs : undefined)).slice(0, MAX_LISTED).map((s) => ({
+      const sessions: ExternalSession[] = [...there, ...gone].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, MAX_LISTED).map((s) => ({
         ...s,
-        ...(adopted.has(s.id) ? { maalemSession: adopted.get(s.id)! } : {}),
+        ...(s.repoId || s.root ? {} : repoOf([s.at, s.cwd])),
+        ...(keptIds.has(s.id) ? { kept: true } : {}),
+        ...(goingOn.has(s.id) ? { maalemSession: goingOn.get(s.id)! } : {}),
         ...(mine(s.cwd) ? { inMaalem: true } : {}),
         ...(isWorktree(s.at ?? s.cwd) ? { worktree: true } : {}),
       }));
@@ -48,11 +64,33 @@ export const historyHandlers: Handlers<"history_list" | "history_open" | "folder
   async history_open(m, { app, me, reply }) {
     if (!can.manageRepos(me)) throw forbidden("only an admin can read a session kept outside Maalem (it covers another project)");
     try {
-      const open = app.extHost.provider(m.agent ?? DEFAULT_AGENT)?.history?.open;
+      const agent = m.agent ?? DEFAULT_AGENT;
+      const open = app.extHost.provider(agent)?.history?.open;
       if (!open) throw new Error("this agent's sessions cannot be read here");
-      reply({ t: "history_open", ref: m.ref, view: await open(m.id, m.cursor, m.all) });
+      reply({ t: "history_open", ref: m.ref, view: await open(m.id, m.cursor, m.all, app.kept.dirOf(agent, m.id)) });
     } catch (e) {
       reply({ t: "history_open", ref: m.ref, error: msg(e) });
+    }
+  },
+  async history_keep(m, { app, me, reply }) {
+    adminOnly(me);
+    try {
+      reply({ t: "history_done", ref: m.ref, failed: await app.kept.keep(m.agent ?? DEFAULT_AGENT, m.items, me.id) });
+    } catch (e) {
+      reply({ t: "history_done", ref: m.ref, failed: [], error: msg(e) });
+    }
+  },
+  async history_unkeep(m, { app, me }) {
+    adminOnly(me);
+    await app.kept.remove(m.agent ?? DEFAULT_AGENT, m.ids);
+  },
+  async history_restore(m, { app, me, reply }) {
+    adminOnly(me);
+    try {
+      const command = await app.kept.restore(m.agent ?? DEFAULT_AGENT, m.id);
+      reply({ t: "history_done", ref: m.ref, failed: [], ...(command ? { command } : {}) });
+    } catch (e) {
+      reply({ t: "history_done", ref: m.ref, failed: [{ id: m.id, error: msg(e) }] });
     }
   },
   async folder_changes(m, { app, me, reply }) {
@@ -122,7 +160,7 @@ export const historyHandlers: Handlers<"history_list" | "history_open" | "folder
     } else {
       const history = app.extHost.provider(other.agent)?.history;
       if (!history || !can.manageRepos(me)) throw forbidden("only an admin can pass on a session kept outside Maalem");
-      gist = await history.digest(other.id);
+      gist = await history.digest(other.id, app.kept.dirOf(other.agent, other.id));
       what = `${other.agent} session ${other.id}`;
     }
     const relation = same(l.from, mineEnd) ? KIND_PHRASE[l.kind] : l.kind === "related" ? "is related to" : l.kind === "continues" ? "is continued by" : "is depended on by";

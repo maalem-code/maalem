@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { DEFAULT_AGENT } from "@maalem/protocol";
 import { Check, ChevronRight, Copy, ExternalLink, PanelLeftClose, Plus, RefreshCw, ShieldQuestion, Trash2, Undo2 } from "@lucide/vue";
 import { computed, ref } from "vue";
 import AttentionList from "./AttentionList.vue";
@@ -59,7 +58,7 @@ const pendingOf = (id: string) => store.pendingHandoffs.filter((h) => h.taskId =
 
 <template>
   <aside class="flex h-full min-h-0 min-w-0 flex-1 flex-col border-r bg-card/40">
-    <div class="flex h-10 shrink-0 items-center gap-2 border-b pl-3 pr-2">
+    <div class="window-bar flex h-10 shrink-0 items-center gap-2 border-b pl-3 pr-2">
       <WorkspaceSelect v-if="activePanel === 'explorer' && !isMobile && store.workspaces.length" />
       <span v-else class="min-w-0 truncate text-sm font-semibold">{{ title }}</span>
       <button v-if="activePanel === 'tasks'" type="button" :class="cn('ml-auto flex shrink-0 items-center gap-1 rounded px-1.5 py-1 text-xs hover:bg-accent', adding && 'bg-accent')" :title="t('sessionSidebar.newTask')" @click="adding = !adding"><Plus class="size-3.5" /> {{ t("sessionPicker.newShort") }}</button>
@@ -95,7 +94,7 @@ const pendingOf = (id: string) => store.pendingHandoffs.filter((h) => h.taskId =
           </button>
           <template v-if="p.key === 'repos'">
             <button v-if="lone && part === 'repos'" type="button" class="shrink-0 rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground" :title="t('explorer.refresh')" :aria-label="t('explorer.refresh')" @click="store.refreshRepo(lone.id)"><RefreshCw class="size-3.5" /></button>
-            <button v-if="store.isAdmin && store.wsRepos.length" type="button" :class="cn('shrink-0 rounded px-1.5 py-1 text-xs text-muted-foreground hover:bg-accent hover:text-foreground', store.view.kind === 'external' && !store.view.id && 'bg-accent text-foreground')" :title="t('explorer.changesTitle')" @click="store.showExternal(DEFAULT_AGENT)">{{ t("explorer.changes") }}</button>
+            <button v-if="store.isAdmin && store.wsRepos.length" type="button" :class="cn('shrink-0 rounded px-1.5 py-1 text-xs text-muted-foreground hover:bg-accent hover:text-foreground', store.view.kind === 'external' && !store.view.id && 'bg-accent text-foreground')" :title="t('explorer.changesTitle')" @click="store.showExternal(store.historyAgent)">{{ t("explorer.changes") }}</button>
           </template>
           <button v-else-if="p.key === 'sessions' && !(part === 'sessions' && newSessionOpen)" type="button" class="flex shrink-0 items-center gap-1 rounded px-1.5 py-1 text-xs hover:bg-accent" :title="t('sessionPicker.newSession')" @click="askNewSession"><Plus class="size-3.5" /> {{ t("sessionPicker.newShort") }}</button>
         </div>
@@ -119,7 +118,7 @@ const pendingOf = (id: string) => store.pendingHandoffs.filter((h) => h.taskId =
           v-for="task in store.wsTasks"
           :key="task.id"
           type="button"
-          :class="cn('flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs hover:bg-accent/50', store.view.kind === 'task' && store.view.id === task.id && 'bg-accent')"
+          :class="cn('flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs hover:bg-accent/50', store.view.kind === 'task' && store.view.id === task.id && 'bg-accent hover:bg-accent')"
           @click="store.showTask(task.id)"
           @contextmenu="taskMenu($event, task)"
         >

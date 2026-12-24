@@ -29,7 +29,7 @@ const lineClass = (t: string) => (t === "add" ? "bg-emerald-500/10 text-emerald-
 
 <template>
   <div class="flex h-full flex-col">
-    <header class="flex min-h-12 shrink-0 items-center gap-2 border-b px-4 py-2 md:px-6">
+    <header class="window-bar flex min-h-12 shrink-0 items-center gap-2 border-b px-4 py-2 md:px-6">
       <Button size="icon" variant="ghost" class="-ml-2 size-8" :title="t('common.back')" @click="store.view = { kind: 'session' }"><ArrowLeft class="size-4" /></Button>
       <h2 class="min-w-0 truncate text-base font-semibold tracking-tight">{{ t("race.title", { count: racers.length }) }}</h2>
       <span class="hidden truncate text-xs text-muted-foreground md:inline">{{ t("race.note") }}</span>

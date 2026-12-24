@@ -145,7 +145,7 @@ describe("Session lifecycle", () => {
     const past = { places: [work], updatedAt: 1, events: [{ seq: 1, ts: 1, kind: "user_prompt", data: { text: "before" } }], cursor: "x:1", reset: true, earlier: 0, title: "Past work" };
     services.agentFor = (id) => ({ ...scripted(id)!, history: { list: async () => [], digest: async () => "", prepare: async (x) => x, open: async () => past } });
     try {
-      const s = await Session.create([{ id: "r3", name: "adopted", path: work, createdAt: 1 }], store, services, undefined, "tester", undefined, "scripted", undefined, undefined, "ext-1");
+      const s = await Session.create([{ id: "r3", name: "adopted", path: work, createdAt: 1 }], store, services, undefined, "tester", undefined, "scripted", undefined, undefined, { id: "ext-1" });
       open.push(s);
       expect((await s.diff())[0]!.diff).toContain("+done before the import");
       expect(s.title).toBe("Past work");

@@ -22,6 +22,7 @@ export const sessionHandlers: Handlers<"hello" | "create" | "race_keep" | "promp
     }
     // On (re)connect and on every workspace switch: scope the page and replay what it has not seen yet.
     app.syncPage(ws, m.workspaceId, m.cursors);
+    app.pushKept(ws);
   },
   async create(m, { app, me, fail, reply }) {
     const { store } = app;
@@ -44,7 +45,7 @@ export const sessionHandlers: Handlers<"hello" | "create" | "race_keep" | "promp
         store.tasks.deleteTask(id);
         app.pushTasks();
       },
-      create: (o) => Session.create(o.repos, store, app.sessionServices, o.taskId, me.id, o.workspaceId, o.agent, o.raceId, undefined, o.adopt),
+      create: (o) => Session.create(o.repos, store, app.sessionServices, o.taskId, me.id, o.workspaceId, o.agent, o.raceId, undefined, o.adopt ? { id: o.adopt, carry: o.carry } : undefined),
       track: (s) => app.track(s),
       forget: (s) => app.sessions.delete(s.id),
     }).catch((err) => {
@@ -53,6 +54,7 @@ export const sessionHandlers: Handlers<"hello" | "create" | "race_keep" | "promp
     });
     app.broadcast({ t: "sessions", list: app.listSessions() });
     for (const sess of started) app.broadcast({ t: "events", session: sess.id, list: [...sess.events], replay: true });
+    if (plan.adopt) app.pushKept(); // the kept copy says which session goes on with it
     if (m.ref && started[0]) reply({ t: "created", ref: m.ref, session: started[0].id });
     kickOff(started, plan, me.id, fail);
   },
@@ -139,6 +141,7 @@ export const sessionHandlers: Handlers<"hello" | "create" | "race_keep" | "promp
   async close(m, { app, me, s }) {
     if (m.remove && !can.removeSession(me, s.createdBy)) throw forbidden("only the person who started a session (or an admin) can remove it");
     await s.close(Boolean(m.remove));
+    if (s.adoptedId) app.pushKept();
     if (m.remove) {
       app.sessions.delete(s.id);
       app.coordinator.forget(s.id);

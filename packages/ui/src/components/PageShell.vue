@@ -15,7 +15,7 @@ const { t } = useI18n();
 
 <template>
   <div class="flex h-full min-h-0 flex-col">
-    <header class="flex min-h-12 shrink-0 items-center gap-2 border-b px-4 py-2 md:px-6">
+    <header class="window-bar flex min-h-12 shrink-0 items-center gap-2 border-b px-4 py-2 md:px-6">
       <Button v-if="back" size="icon" variant="ghost" class="-ml-2 size-8" :title="t('common.back')" @click="typeof back === 'function' ? back() : (store.view = { kind: 'session' })"><ArrowLeft class="size-4" /></Button>
       <slot name="title"><h2 class="min-w-0 flex-1 truncate text-base font-semibold tracking-tight">{{ title }}</h2></slot>
       <div class="ml-auto flex shrink-0 items-center gap-2"><slot name="actions" /></div>

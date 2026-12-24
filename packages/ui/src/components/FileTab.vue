@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { FoldVertical, UnfoldVertical } from "@lucide/vue";
-import { DEFAULT_AGENT } from "@maalem/protocol";
 import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { fileDiffOf, parseDiff } from "@/lib/diff";
@@ -49,7 +48,7 @@ watch(
     if (!changed) return void (repoDiff.value = "");
     if (scope === "session") return void (!store.diffs[owner] && owner === store.selectedId && store.refreshDiff());
     if (!store.isAdmin || !store.workspace) return;
-    const r = await store.folderDiff(store.workspace.id, DEFAULT_AGENT, undefined, owner, path, true);
+    const r = await store.folderDiff(store.workspace.id, store.historyAgent, undefined, owner, path, true);
     if (owner === props.owner && path === props.path) repoDiff.value = r.diff;
   },
   { immediate: true },

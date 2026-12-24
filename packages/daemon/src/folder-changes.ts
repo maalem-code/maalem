@@ -20,7 +20,8 @@ async function withoutFilters(dir: string): Promise<Record<string, string>> {
   keys.forEach((k, i) => { env[`GIT_CONFIG_KEY_${i}`] = k; env[`GIT_CONFIG_VALUE_${i}`] = k.endsWith(".required") ? "false" : ""; });
   return { GIT_CONFIG_COUNT: String(keys.length), ...env };
 }
-const read = async (dir: string, args: string[]) => plain(dir, args, args[0] === "diff" ? await withoutFilters(dir) : {});
+/** Runs git on a folder that is only looked at: no lock, no program of its configuration. */
+export const read = async (dir: string, args: string[]) => plain(dir, args, args[0] === "diff" ? await withoutFilters(dir) : {});
 const DIFF = ["diff", "--no-ext-diff", "--no-textconv", "--no-color", "--no-renames", "--ignore-submodules=dirty"];
 const MAX_FILES = 2000;
 const MAX_DIFF = 1_000_000;
@@ -97,6 +98,15 @@ export async function folderChanges(f: Folder): Promise<FolderChanges> {
   } catch (e) {
     return { id: f.id, name: f.name, dir: f.dir, ahead: 0, behind: 0, total: 0, files: [], error: e instanceof Error ? e.message.split("\n")[0]! : String(e) };
   }
+}
+
+/** What a checkout has not committed: tracked files that are gone, and the ones that changed or are new (not the ignored ones). Paths from its top folder. */
+export async function pendingPaths(top: string): Promise<{ gone: string[]; there: string[] }> {
+  const [changed, added] = await Promise.all([read(top, [...DIFF, "--name-status", "-z", "HEAD"]).then(lines), read(top, ["ls-files", "-o", "--exclude-standard", "-z"]).then(lines)]);
+  const gone: string[] = [];
+  const there = new Set<string>();
+  for (let i = 0; i + 1 < changed.length; i += 2) changed[i] === "D" ? gone.push(changed[i + 1]!) : there.add(changed[i + 1]!);
+  return { gone, there: [...new Set([...there, ...added])] };
 }
 
 /** The diff of one file of a checkout, against the same commit as `folderChanges`, or only what is not committed. */
