@@ -301,6 +301,7 @@ export const shellEn: typeof shellFr = {
     tipDown: "The connection is down, retrying.",
   },
   app: {
+    unreachable: "Cannot reach the server, retrying…",
     renameLabel: "Session name",
     renameTitle: "{title} (double-click to rename)",
     by: "by {name}",

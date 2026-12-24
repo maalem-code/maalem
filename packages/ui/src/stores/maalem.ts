@@ -1,12 +1,13 @@
 import { UNTITLED, isAdminRole, checksGate, foldChecks, foldPromptQueue, isServerMessage, PROTOCOL_VERSION, resolveSetting, type SettingDef, type SettingScope, type SettingValue, type SettingValues } from "@maalem/protocol";
 import type { PreviewState, ExternalConversation, ExternalSession, KeptSession, FolderChanges, LinkEnd, LinkKind, SessionLink, AgentCheckStep, SearchHit, AgentSummary, ApprovalRule, CheckDef, Recipe, ExtensionSummary, ApiResult, ApiSpec, ClientMessage, ContractVersion, DeliveryItem, UserInfo, HandoffInfo, RepoInfo, ReviewComment, ServerMessage, SessionEvent, QuotaPoolInfo, SessionSummary, TaskInfo, WorkspaceInfo } from "@maalem/protocol";
 import { mobileDetail } from "@/lib/mobile";
+import { readPlace, writePlace } from "@/lib/place";
 import { isTyping, judgeBuild, shouldReloadForProtocol } from "@/lib/buildcheck";
 import { Connection } from "@/lib/connection";
 import { errorLevel } from "@/lib/errorlevel";
 import { RtcSocket } from "@/lib/rtcsocket";
 import { routeOfAddress, type Route } from "@/lib/route";
-import { adoptDaemonUi, releasePin, type DaemonFile } from "@/lib/uiadopt";
+import { adoptDaemonUi, PIN_CACHE, releasePin, type DaemonFile } from "@/lib/uiadopt";
 import { createBrowse } from "./slices/browse";
 import type { WebReply } from "@/lib/webproxy";
 import { createGovernance } from "./slices/governance";
@@ -69,16 +70,28 @@ export const useMaalem = defineStore("maalem", () => {
   const wsSessions = computed(() => newestFirst(sessions.value.filter((s) => s.workspaceId === workspace.value?.id && !removing.value.has(s.id))));
   watch(workspace, (w) => (document.title = w ? `${w.name} — Maalem` : "Maalem"), { immediate: true });
 
+  // where the person was before a reload (lib/place.ts); the session is taken once the list has it
+  const place = readPlace(sessionStorage, localStorage);
+  let wanted = place.session;
+  mobileDetail.value = place.detail ?? false;
   // keep a selected session that belongs to the current workspace
   watch([workspace, sessions, removing], () => {
     const mine = wsSessions.value;
+    if (wanted && mine.length) {
+      if (mine.some((s) => s.id === wanted)) selectedId.value = wanted;
+      wanted = undefined;
+    }
     if (!selectedId.value || !mine.some((s) => s.id === selectedId.value)) selectedId.value = (mine.find((s) => !s.reviewOf) ?? mine[0])?.id ?? null; // reviewers are not in the list
   });
   /** What the main panel shows: the selected session, a task page, or the repository list. */
   const view = ref<{ kind: "session" } | { kind: "task"; id: string } | { kind: "workspace" } | { kind: "settings" } | { kind: "race"; id: string } | { kind: "usage" } | { kind: "help" } | { kind: "history" } | { kind: "external"; agent: string; id?: string; resume?: boolean } | { kind: "ext"; key: string } | { kind: "audit"; scope: { session: string } | { task: string } }>({ kind: "session" });
+  if (place.view) view.value = place.view as typeof view.value;
+  watch([selectedId, view, mobileDetail], () => writePlace({ session: wanted ?? selectedId.value ?? undefined, view: view.value, detail: mobileDetail.value }, sessionStorage, localStorage), { deep: true });
   // accounts
   const auth = ref<"checking" | "anonymous" | "daemons" | "ready">("checking");
   const { relay, relayLink, connectRelay, disconnectRelay, refreshDaemons, init: initRelayList, choose: rememberDaemon, leave: forgetDaemon, chosen: chosenDaemon } = createRelay({ send });
+  /** The page is up but its server does not answer yet. */
+  const unreachable = ref(false);
   const loginError = ref("");
   const me = ref<UserInfo>();
   const users = ref<UserInfo[]>([]);
@@ -185,7 +198,8 @@ export const useMaalem = defineStore("maalem", () => {
         const last = Number(sessionStorage.getItem("maalem.incompatibleReload") ?? 0);
         if (shouldReloadForProtocol({ lastReloadAt: last, now: Date.now(), typing: isTyping() })) {
           sessionStorage.setItem("maalem.incompatibleReload", String(Date.now()));
-          location.reload();
+          // an adopted build would be served again: the reload is to get another one
+          void (chosenDaemon() ? caches.open(PIN_CACHE).then((c) => c.delete("/pin")) : Promise.resolve()).finally(() => location.reload());
         }
         break;
       }
@@ -389,6 +403,8 @@ export const useMaalem = defineStore("maalem", () => {
    * within a minute); a daemon too old to give its build gets the service's interface back.
    */
   async function adoptUi() {
+    // nothing to compare without the daemon at the other end; asked again once the connection is back
+    if (!connected.value) return;
     if (isTyping() && document.visibilityState === "visible") return;
     const env = {
       caches,
@@ -400,8 +416,9 @@ export const useMaalem = defineStore("maalem", () => {
       storage: sessionStorage,
     };
     const mine = document.querySelector('script[type="module"][src]')?.getAttribute("src") ?? undefined;
-    const result = await adoptDaemonUi({ mine, fetchFile: fetchUiFile, env });
-    if (result === "unsupported") await releasePin(env);
+    const daemon = chosenDaemon();
+    const result = await adoptDaemonUi({ mine, daemon, fetchFile: fetchUiFile, env });
+    if (result === "unsupported" && connected.value) await releasePin(env, daemon);
   }
   // the service worker that serves an adopted build asks an open page to fetch the assets that were not cached at adoption
   if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
@@ -535,8 +552,15 @@ export const useMaalem = defineStore("maalem", () => {
     connect();
   }
   async function init() {
+    // No network is not "signed out": ask again until the server answers, instead of showing the sign-in page
+    let answer: Response | undefined;
+    while (!(answer = await fetch("/api/me").then((r) => (r.status < 500 ? r : undefined), () => undefined))) {
+      unreachable.value = true;
+      await new Promise((r) => setTimeout(r, 2000));
+    }
+    unreachable.value = false;
     // served by the hosted service: the person is already signed in there, and picks a daemon
-    const asked = await fetch("/api/me").then((r) => (r.ok ? r.json() : undefined), () => undefined) as { relay?: boolean; user?: RelayUserInfo; preview?: string } | undefined;
+    const asked = (answer.ok ? await answer.json() : undefined) as { relay?: boolean; user?: RelayUserInfo; preview?: string } | undefined;
     previewOrigin.value = asked?.relay ? asked.preview : undefined;
     if (asked?.relay && asked.user) return initRelay(asked.user);
     // A link printed by the daemon carries the token in the fragment: use it, then remove it from the address bar and history.
@@ -545,7 +569,7 @@ export const useMaalem = defineStore("maalem", () => {
       history.replaceState(null, "", location.pathname + location.search);
       if (await login(frag)) return;
     }
-    const ok = await fetch("/api/me").then((r) => r.ok, () => false);
+    const ok = frag ? await fetch("/api/me").then((r) => r.ok, () => false) : answer.ok;
     if (ok) await start();
     else auth.value = "anonymous";
   }
@@ -561,6 +585,7 @@ export const useMaalem = defineStore("maalem", () => {
   const dismissIssued = () => (issued.value = undefined);
 
   function select(id: string) {
+    wanted = undefined;
     selectedId.value = id;
     markSeen(id);
     const w = sessions.value.find((s) => s.id === id)?.workspaceId;
@@ -735,5 +760,5 @@ export const useMaalem = defineStore("maalem", () => {
     if (selectedId.value) send({ t: "cancel", session: selectedId.value });
   }
 
-  return { previewStates, agentPreview, previewOrigin, listenWeb, toolImages, loadToolImages, openHandoff, openAttention, notificationOpened, withHistory, kept, keeping, wsKept, recover, forgetKept, restoreKept, recentExternal, loadRecent, showExternal, openExternal, folderChanges, folderDiff, creating, createdId, removeSession, route, remoteName, isRemote, agentLogin, incompatible, workspacesLoaded, links, renaming, renameSession, wsLinks, linksOf, externalSessions, loadHistory, addLink, deleteLink, linkContext, checkAgent, cloneRepo, search, showUsage, wsRecipes, addRecipe, deleteRecipe, startReview, proposedComments, send, keepRacer, raceOf, showRace, wsChecks, checkResults, requireChecks, gateFor, runChecks, addCheck, deleteCheck, wsRules, addRule, deleteRule, queue, cancelQueued, moveQueued, attention, markSeen, settingSchema, settingsApp, settingsUser, settingsWs, setting, setSetting, showSettings, extensions, agents, openWorkspaceWindow, meta, quota, fetchQuota, setConfig, workspaces, workspace, wsRepos, wsSessions, wsTasks, showWorkspace, openWorkspace, createWorkspace, renameWorkspace, deleteWorkspace, addWorkspaceRepo, removeWorkspaceRepo, dirListing, listDirs, repoFiles, refreshRepo, loadRepoFile, repoFile, loadSessionFile, sessionFile, previews, containerLogs, apiSpecs, scanPreview, dockerLogs, dockerAction, loadApi, apiRequest, changedFiles, historyAgent, auth, relay, relayLink, connectRelay, disconnectRelay, chooseDaemon, leaveDaemon, loginError, me, users, issued, login, logout, userName, isAdmin, teamAction, dismissIssued, delivery, inspectDelivery, setTaskOrder, deliver, handoffs, contracts, pendingHandoffs, decideHandoff, saveContract, sessionLabel, repos, tasks, view, showTask, addRepo, removeRepo, createTask, updateTask, deleteTask, setSessionTask, taskOf, connected, sessions, selectedId, selected, events, diffs, files, openPath, sessionComments, openComments, addComment, removeComment, setCommentStatus, sendReview, loadFiles, transcript, pendingTotal, init, select, refreshDiff, createSession, prompt, decide, cancel, resume };
+  return { previewStates, agentPreview, previewOrigin, listenWeb, toolImages, loadToolImages, openHandoff, openAttention, notificationOpened, withHistory, kept, keeping, wsKept, recover, forgetKept, restoreKept, recentExternal, loadRecent, showExternal, openExternal, folderChanges, folderDiff, creating, createdId, removeSession, route, remoteName, isRemote, agentLogin, incompatible, workspacesLoaded, links, renaming, renameSession, wsLinks, linksOf, externalSessions, loadHistory, addLink, deleteLink, linkContext, checkAgent, cloneRepo, search, showUsage, wsRecipes, addRecipe, deleteRecipe, startReview, proposedComments, send, keepRacer, raceOf, showRace, wsChecks, checkResults, requireChecks, gateFor, runChecks, addCheck, deleteCheck, wsRules, addRule, deleteRule, queue, cancelQueued, moveQueued, attention, markSeen, settingSchema, settingsApp, settingsUser, settingsWs, setting, setSetting, showSettings, extensions, agents, openWorkspaceWindow, meta, quota, fetchQuota, setConfig, workspaces, workspace, wsRepos, wsSessions, wsTasks, showWorkspace, openWorkspace, createWorkspace, renameWorkspace, deleteWorkspace, addWorkspaceRepo, removeWorkspaceRepo, dirListing, listDirs, repoFiles, refreshRepo, loadRepoFile, repoFile, loadSessionFile, sessionFile, previews, containerLogs, apiSpecs, scanPreview, dockerLogs, dockerAction, loadApi, apiRequest, changedFiles, historyAgent, auth, unreachable, relay, relayLink, connectRelay, disconnectRelay, chooseDaemon, leaveDaemon, loginError, me, users, issued, login, logout, userName, isAdmin, teamAction, dismissIssued, delivery, inspectDelivery, setTaskOrder, deliver, handoffs, contracts, pendingHandoffs, decideHandoff, saveContract, sessionLabel, repos, tasks, view, showTask, addRepo, removeRepo, createTask, updateTask, deleteTask, setSessionTask, taskOf, connected, sessions, selectedId, selected, events, diffs, files, openPath, sessionComments, openComments, addComment, removeComment, setCommentStatus, sendReview, loadFiles, transcript, pendingTotal, init, select, refreshDiff, createSession, prompt, decide, cancel, resume };
 });

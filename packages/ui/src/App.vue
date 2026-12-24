@@ -133,7 +133,7 @@ onBeforeUnmount(() => removeEventListener("keydown", onKey));
       <Button size="sm" variant="secondary" @click="reloadPage">{{ t("app.reload") }}</Button>
     </div>
     <ContextMenu />
-    <div v-if="store.auth === 'checking'" class="grid h-full place-items-center text-sm text-muted-foreground">…</div>
+    <div v-if="store.auth === 'checking'" class="grid h-full place-items-center text-sm text-muted-foreground">{{ store.unreachable ? t("app.unreachable") : "…" }}</div>
     <RelayDaemons v-else-if="store.auth === 'daemons'" />
     <LoginView v-else-if="store.auth === 'anonymous'" />
     <!-- phone: one thing at a time, a bottom bar for the lists -->

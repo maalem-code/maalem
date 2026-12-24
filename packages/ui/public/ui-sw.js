@@ -27,15 +27,26 @@ async function fromDaemon(path) {
   }
 }
 
+/*
+ * A page that cannot be fetched must still be answered: a failed answer leaves the browser's own error page ("Webpage not
+ * available" in the phone app), which stays there. This one comes back by itself. Too small for the interface's i18n.
+ */
+function offline() {
+  const fr = self.navigator.language.startsWith("fr");
+  const text = fr ? "Serveur injoignable, nouvel essai…" : "Cannot reach the server, retrying…";
+  const html = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="refresh" content="3"><title>Maalem</title><body style="margin:0;min-height:100vh;display:grid;place-content:center;background:#09090b;color:#a1a1aa;font:14px system-ui,sans-serif">${text}`;
+  return new Response(html, { status: 503, headers: { "content-type": "text/html; charset=utf-8" } });
+}
+
 async function answer(request, path) {
   const pin = await pinned();
-  if (!pin) return fetch(request);
+  if (!pin) return path === "/" ? fetch(request).catch(offline) : fetch(request);
   const cache = await caches.open(pin.cache);
   if (path === "/") {
     // the sign-in page (or an error) is the service's own: only a signed-in person's page is replaced by the daemon's build
     const net = await fetch(request).catch(() => undefined);
     if (net && !(net.ok && /<script[^>]*type="module"/.test(await net.clone().text()))) return net;
-    return (await cache.match("/")) ?? net ?? fetch(request);
+    return (await cache.match("/")) ?? net ?? offline();
   }
   const hit = await cache.match(path);
   if (hit) return hit;

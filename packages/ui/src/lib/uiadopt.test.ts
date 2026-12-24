@@ -92,3 +92,20 @@ test("releasePin drops the pin and reloads only when there was one", async () =>
   expect(e.reload).toHaveBeenCalledOnce();
   expect(await releasePin(e)).toBe(false);
 });
+
+test("a daemon that gave its build and then stops answering keeps the page as it is", async () => {
+  const { e } = env();
+  await adoptDaemonUi({ mine: "/assets/old.js", daemon: "mac", fetchFile: daemon("new"), env: e });
+  e.reload.mockClear();
+  expect(await adoptDaemonUi({ mine: "/assets/new.js", daemon: "mac", fetchFile: async () => undefined, env: e })).toBe("unsupported");
+  expect(await releasePin(e, "mac")).toBe(false);
+  expect(e.reload).not.toHaveBeenCalled();
+  expect(await releasePin(e, "old-daemon")).toBe(true);
+});
+
+test("a second daemon with the same build is remembered too", async () => {
+  const { e } = env();
+  await adoptDaemonUi({ mine: "/assets/old.js", daemon: "mac", fetchFile: daemon("new"), env: e });
+  await adoptDaemonUi({ mine: "/assets/new.js", daemon: "xenux", fetchFile: daemon("new"), env: e });
+  expect(await releasePin(e, "xenux")).toBe(false);
+});
