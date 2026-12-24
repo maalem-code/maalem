@@ -66,6 +66,17 @@ export const extEn: typeof extFr = {
     ended: "Terminal ended (code {code}).",
     relaunch: "Restart",
   },
+  vmPanel: {
+    console: "Console",
+    screen: "Screen",
+    serial: "Serial",
+    state: { connecting: "connecting…", open: "connected", closed: "closed" },
+    reconnect: "Reconnect",
+    password: "VNC password",
+    noMachine: "No QEMU machine is running here.",
+    noConsole: "A QEMU machine is running, but it exposes no screen or serial socket.",
+    hint: "Start it with these options to see its screen and serial console here:",
+  },
   androidPanel: {
     sizeMb: "{n} MB",
     sizeKb: "{n} kB",

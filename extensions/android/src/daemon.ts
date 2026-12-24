@@ -35,6 +35,15 @@ export default defineExtension({
           await stopEmulator(Serial.parse(d).serial);
           req.reply("status", await androidStatus());
         },
+        // one frame over the page's own connection: an <img> or fetch from the page would not reach a daemon behind WebRTC
+        screen: async (d, req) => {
+          const { serial } = Serial.parse(d);
+          try {
+            req.reply("frame", { serial, png: (await screenshot(serial)).toString("base64") });
+          } catch (e) {
+            req.reply("frame", { serial, error: e instanceof Error ? e.message : String(e) });
+          }
+        },
         input: async (d) => {
           const { serial, input } = z.object({ serial: z.string().max(64), input: Input }).parse(d);
           await sendInput(serial, input);

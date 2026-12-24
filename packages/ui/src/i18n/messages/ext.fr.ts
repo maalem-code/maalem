@@ -65,6 +65,17 @@ export const extFr = {
     ended: "Terminal terminé (code {code}).",
     relaunch: "Relancer",
   },
+  vmPanel: {
+    console: "Console",
+    screen: "Écran",
+    serial: "Série",
+    state: { connecting: "connexion…", open: "connecté", closed: "fermé" },
+    reconnect: "Reconnecter",
+    password: "Mot de passe VNC",
+    noMachine: "Aucune machine QEMU ne tourne ici.",
+    noConsole: "Une machine QEMU tourne, mais elle n'expose ni écran ni port série.",
+    hint: "Lancez-la avec ces options pour voir ici son écran et sa console série :",
+  },
   androidPanel: {
     sizeMb: "{n} Mo",
     sizeKb: "{n} ko",
