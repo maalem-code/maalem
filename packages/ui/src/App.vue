@@ -3,19 +3,6 @@ import { ChevronsUpDown, GitBranch, History, Link2, Play, ShieldCheck, SquareTer
 import { ChevronLeft } from "@lucide/vue";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 
-const vFocus = { mounted: (el: HTMLInputElement) => (el.focus(), el.select()) };
-const renameText = ref("");
-watch(() => useMaalem().renaming, (id) => {
-  if (id) renameText.value = useMaalem().sessions.find((s) => s.id === id)?.title ?? "";
-});
-function commitRename() {
-  const st = useMaalem();
-  const id = st.renaming;
-  if (!id) return;
-  st.renaming = null; // first, so the blur that follows Enter does not commit twice
-  const title = renameText.value.trim();
-  if (title && title !== st.sessions.find((s) => s.id === id)?.title) st.renameSession(id, title);
-}
 import LoginView from "@/components/LoginView.vue";
 import RelayDaemons from "@/components/RelayDaemons.vue";
 import SettingsView from "@/components/SettingsView.vue";
@@ -24,6 +11,7 @@ import GettingStarted from "@/components/GettingStarted.vue";
 import PageShell from "@/components/PageShell.vue";
 import Onboarding from "@/components/Onboarding.vue";
 import WorkspaceWelcome from "@/components/WorkspaceWelcome.vue";
+import RenameField from "@/components/RenameField.vue";
 import SessionSidebar from "@/components/SessionSidebar.vue";
 import UsageView from "@/components/UsageView.vue";
 import RaceView from "@/components/RaceView.vue";
@@ -183,17 +171,7 @@ onBeforeUnmount(() => removeEventListener("keydown", onKey));
         <AuditView v-else-if="store.view.kind === 'audit'" />
         <main v-else class="flex h-full min-h-0 flex-col">
           <header v-if="store.selected" class="flex min-w-0 items-center gap-2 border-b px-3 py-1 text-xs">
-            <input
-              v-if="store.renaming === store.selected.id"
-              v-model="renameText"
-              v-focus
-              class="min-w-0 flex-1 rounded border bg-background px-1.5 py-0.5 font-medium"
-              maxlength="200"
-              :aria-label="t('app.renameLabel')"
-              @keydown.enter.prevent="commitRename"
-              @keydown.esc.prevent="store.renaming = null"
-              @blur="commitRename"
-            />
+            <RenameField v-if="store.renaming === store.selected.id" :key="store.selected.id" />
             <span v-else class="min-w-0 truncate text-sm font-semibold" :title="t('app.renameTitle', { title: store.selected.title })" @dblclick="store.renaming = store.selected.id">{{ store.selected.title }}</span>
             <!-- the list is the side panel: hidden, this brings it back -->
             <Button v-if="!panelShown" size="sm" variant="ghost" class="size-6 shrink-0 p-0" :title="t('activityBar.changeSessionShort')" :aria-label="t('activityBar.changeSessionShort')" @click="showSessions"><ChevronsUpDown class="size-3.5" /></Button>

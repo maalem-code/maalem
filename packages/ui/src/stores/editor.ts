@@ -1,5 +1,6 @@
 import { defineStore } from "pinia";
 import { ref, watch } from "vue";
+import { mobileDetail } from "@/lib/mobile";
 import * as L from "@/lib/editorlayout";
 import { useMaalem } from "@/stores/maalem";
 
@@ -45,11 +46,13 @@ export const useEditor = defineStore("editor", () => {
     if (r?.scope === scope && r.owner === owner && r.path === path) reveal.value = null;
   };
   const openRepoFile = (repoId: string, path: string, line?: number) => {
+    mobileDetail.value = true; // a phone shows the list or the file, not both
     open({ kind: "file", scope: "repo", owner: repoId, path });
     if (line) reveal.value = { scope: "repo", owner: repoId, path, line, n: ++revealCount };
     else forget("repo", repoId, path);
   };
   const openSessionFile = (sessionId: string, path: string, line?: number) => {
+    mobileDetail.value = true;
     open({ kind: "file", scope: "session", owner: sessionId, path });
     if (line) reveal.value = { scope: "session", owner: sessionId, path, line, n: ++revealCount };
     else forget("session", sessionId, path);

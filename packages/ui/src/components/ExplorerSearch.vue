@@ -3,6 +3,7 @@ import { CaseSensitive, ChevronRight, Ellipsis, Regex, WholeWord, X } from "@luc
 import type { SearchHit } from "@maalem/protocol";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
+import { searches } from "@/lib/explorerstate";
 import { fileIcon } from "@/lib/fileicon";
 import { cn } from "@/lib/utils";
 import { useEditor } from "@/stores/editor";
@@ -14,13 +15,9 @@ const { t } = useI18n();
 const store = useMaalem();
 const editor = useEditor();
 
-const query = ref("");
-const regex = ref(false);
-const caseSensitive = ref(false);
-const wholeWord = ref(false);
-const include = ref("");
-const exclude = ref("");
-const details = ref(false);
+const field = <K extends keyof (typeof searches)["session"]>(k: K) => computed({ get: () => searches[props.mode][k], set: (v) => (searches[props.mode][k] = v) });
+const [query, regex, caseSensitive, wholeWord] = [field("query"), field("regex"), field("caseSensitive"), field("wholeWord")];
+const [include, exclude, details] = [field("include"), field("exclude"), field("details")];
 const loading = ref(false);
 const error = ref("");
 const truncated = ref(false);
@@ -93,6 +90,7 @@ watch([query, regex, caseSensitive, wholeWord, include, exclude, () => props.mod
   if (!active.value) return void run();
   timer = setTimeout(run, 300); // typing: wait for a pause
 });
+if (active.value) void run(); // back to a search left open
 onBeforeUnmount(() => clearTimeout(timer));
 
 const total = computed(() => groups.value.reduce((n, g) => n + g.hits.length, 0));
@@ -111,7 +109,7 @@ defineExpose({ clear: () => (query.value = ""), active });
 
 <template>
   <div class="flex min-h-0 flex-col">
-    <div class="shrink-0 space-y-1 pb-1.5 pl-[26px] pr-3">
+    <div class="shrink-0 space-y-1 pb-1.5 pl-[26px] pr-3 max-md:pl-3 max-md:pt-1.5">
       <div class="relative">
         <input
           v-model="query"

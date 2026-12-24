@@ -58,7 +58,6 @@ export const workspaceEn: typeof workspaceFr = {
     checkCommand: "Command (bun test)",
     ready: "Ready:",
     createSession: "Create a session",
-    sidebarHint: "(form at the bottom of the sidebar)",
     deleteWorkspace: "Delete this workspace",
     notEmpty: "This workspace contains sessions or tasks",
     deleteConfirm: "Delete \"{name}\"? The repositories stay on disk.",

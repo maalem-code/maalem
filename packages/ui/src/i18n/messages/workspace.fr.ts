@@ -56,7 +56,6 @@ export const workspaceFr = {
     checkCommand: "Commande (bun test)",
     ready: "Prêt :",
     createSession: "Créer une session",
-    sidebarHint: "(formulaire en bas de la barre latérale)",
     deleteWorkspace: "Supprimer ce workspace",
     notEmpty: "Ce workspace contient des sessions ou des tâches",
     deleteConfirm: "Supprimer « {name} » ? Les dépôts restent sur le disque.",

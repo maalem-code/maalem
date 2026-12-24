@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { t } from "@/i18n";
-import { closeMenu, menu } from "@/lib/contextmenu";
+import { closeMenu, menu, movesMenu } from "@/lib/contextmenu";
 import { cn } from "@/lib/utils";
 
 const el = ref<HTMLElement>();
@@ -20,16 +20,19 @@ const shown = computed(() => {
 const items = () => shown.value;
 const enabled = () => items().flatMap((it, i) => (!("separator" in it) && !it.disabled ? [i] : []));
 
+/** Under its button or where the click was, inside the window. */
+function place() {
+  const r = el.value?.getBoundingClientRect();
+  if (menu.value && r) pos.value = { x: Math.max(4, Math.min(menu.value.x, innerWidth - r.width - 4)), y: Math.max(4, Math.min(menu.value.y, innerHeight - r.height - 4)) };
+}
 watch(menu, async (m) => {
   if (!m) return;
   active.value = -1;
   query.value = "";
   pos.value = { x: m.x, y: m.y };
   await nextTick();
-  // keep it inside the window
-  const r = el.value?.getBoundingClientRect();
   if (long.value) el.value?.querySelector("input")?.focus();
-  if (r) pos.value = { x: Math.max(4, Math.min(m.x, innerWidth - r.width - 4)), y: Math.max(4, Math.min(m.y, innerHeight - r.height - 4)) };
+  place();
 });
 function run(i: number) {
   const it = items()[i];
@@ -54,14 +57,17 @@ const away = (e: Event) => {
   const at = e.target as Node;
   if (!menu.value || el.value?.contains(at)) return; // its own scrolling included
   if (e.type === "mousedown" && menu.value.anchor?.contains(at)) return; // the click that follows closes it
+  if (e.type === "scroll" && !movesMenu(at)) return;
   closeMenu();
 };
+// the keyboard of a phone makes the window smaller: not a reason to close the field it is for
+const resized = () => (el.value?.contains(document.activeElement) ? place() : closeMenu());
 onMounted(() => {
   addEventListener("keydown", key, true);
   addEventListener("mousedown", away, true);
   addEventListener("contextmenu", away, true); // a right click elsewhere closes it (and may open another)
   addEventListener("blur", closeMenu);
-  addEventListener("resize", closeMenu);
+  addEventListener("resize", resized);
   addEventListener("scroll", away, true);
 });
 onBeforeUnmount(() => {
@@ -69,7 +75,7 @@ onBeforeUnmount(() => {
   removeEventListener("mousedown", away, true);
   removeEventListener("contextmenu", away, true);
   removeEventListener("blur", closeMenu);
-  removeEventListener("resize", closeMenu);
+  removeEventListener("resize", resized);
   removeEventListener("scroll", away, true);
 });
 </script>
@@ -86,7 +92,7 @@ onBeforeUnmount(() => {
           type="button"
           role="menuitem"
           :disabled="it.disabled"
-          :class="cn('flex w-full items-center gap-2 rounded px-2 py-1 text-left disabled:cursor-default disabled:opacity-40', active === i ? 'bg-accent' : 'hover:bg-accent', it.danger && 'text-red-400')"
+          :class="cn('flex w-full items-center gap-2 rounded px-2 py-1 text-left max-md:min-h-10 max-md:text-sm disabled:cursor-default disabled:opacity-40', active === i ? 'bg-accent' : 'hover:bg-accent', it.danger && 'text-red-400')"
           @mouseenter="active = i"
           @click="run(i)"
         >

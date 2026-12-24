@@ -5,6 +5,7 @@ import { useI18n } from "vue-i18n";
 import ExplorerSearch from "./ExplorerSearch.vue";
 import { copyText, openMenu } from "@/lib/contextmenu";
 import { reposOpen } from "@/lib/layout";
+import { openDirs, openRepos, sessionDirs } from "@/lib/explorerstate";
 import { fileIcon } from "@/lib/fileicon";
 import { buildTree, flatten, type Row } from "@/lib/filetree";
 import { cn } from "@/lib/utils";
@@ -23,21 +24,20 @@ const stored = ref<"repos" | "session">(localStorage.getItem("maalem.explorer.mo
 watch(stored, (m) => localStorage.setItem("maalem.explorer.mode", m));
 const mode = computed({ get: () => props.only ?? stored.value, set: (m) => (stored.value = m) });
 const listOpen = computed({ get: () => !!props.only || reposOpen.value, set: (v) => (reposOpen.value = v) }); // the panel folds its parts itself
-const sessionDirs = ref(new Set<string>());
+const dirsHere = computed({ get: () => sessionDirs.value[store.selectedId ?? ""] ?? new Set<string>(), set: (v) => (sessionDirs.value = { ...sessionDirs.value, [store.selectedId ?? ""]: v }) });
 const sessionRows = computed(() => {
   const id = store.selectedId;
   if (!id) return [];
-  return flatten(buildTree(store.files[id] ?? [], store.changedFiles[id] ?? {}), sessionDirs.value);
+  return flatten(buildTree(store.files[id] ?? [], store.changedFiles[id] ?? {}), dirsHere.value);
 });
 const sessionChanges = computed(() => Object.keys(store.changedFiles[store.selectedId ?? ""] ?? {}).length);
 // the worktree listing is read when the mode or the session changes, and again while the agent changes files
 watch([mode, () => store.selectedId, sessionChanges, () => store.diffs[store.selectedId ?? ""]], () => mode.value === "session" && store.selectedId && store.loadFiles(), { immediate: true });
-watch(() => store.selectedId, () => (sessionDirs.value = new Set()));
 function toggleSessionDir(path: string) {
-  const s = new Set(sessionDirs.value);
+  const s = new Set(dirsHere.value);
   if (s.has(path)) s.delete(path);
   else s.add(path);
-  sessionDirs.value = s;
+  dirsHere.value = s;
 }
 function activateSession(row: Row) {
   sCursor.value = row.node.path;
@@ -47,10 +47,10 @@ function activateSession(row: Row) {
 /** The row with the keyboard cursor in the session tree. */
 const sCursor = ref("");
 function setSessionDir(path: string, open: boolean) {
-  const s = new Set(sessionDirs.value);
+  const s = new Set(dirsHere.value);
   if (open) s.add(path);
   else s.delete(path);
-  sessionDirs.value = s;
+  dirsHere.value = s;
 }
 function onSessionKey(e: KeyboardEvent) {
   const list = sessionRows.value;
@@ -85,7 +85,7 @@ function sessionMenu(e: MouseEvent, row: Row) {
     row.node.dir
       ? { label: row.open ? t("explorer.fold") : t("explorer.unfold"), icon: ChevronRight, action: () => setSessionDir(p, !row.open) }
       : { label: t("explorer.open"), icon: ExternalLink, action: () => activateSession(row) },
-    row.node.dir && { label: t("explorer.foldAll"), icon: ChevronsDownUp, action: () => (sessionDirs.value = new Set()) },
+    row.node.dir && { label: t("explorer.foldAll"), icon: ChevronsDownUp, action: () => (dirsHere.value = new Set()) },
     { separator: true },
     cwd !== "" && { label: t("explorer.copyPath"), icon: Copy, action: () => copyText(`${cwd}/${p}`, t("explorer.pathCopied")), hint: t("explorer.pathHintAbsolute") },
     { label: t("explorer.copyRelativePath"), icon: Copy, action: () => copyText(p, t("explorer.pathCopied")) },
@@ -100,12 +100,10 @@ const isCurrentSession = (path: string) => {
 };
 const searchRef = ref<InstanceType<typeof ExplorerSearch> | null>(null);
 const searching = computed(() => !!searchRef.value?.active);
-const openRepos = ref(new Set<string>());
 /** In the panel a lone repository has no line of its own: the title above already names it, its files come at once. */
 const lone = computed(() => (props.only === "repos" && store.wsRepos.length === 1 ? store.wsRepos[0]!.id : undefined));
 watch(lone, (id) => { if (id && !store.repoFiles[id]) store.refreshRepo(id); }, { immediate: true });
 const repoOpen = (id: string) => id === lone.value || openRepos.value.has(id);
-const openDirs = ref<Record<string, Set<string>>>({});
 /** The row with the keyboard cursor, as `repo\0path`. */
 const cursor = ref("");
 

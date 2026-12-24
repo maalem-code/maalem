@@ -12,6 +12,7 @@ import { INPUT_PLACEHOLDER as PLACEHOLDER, recipeAsksInput, TOOL_KINDS, type Rul
 import FolderPicker from "./FolderPicker.vue";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { askNewSession } from "@/lib/newsession";
 import { useMaalem } from "@/stores/maalem";
 
 const { t } = useI18n();
@@ -197,8 +198,7 @@ function togglePreview(key: string) {
       </section>
 
       <div v-if="ws.repoIds.length" class="rounded-lg border bg-card p-4 text-sm">
-        {{ t("workspaceView.ready") }} <Button size="sm" class="ml-2" @click="store.view = { kind: 'session' }"><Plus class="size-4" /> {{ t("workspaceView.createSession") }}</Button>
-        <span class="ml-2 text-xs text-muted-foreground">{{ t("workspaceView.sidebarHint") }}</span>
+        {{ t("workspaceView.ready") }} <Button size="sm" class="ml-2" @click="(store.view = { kind: 'session' }), askNewSession()"><Plus class="size-4" /> {{ t("workspaceView.createSession") }}</Button>
       </div>
 
       <section v-if="store.isAdmin" class="flex items-center gap-2 border-t pt-4">

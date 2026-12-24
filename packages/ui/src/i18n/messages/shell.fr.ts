@@ -69,7 +69,7 @@ export const shellFr = {
     tipWorktreeTitle: "Une session, un worktree",
     tipWorktree: "Chaque session lance un agent dans sa propre copie du dépôt (un worktree et une branche). Votre copie principale n'est jamais modifiée : vous relisez ce que l'agent a fait avant de le garder.",
     tipViewsTitle: "Les vues d'une session",
-    tipViews: "La barre de gauche donne, pour la session choisie : le Transcript (la conversation), l'Explorateur (ses fichiers, les changements en couleur), la Review (le diff, vos commentaires) et l'Aperçu (services, web, API, émulateur).",
+    tipViews: "La barre de gauche donne, pour la session choisie : le Transcript (la conversation), la Review (le diff, vos commentaires) et, sous « … », ses outils (services, web, API, émulateur, terminal). Ses fichiers sont dans le panneau latéral, les changements en couleur.",
     tipControlTitle: "Vous gardez la main",
     tipControl: "L'agent demande l'autorisation avant de modifier un fichier ou de lancer une commande. Une pastille ambre signale ce qui attend votre décision ; la liste « À traiter » les regroupe.",
     tipReviewTitle: "Relire, puis livrer",

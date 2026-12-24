@@ -2,6 +2,7 @@
 import { DEFAULT_AGENT } from "@maalem/protocol";
 import { Check, ChevronRight, Copy, ExternalLink, PanelLeftClose, Plus, RefreshCw, ShieldQuestion, Trash2, Undo2 } from "@lucide/vue";
 import { computed, ref } from "vue";
+import AttentionList from "./AttentionList.vue";
 import SessionPicker from "./SessionPicker.vue";
 import SidebarRepos from "./SidebarRepos.vue";
 import WorkspaceSelect from "./WorkspaceSelect.vue";
@@ -131,5 +132,6 @@ const pendingOf = (id: string) => store.pendingHandoffs.filter((h) => h.taskId =
 
     <!-- sessions (phone list page; on a desktop they live in the activity bar) -->
     <SessionPicker v-else class="min-h-0 flex-1" />
+    <AttentionList v-if="!isMobile && !extPanel" class="mt-auto max-h-[40%] shrink-0 border-t" @picked="store.select" />
   </aside>
 </template>

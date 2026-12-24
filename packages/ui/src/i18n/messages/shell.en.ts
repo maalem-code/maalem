@@ -71,7 +71,7 @@ export const shellEn: typeof shellFr = {
     tipWorktreeTitle: "One session, one worktree",
     tipWorktree: "Each session runs an agent in its own copy of the repository (a worktree and a branch). Your main copy is never modified: you review what the agent did before keeping it.",
     tipViewsTitle: "The views of a session",
-    tipViews: "The left bar gives, for the chosen session: the Transcript (the conversation), the Explorer (its files, changes in color), the Review (the diff, your comments) and the Preview (services, web, API, emulator).",
+    tipViews: "The left bar gives, for the chosen session: the Transcript (the conversation), the Review (the diff, your comments) and, under “…”, its tools (services, web, API, emulator, terminal). Its files are in the side panel, changes in color.",
     tipControlTitle: "You stay in control",
     tipControl: "The agent asks for permission before changing a file or running a command. An amber dot shows what is waiting for your decision; the “Needs attention” list gathers them.",
     tipReviewTitle: "Review, then deliver",

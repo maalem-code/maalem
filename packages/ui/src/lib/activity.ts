@@ -7,7 +7,7 @@ import { useMaalem } from "@/stores/maalem";
 
 /** What the side panel shows. The core ones are fixed; an extension's is `ext:<extension>:<id>`. */
 export type CorePanel = "sessions" | "explorer" | "tasks";
-// On a desktop the sessions live in the activity bar itself (picker + views), not in the side panel.
+// On a desktop the sessions are a part of the "explorer" panel, with the repositories and the files; "sessions" is the page of a phone.
 const storedPanel = localStorage.getItem("maalem.activity.panel") || "explorer";
 export const activePanel = ref<string>(storedPanel === "sessions" && !isMobile.value ? "explorer" : storedPanel);
 watch(activePanel, (v) => localStorage.setItem("maalem.activity.panel", v));

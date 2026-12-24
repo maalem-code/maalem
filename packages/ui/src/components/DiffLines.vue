@@ -32,12 +32,14 @@ watch([opened, () => props.content], async ([on, content]) => {
 }, { immediate: true });
 const tokensOf = (l: DiffLine, at?: number) => (at !== undefined ? props.tokens?.[at] : whole.value?.[l.newNo! - 1]);
 const EDGE: Record<string, string> = { add: "border-emerald-500/70 bg-emerald-500/[0.07]", del: "border-red-500/60 bg-red-500/[0.07]" };
+// colours alone do not tell an added line from a removed one to everybody
+const SIGN: Partial<Record<string, string>> = { add: "+", del: "−" };
 const MARK: Record<string, string> = { add: "bg-emerald-500/25", del: "bg-red-500/25" };
 const markStyle = (at?: number) => { const m = at === undefined ? undefined : marks.value.get(at); return m ? { left: `${m.from}ch`, width: `${m.width}ch` } : undefined; };
 </script>
 
 <template>
-  <div class="overflow-x-auto py-1 font-mono text-xs leading-5" :style="{ tabSize: TAB }">
+  <div class="overflow-x-auto py-1 font-mono text-xs leading-5 [container-type:inline-size]" :style="{ tabSize: TAB }">
     <div class="min-w-max">
       <template v-for="r in rows" :key="r.key">
         <button v-if="r.kind === 'gap'" type="button" :disabled="!r.up && !r.down" class="group/fold flex h-6 w-full items-center text-left text-muted-foreground/50 enabled:hover:text-foreground" :title="r.up || r.down ? t('diffLines.open') : undefined" @click="unfold(r)">
@@ -47,10 +49,11 @@ const markStyle = (at?: number) => { const m = at === undefined ? undefined : ma
         </button>
         <template v-else>
           <div :class="cn('group flex border-l-2 border-transparent', EDGE[r.line.type])">
-            <span class="relative -ml-0.5 w-14 shrink-0 select-none px-3 text-right text-muted-foreground/60"><slot v-if="r.at !== undefined" name="gutter" :line="r.line" />{{ r.line.newNo ?? "" }}</span>
+            <span class="relative -ml-0.5 w-14 shrink-0 select-none px-3 text-right text-muted-foreground/60"><slot v-if="r.at !== undefined" name="gutter" :line="r.line" />{{ r.line.newNo ?? "" }}<span v-if="SIGN[r.line.type]" class="absolute right-0.5 text-muted-foreground/70">{{ SIGN[r.line.type] }}</span></span>
             <span :class="cn('relative whitespace-pre pl-2.5 pr-6', r.line.type === 'del' && 'opacity-60', r.line.type === 'meta' && 'text-muted-foreground')"><span class="relative"><span v-if="markStyle(r.at)" :class="cn('absolute inset-y-0 rounded-sm', MARK[r.line.type])" :style="markStyle(r.at)" /><HighlightedLine class="relative" :tokens="tokensOf(r.line, r.at)" :text="r.line.text || ' '" /></span></span>
           </div>
-          <slot v-if="r.at !== undefined" name="after" :line="r.line" :at="r.at" />
+          <!-- comments are as wide as what is on screen, not as the longest line -->
+          <div v-if="r.at !== undefined && $slots.after" class="sticky left-0 w-[100cqw] empty:hidden"><slot name="after" :line="r.line" :at="r.at" /></div>
         </template>
       </template>
     </div>

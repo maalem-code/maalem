@@ -12,7 +12,7 @@ export type PanelPart = "repos" | "sessions" | "files";
 const storedPart = localStorage.getItem("maalem.panel.part");
 export const panelPart = ref<PanelPart | "">(storedPart === "repos" || storedPart === "files" || storedPart === "" ? storedPart : "sessions");
 watch(panelPart, (v) => localStorage.setItem("maalem.panel.part", v));
-/** The left bar: docked, or hidden (it then slides over the page when the mouse touches the left edge). */
+/** The side panel: docked, or hidden. */
 export const sidebarOpen = remembered("maalem.sidebar.open", true);
 /** The side panel (sessions and their files, tasks) goes with a session, here or outside, or a task: the other pages take the whole width. */
 export const panelFits = (view: string) => view === "session" || view === "task" || view === "external";

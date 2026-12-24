@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { ArrowLeft, BellRing, Copy, Ellipsis, ExternalLink, FolderGit2, GitBranch, ListChecks, LoaderCircle, Pencil, Play, Plus, Square, SquareTerminal, Trash2 } from "@lucide/vue";
+import { ArrowLeft, Copy, Ellipsis, ExternalLink, FolderGit2, GitBranch, ListChecks, LoaderCircle, Pencil, Play, Plus, Square, SquareTerminal, Trash2 } from "@lucide/vue";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { DEFAULT_AGENT, type ExternalSession } from "@maalem/protocol";
 import NewSessionForm from "./NewSessionForm.vue";
+import AttentionList from "./AttentionList.vue";
 import AgentIcon from "./AgentIcon.vue";
 import StateBadge from "./StateBadge.vue";
-import { ATTENTION_LABEL } from "@/lib/attention";
 import { copyText, openMenu } from "@/lib/contextmenu";
 import { newSessionOpen as newSession } from "@/lib/newsession";
 import { repoFor } from "@/lib/history";
@@ -75,17 +75,8 @@ function sessionMenu(e: MouseEvent, s: (typeof store.wsSessions)[number]) {
 
 <template>
   <div class="flex min-h-0 flex-col">
-    <!-- under the list (above it on a phone): coming and going, it must not move what the mouse is about to click -->
-    <section v-if="store.attention.length && !newSession" class="order-last max-h-[40%] shrink-0 overflow-y-auto border-t bg-amber-500/5 max-md:order-first max-md:border-b max-md:border-t-0" :aria-label="t('sessionPicker.attention')">
-      <div class="flex items-center gap-1.5 px-3 pb-0.5 pt-1.5 text-[0.6875rem] uppercase tracking-wide text-amber-300">
-        <BellRing class="size-3.5" /> {{ t("sessionPicker.attention") }} <span class="tabular-nums">{{ store.attention.length }}</span>
-      </div>
-      <button v-for="i in store.attention" :key="i.sessionId" type="button" class="flex min-h-8 w-full items-center gap-2 px-3 py-1 text-left text-[0.75rem] hover:bg-accent/50" @click="pick(i.sessionId)">
-        <span :class="cn('size-1.5 shrink-0 rounded-full', i.kind === 'approval' && 'bg-amber-400', i.kind === 'error' && 'bg-red-400', i.kind === 'handoff' && 'bg-sky-400', i.kind === 'done' && 'bg-emerald-400')" />
-        <span class="min-w-0 flex-1 truncate">{{ i.title }}</span>
-        <span class="shrink-0 text-[0.6875rem] text-muted-foreground">{{ i.count > 1 ? `${i.count} · ` : "" }}{{ ATTENTION_LABEL[i.kind] }}</span>
-      </button>
-    </section>
+    <!-- on a desktop it is at the foot of the side panel, whatever the panel shows -->
+    <AttentionList v-if="isMobile && !newSession" class="max-h-[40%] shrink-0 border-b" @picked="pick" />
     <div v-if="!bare || reviewerCount" class="flex items-center gap-1 px-3 pb-1 pt-1.5 text-[0.6875rem] uppercase tracking-wide text-muted-foreground">
       <template v-if="!bare">{{ t("sessionPicker.sessions") }} <span class="tabular-nums">{{ listed.length }}</span></template>
       <button v-if="reviewerCount" type="button" :class="cn('ml-1 rounded px-1 text-[0.625rem] normal-case hover:bg-accent', showReviewers && 'bg-accent')" :title="showReviewers ? t('sessionPicker.hideReviewers') : t('sessionPicker.showReviewers')" @click="showReviewers = !showReviewers">{{ t("sessionPicker.reviewers", { count: reviewerCount }, reviewerCount) }}</button>
