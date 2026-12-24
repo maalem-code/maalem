@@ -14,6 +14,9 @@ bun run apk        # debug APK: android/app/build/outputs/apk/debug/app-debug.ap
 bun run android    # build and run on a device or an emulator
 ```
 
+CI builds the same debug APK (`.github/workflows/android.yml`: on changes to this package, or by hand) and keeps it as an
+artifact of the run. Each run signs with its own debug key: uninstall the previous app before installing another one.
+
 `MAALEM_URL` points a build at another service, or straight at a daemon. It is written into the app by `cap sync`, which both
 scripts run. To try a daemon of this computer from an emulator or a USB device:
 
@@ -33,6 +36,6 @@ MAALEM_URL=http://localhost:4317 bun run android
 
 - **Notifications only come while Android keeps the app alive.** There is no push: once the app is closed, or put to sleep by
   the system, nothing arrives. That needs Firebase Cloud Messaging and the service sending the pushes.
-- No store release, no release signing: only the debug APK is built.
+- No store release, no release signing: only debug APKs are built.
 - Passkeys do not work in a WebView without further setup: sign in to GitHub with a password and a second factor.
 - Android only.
