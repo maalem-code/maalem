@@ -1,3 +1,4 @@
+import path from "node:path";
 import { conflict, forbidden, limit, notFound, type UserInfo } from "@maalem/protocol";
 import { randomUUID } from "node:crypto";
 import type { ExternalSession, LinkEnd } from "@maalem/protocol";
@@ -41,10 +42,10 @@ export const historyHandlers: Handlers<"history_list" | "history_open" | "histor
       const kept = app.kept.list().filter((k) => k.agent === agent);
       const keptIds = new Set(kept.map((k) => k.id));
       // the ones the agent deleted are still there to read and to go on with, as they were kept (and not as a copy left by a Maalem session tells it)
-      const there = found.filter((s) => !(s.gone && keptIds.has(s.id)));
+      const goingOn = app.goingOn(agent);
+      const there = found.filter((s) => !(s.gone && (keptIds.has(s.copyOf ?? s.id) || (s.copyOf && goingOn.has(s.id)))));
       const ids = new Set(there.map((s) => s.id));
       const gone = kept.filter((k) => !ids.has(k.id) && k.updatedAt >= (since ?? 0)).map(({ agent: _a, keptAt: _k, keptBy: _b, workspaceId: _w, ...s }): ExternalSession => ({ ...s, gone: true }));
-      const goingOn = app.goingOn(agent);
       const repoOf = repoFinder(app.store.workspaces.listRepos());
       const mine = (cwd: string) => cwd.includes("/.maalem-worktrees/") || cwd.startsWith(`${app.store.dataDir}/`);
       const sessions: ExternalSession[] = [...there, ...gone].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, MAX_LISTED).map((s) => ({
@@ -106,7 +107,7 @@ export const historyHandlers: Handlers<"history_list" | "history_open" | "histor
     try {
       const f = (await workspaceFolders(app, m)).find((x) => x.id === m.folder);
       if (!f) throw notFound("this folder is not in the workspace");
-      const [diff, file] = await Promise.all([folderDiff(f.dir, m.path, m.uncommitted), readConfined(f.dir, m.path).catch(() => undefined)]);
+      const [diff, file] = await Promise.all([folderDiff(f.dir, m.path, m.uncommitted), readConfined(path.resolve(f.dir), m.path).catch(() => undefined)]);
       reply({ t: "folder_diff", ref: m.ref, diff, ...(file && !file.binary && !file.truncated ? { content: file.content } : {}) });
     } catch (e) {
       reply({ t: "folder_diff", ref: m.ref, diff: "", error: msg(e) });

@@ -14,7 +14,7 @@ export const reviewEn: typeof reviewFr = {
     addRepoLine: "Add a repository",
     worktree: "Worktree | Worktrees",
     worktreeTitle: "A separate copy of the repository, on its own branch.",
-    changedShort: "{count} changed",
+    changedShort: "{count} changed | {count} changed",
     repoCount: "{count} repository | {count} repositories",
     originals: "The folders on your machine. Sessions work on copies.",
     changes: "Changes",

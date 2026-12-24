@@ -17,6 +17,9 @@ const put = (file: string, text: string) => { mkdirSync(path.dirname(file), { re
 const copy = () => readFileSync(path.join(kept, "transcript.jsonl"), "utf8");
 /** A folder as the daemon makes them for a new session. */
 const worktree = () => { const d = path.join(root, ".maalem-worktrees/api", (++n).toString(16).padStart(8, "0")); mkdirSync(d, { recursive: true }); return d; };
+/** Prepares the session for `cwd`: the file made for it, which has an id of its own. */
+const prepared = async (cwd: string, dir?: string) => path.join(path.dirname(inProject(cwd)), `${await h.prepare(id, cwd, dir)}.jsonl`);
+const tale = (file: string) => readFileSync(file, "utf8").replace(/^\{"type":"maalem-copy"[^\n]*\n/, "");
 const said = async (dir?: string) => (await h.open(id, undefined, undefined, dir)).events.map((e) => (e.data as { text: string }).text);
 
 beforeEach(() => {
@@ -59,9 +62,9 @@ describe("keeping a Claude Code session", () => {
     const cwd = worktree();
     rmSync(original);
     expect(await said(kept)).toEqual(["one", "two"]);
-    await h.prepare(id, cwd, kept);
-    expect(readFileSync(inProject(cwd), "utf8")).toBe(whole);
-    rmSync(inProject(cwd));
+    const made = await prepared(cwd, kept);
+    expect(tale(made)).toBe(whole);
+    rmSync(made);
     put(original, whole + third);
     await h.keep(id, kept);
     expect(copy()).toBe(whole + third);
@@ -86,10 +89,10 @@ describe("keeping a Claude Code session", () => {
     expect(await said(kept)).toEqual(["one", "two"]);
     expect(await h.digest(id, kept)).toContain("Person: two");
     const cwd = worktree();
-    expect(await h.prepare(id, cwd, kept)).toBe(id);
-    expect(readFileSync(inProject(cwd), "utf8")).toBe(whole);
+    const made = await prepared(cwd, kept);
+    expect(tale(made)).toBe(whole);
     // what is said next goes to the transcript of the new folder: it is another end, neither the kept session's nor a reason to change it
-    appendFileSync(inProject(cwd), line("said in Maalem", cwd));
+    appendFileSync(made, line("said in Maalem", cwd));
     expect(await said(kept)).toEqual(["one", "two"]);
     await h.keep(id, kept);
     expect(copy()).toBe(whole);
@@ -112,8 +115,7 @@ describe("keeping a Claude Code session", () => {
     expect(copy()).toBe(whole);
     expect(await said(kept)).toEqual(["one", "two"]);
     const cwd = worktree();
-    await h.prepare(id, cwd, kept);
-    expect(readFileSync(inProject(cwd), "utf8")).toBe(whole);
+    expect(tale(await prepared(cwd, kept))).toBe(whole);
     await expect(h.restore(id, kept)).rejects.toThrow("left as it is");
   });
 
@@ -221,11 +223,10 @@ describe("keeping a Claude Code session", () => {
     const old = new Date("2026-01-01");
     utimesSync(original, old, old);
     const cwd = worktree();
-    put(inProject(cwd), line("stale"));
-    await h.prepare(id, cwd);
-    expect(readFileSync(inProject(cwd), "utf8")).toBe(readFileSync(original, "utf8"));
-    expect(Date.now() - statSync(inProject(cwd)).mtimeMs).toBeLessThan(60_000);
-    await h.discard(id, cwd);
+    const made = await prepared(cwd);
+    expect(tale(made)).toBe(readFileSync(original, "utf8"));
+    expect(Date.now() - statSync(made).mtimeMs).toBeLessThan(60_000);
+    await h.discard(path.basename(made, ".jsonl"), cwd);
     expect(existsSync(path.dirname(inProject(cwd)))).toBe(false);
     put(inProject(cwd), line("began here", cwd));
     await h.discard(id, cwd);
@@ -240,11 +241,11 @@ describe("keeping a Claude Code session", () => {
     writeFileSync(original, line("one"));
     const cwd = worktree();
     const dir = path.dirname(inProject(cwd));
-    mkdirSync(dir, { recursive: true });
+    put(path.join(dir, "other.jsonl"), line("another one"));
     chmodSync(dir, 0o500);
     await expect(h.prepare(id, cwd)).rejects.toThrow();
     chmodSync(dir, 0o700);
-    expect(readdirSync(dir)).toEqual([]);
+    expect(readdirSync(dir)).toEqual(["other.jsonl"]);
   });
 
   test("ids that are not plain are refused", async () => {

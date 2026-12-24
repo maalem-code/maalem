@@ -321,6 +321,7 @@ export const shellFr = {
     reviewerAgent: "Agent relecteur",
     formerMember: "(ancien membre)",
     testExpired: "Le test a expiré.",
+    offline: "Pas de connexion : rien n'a été supprimé. Réessayez quand elle sera revenue.",
     cloneExpired: "Le clonage a expiré (5 minutes).",
     searchExpired: "La recherche a expiré.",
   },

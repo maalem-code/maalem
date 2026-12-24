@@ -28,7 +28,7 @@ const showReviewers = ref(false);
 const reviewerCount = computed(() => store.wsSessions.filter((s) => s.reviewOf).length);
 const listed = computed(() => (showReviewers.value ? store.wsSessions : store.wsSessions.filter((s) => !s.reviewOf)));
 // what an agent does outside Maalem in the folders of this workspace: opened to be followed, not moved
-const outside = computed(() => store.recentExternal.filter((s) => !s.inMaalem && !s.kept && repoFor(s.cwd, store.wsRepos)).slice(0, 8));
+const outside = computed(() => store.recentExternal.filter((s) => !s.inMaalem && !s.kept && (s.repoId ? store.wsRepos.some((r) => r.id === s.repoId) : repoFor(s.cwd, store.wsRepos))).slice(0, 8));
 // what was brought into Maalem and not gone on with yet: a folded group, it may be long
 const MANY = 50;
 const allKept = ref(false);

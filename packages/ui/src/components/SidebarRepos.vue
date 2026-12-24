@@ -23,6 +23,8 @@ const props = defineProps<{ only?: "repos" | "session" }>();
 const stored = ref<"repos" | "session">(localStorage.getItem("maalem.explorer.mode") === "repos" ? "repos" : "session");
 watch(stored, (m) => localStorage.setItem("maalem.explorer.mode", m));
 const mode = computed({ get: () => props.only ?? stored.value, set: (m) => (stored.value = m) });
+// what a terminal or an editor changed says nothing to the page: read again each time the tree is opened
+watch(mode, (m) => { if (m === "session") store.loadFiles(); }, { immediate: true });
 const listOpen = computed({ get: () => !!props.only || reposOpen.value, set: (v) => (reposOpen.value = v) }); // the panel folds its parts itself
 const dirsHere = computed({ get: () => sessionDirs.value[store.selectedId ?? ""] ?? new Set<string>(), set: (v) => (sessionDirs.value = { ...sessionDirs.value, [store.selectedId ?? ""]: v }) });
 const sessionRows = computed(() => {

@@ -323,6 +323,7 @@ export const shellEn: typeof shellFr = {
     reviewerAgent: "Reviewer agent",
     formerMember: "(former member)",
     testExpired: "The test timed out.",
+    offline: "Not connected: nothing was removed. Try again when the connection is back.",
     cloneExpired: "Cloning timed out (5 minutes).",
     searchExpired: "The search timed out.",
   },

@@ -88,9 +88,9 @@ const groupsOf = (f: FolderChanges) => ([
   { key: "late", files: f.files.filter((x) => x.onMain) },
 ] as const).filter((g) => g.files.length);
 // open from the start: what is to commit, or what the branch holds when nothing is; never what is only late
-const flipped = ref(new Set<string>());
-const groupOpen = (f: FolderChanges, key: string) => (key === "todo" || (key === "done" && !f.files.some((x) => x.pending && !x.onMain))) !== flipped.value.has(`${f.id}:${key}`);
-const flip = (f: FolderChanges, key: string) => { const s = new Set(flipped.value); const k = `${f.id}:${key}`; if (!s.delete(k)) s.add(k); flipped.value = s; };
+const chosenGroups = ref(new Map<string, boolean>()); // what the person opened or closed stays so, whatever becomes of the files
+const groupOpen = (f: FolderChanges, key: string) => chosenGroups.value.get(`${f.id}:${key}`) ?? (key === "todo" || (key === "done" && !f.files.some((x) => x.pending && !x.onMain)));
+const flip = (f: FolderChanges, key: string) => { chosenGroups.value = new Map(chosenGroups.value).set(`${f.id}:${key}`, !groupOpen(f, key)); };
 const MANY = 200;
 const shownFiles = (id: string, files: readonly FolderChange[]) => (expanded.value.has(id) ? files : files.slice(0, MANY));
 const expanded = ref(new Set<string>());
@@ -116,7 +116,7 @@ async function readDiff() {
   const ws = store.workspace?.id;
   if (!o || !ws) return;
   const r = await store.folderDiff(ws, props.agent, props.id, o.folder, o.file.path);
-  if (open.value === o) [diff.value, content.value, foldersProblem.value] = [r.diff, r.content, r.error ?? ""];
+  if (open.value === o) [diff.value, content.value, foldersProblem.value] = [r.diff, r.content ?? "", r.error ?? ""]; // "": too large or not text, the rest cannot be unfolded
 }
 function show(folder: string, file: FolderChange) {
   open.value = { folder, file };
@@ -174,16 +174,20 @@ watch([mine, listed, () => store.wsRepos.length], () => {
   const before = asked.get(`${props.agent}/${props.id}`);
   if (before) return void ([picked.value, carry.value, chose.value] = [before.picked, before.carry, true]);
   const known = store.wsRepos.filter((r) => r.id === listed.value?.repoId).map((r) => r.id);
-  picked.value = mine.value.length ? mine.value.map((f) => f.id) : known;
+  picked.value = mine.value.length ? mine.value.map((f) => f.id) : known.length || store.wsRepos.length > 1 ? known : store.wsRepos.map((r) => r.id);
   carry.value = own.value;
 }, { immediate: true });
 watch(() => [props.agent, props.id, props.resume], () => (importing.value = !!props.id && !!props.resume), { immediate: true });
+// asked for again from the list, on the session already shown
+watch(() => store.view, (v) => { if (v.kind === "external" && v.resume && v.id === props.id && v.agent === props.agent) importing.value = true; });
 async function doImport() {
   if (!props.id || !picked.value.length) return;
   const [agent, id] = [props.agent, props.id];
   asked.set(`${agent}/${id}`, { picked: picked.value, carry: carry.value });
-  if (await store.createSession({ repoIds: picked.value, agent, adopt: id, carry: carry.value && toCarry.value > 0 })) asked.delete(`${agent}/${id}`);
-  else store.showExternal(agent, id, true); // the error is shown apart
+  const started = store.createSession({ repoIds: picked.value, agent, adopt: id, carry: carry.value && toCarry.value > 0 });
+  const waiting = store.view;
+  if (await started) asked.delete(`${agent}/${id}`);
+  else if (store.view === waiting) store.showExternal(agent, id, true); // the error is shown apart; not when the person went elsewhere meanwhile
 }
 const recover = () => props.id && store.recover(props.agent, [{ id: props.id, workspaceId: store.workspace?.id }]).then((r) => { const e = r.error ?? r.failed[0]?.error; if (e) toast.error(e); });
 function more(e: MouseEvent) {

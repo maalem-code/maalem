@@ -5,7 +5,7 @@ import type { ForgeAdapter } from "./model.js";
 const Repo = z.object({ repo: z.string().max(100) });
 const Num = Repo.extend({ number: z.number().int().min(1).max(10_000_000) });
 const Body = z.string().trim().min(1).max(20_000);
-const ListReq = Repo.extend({ state: z.enum(["open", "closed", "all"]).default("open") });
+const ListReq = Repo.extend({ state: z.enum(["open", "closed", "all"]).default("open"), count: z.boolean().optional() });
 const CommentReq = Num.extend({ body: Body });
 const InlineReq = Num.extend({ body: Body, path: z.string().min(1).max(1000), line: z.number().int().min(1).max(1_000_000), side: z.enum(["old", "new"]).default("new") });
 const ReviewReq = Num.extend({ verdict: z.enum(["approve", "request_changes", "comment"]), body: z.string().trim().max(20_000).default("") });
@@ -44,10 +44,13 @@ export function createForgeExtension(opts: { id: string; name: string; version: 
         settings: [{ key: `${opts.id}.pollSeconds`, label: `Rafraîchissement de ${opts.name}`, description: "Intervalle, en secondes, entre deux lectures de la liste et de la demande ouverte quand l'onglet est visible (attention aux limites de débit de l'API).", category: opts.name, scopes: ["application", "user"], type: "number", default: 30, min: 10, max: 600 }],
         handlers: {
           async list(data, req) {
-            const { repo, state } = ListReq.parse(data);
+            const { repo, state, count } = ListReq.parse(data);
             const av = await adapter.available();
             if (!av.ok) return req.reply("unavailable", { repo, reason: av.reason });
-            const prs = await adapter.list(repoDir(req, repo), state);
+            const dir = repoDir(req, repo);
+            // `count`: only to say how many there are in another repository, which may not be on this forge at all: no error to show for it
+            const prs = await adapter.list(dir, state).catch((e) => { if (count) return undefined; throw e; });
+            if (!prs) return;
             req.reply("list", { repo, state, prs, capabilities: adapter.capabilities, canAdmin: req.user.role === "admin" });
           },
           async detail(data, req) {

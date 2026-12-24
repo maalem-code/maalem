@@ -63,11 +63,11 @@ export interface AgentProvider {
     /** The conversation of a session, readable while the agent goes on: with `cursor`, only what came after; `all`, from the start. */
     open?(id: string, cursor?: string, all?: boolean, kept?: string): Promise<ExternalConversation>;
     /**
-     * Make session `id` resumable by a new session running in `cwd` (before the agent starts), as it is now. Returns the id to resume; must not
-     * touch the original.
+     * Make session `id` resumable by a new session running in `cwd` (before the agent starts), as it is now. Returns the id to resume,
+     * better one of its own: under the same one an agent may go on writing in the original. Must not touch the original.
      */
     prepare(id: string, cwd: string, kept?: string): Promise<string>;
-    /** Take back what `prepare` put for `cwd`: the new session could not be started. Called while `cwd` still exists; never touches the original. */
+    /** Take back what `prepare` put for `cwd` (`id`: the one it returned): the new session could not be started. Called while `cwd` still exists; never touches the original. */
     discard?(id: string, cwd: string): Promise<void>;
     /**
      * Put in the folder `dir` what it takes to read and resume the session once the agent deleted it, and describe what the copy holds. Called

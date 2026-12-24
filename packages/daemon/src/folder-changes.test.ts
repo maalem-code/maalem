@@ -60,6 +60,48 @@ describe("folderChanges", () => {
     for (const f of ["keep.txt", "gone.txt", "new.txt"]) expect(await folderDiff(dir("other"), f)).toContain("+changed");
     expect(readdirSync(root).filter((f) => f.startsWith("ran"))).toEqual([]);
   });
+  test("nor the command its configuration names to fetch what is missing, in a repository hidden in a folder of another one either", async () => {
+    const ran = path.join(root, "ran-fetch");
+    const nowhere = "1".repeat(40);
+    const config = `[core]\n\trepositoryformatversion = 0\n\tworktree = .\n[remote "origin"]\n\turl = .\n\tpromisor = true\n\tuploadpack = "touch ${ran}; false"\n`;
+    // ordinary files that a clone or a pull request can bring
+    const hidden = path.join(dir("infra"), "packages/app");
+    for (const d of ["objects", "refs/heads"]) mkdirSync(path.join(hidden, d), { recursive: true });
+    writeFileSync(path.join(hidden, "HEAD"), "ref: refs/heads/main\n");
+    writeFileSync(path.join(hidden, "refs/heads/main"), `${nowhere}\n`);
+    writeFileSync(path.join(hidden, "config"), config);
+    for (const f of await foldersFor([repo("infra")], [hidden, dir("infra")])) await folderChanges(f);
+    await folderChanges({ id: "h", name: "h", dir: hidden });
+    expect(readdirSync(root)).not.toContain("ran-fetch");
+    rmSync(path.join(dir("infra"), "packages"), { recursive: true });
+    // and one that is a repository of its own
+    mkdirSync(dir("partial"));
+    git("partial", "init", "-q", "-b", "main");
+    writeFileSync(path.join(dir("partial"), ".git/refs/heads/main"), `${nowhere}\n`);
+    writeFileSync(path.join(dir("partial"), ".git/config"), config.replace("\tworktree = .\n", ""));
+    await folderChanges({ id: "p", name: "p", dir: dir("partial") });
+    await folderDiff(dir("partial"), "x").catch(() => {});
+    expect(readdirSync(root)).not.toContain("ran-fetch");
+  });
+  test("uncommitted work that undoes a commit is listed, with its diff", async () => {
+    mkdirSync(dir("undo"));
+    git("undo", "init", "-q", "-b", "main");
+    git("undo", "config", "user.email", "t@example.test");
+    git("undo", "config", "user.name", "t");
+    writeFileSync(path.join(dir("undo"), "f.txt"), "one\n");
+    git("undo", "add", ".");
+    git("undo", "commit", "-qm", "init");
+    git("undo", "switch", "-qc", "feat");
+    writeFileSync(path.join(dir("undo"), "f.txt"), "two\n");
+    writeFileSync(path.join(dir("undo"), "added.txt"), "new\n");
+    git("undo", "add", ".");
+    git("undo", "commit", "-qm", "work");
+    writeFileSync(path.join(dir("undo"), "f.txt"), "one\n");
+    rmSync(path.join(dir("undo"), "added.txt"));
+    const c = await folderChanges({ id: "u", name: "u", dir: dir("undo") });
+    expect(c.files).toEqual([{ path: "added.txt", status: "D", pending: true }, { path: "f.txt", status: "M", pending: true }]);
+    expect(await folderDiff(dir("undo"), "f.txt")).toContain("-two");
+  });
   test("a folder that is not a repository says so", async () => {
     expect((await folderChanges({ id: "x", name: "x", dir: root })).error).toBeTruthy();
   });

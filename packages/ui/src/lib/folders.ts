@@ -25,8 +25,14 @@ export function moved(ids: string[], id: string, by: number): string[] {
   next.splice(to, 0, id);
   return next;
 }
+/** The whole order once `id` moved among the folders shown (`ids`): the ones that are not on screen keep their place. */
+export function reordered(order: string[], ids: string[], id: string, by: number): string[] {
+  const next = moved(ids, id, by);
+  let i = 0;
+  return [...order, ...ids.filter((x) => !order.includes(x))].map((x) => (ids.includes(x) ? next[i++]! : x));
+}
 export function moveFolder(ws: string, ids: string[], id: string, by: number) {
   const o = folderOrder(ws);
-  o.value = moved(ids, id, by);
+  o.value = reordered(o.value, ids, id, by);
   localStorage.setItem(key(ws), JSON.stringify(o.value));
 }

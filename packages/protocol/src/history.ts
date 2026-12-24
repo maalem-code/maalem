@@ -35,6 +35,8 @@ export interface ExternalSession {
    * a Maalem session that went on with it.
    */
   gone?: boolean;
+  /** Of a copy made to go on in Maalem: the session it was made from. */
+  copyOf?: string;
   /** A Maalem session that is not closed already goes on with it (its id), so adopting it again would fork it. */
   maalemSession?: string;
   /** It works in a git worktree of its own, not in the repository's main folder. */

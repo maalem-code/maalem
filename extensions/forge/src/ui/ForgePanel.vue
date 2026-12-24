@@ -31,7 +31,7 @@ function choose(id: string) {
   repoId.value = id;
 }
 watch(repos, (list, before) => { if (list.map((r) => r.id).join() === before.map((r) => r.id).join()) return; chosen = false; askCounts(); });
-const askCounts = () => { for (const r of repos.value) if (r.id !== repoId.value) api.send("list", { repo: r.id, state: "open" }); };
+const askCounts = () => { for (const r of repos.value) if (r.id !== repoId.value) api.send("list", { repo: r.id, state: "open", count: true }); };
 const state = ref<"open" | "closed" | "all">("open");
 const prs = ref<PrSummary[]>([]);
 const caps = ref<Capabilities>({ requestChanges: true, mergeMethods: ["merge"] });

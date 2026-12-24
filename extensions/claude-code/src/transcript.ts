@@ -8,10 +8,12 @@ const CLIP = 4000;
 const clip = (t: string, n = CLIP) => (t.length > n ? `${t.slice(0, n)}…` : t);
 type Block = { type?: string; text?: unknown; id?: string; name?: string; input?: Record<string, unknown>; tool_use_id?: string; content?: unknown; is_error?: boolean };
 const textOf = (c: unknown): string => (typeof c === "string" ? c : Array.isArray(c) ? (c as Block[]).map((b) => (b?.type === "text" ? str(b.text) : "")).filter(Boolean).join("\n") : "");
+/** Written by the runtime in the person's place. Any other tag is theirs: people do begin a prompt with `<context>`. */
+export const isRuntime = (t: string) => /^<(?:command-|local-command-|bash-|task-notification|teammate-message|agent-message|cross-session-message|system-reminder|user-prompt-submit-hook)/.test(t);
 /** What the person typed: not the reminders and command tags the runtime adds. */
 const said = (t: string) => {
   const own = t.replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, "").trim();
-  return /^<[a-z-]+>/.test(own) ? "" : own;
+  return isRuntime(own) ? "" : own;
 };
 const KIND: Record<string, string> = { Bash: "execute", Read: "read", Edit: "edit", Write: "edit", MultiEdit: "edit", NotebookEdit: "edit", Grep: "search", Glob: "search", WebFetch: "fetch", WebSearch: "fetch", Agent: "think", Task: "think" };
 const str = (v: unknown) => (typeof v === "string" ? v : "");
@@ -65,6 +67,8 @@ export class TranscriptReader {
   cwd?: string;
   branch?: string;
   title?: string;
+  /** The person gave the title: the agent's own do not replace it. */
+  private named = false;
   /** Folders worked in or written to, the latest last. */
   readonly places = new Set<string>();
   private readonly seen = new Set<string>();
@@ -94,15 +98,21 @@ export class TranscriptReader {
 
   line(l: string): void {
     // cheap filter first: most lines of a transcript are bookkeeping, and some are megabytes long
-    if (!/^\{[^{]{0,400}"type":"(user|assistant|ai-title|custom-title)"/.test(l) && !l.includes('"type":"user"') && !l.includes('"type":"assistant"')) return;
+    if (!/^\{[^{]{0,400}"type":"(user|assistant|ai-title|custom-title)"/.test(l) && !l.includes('"type":"user"') && !l.includes('"type":"assistant"') && !l.includes('"queued_command"')) return;
     // the fields are what they usually are: each one is checked where it is used, an odd line must not stop the reading
-    let j: { type?: string; uuid?: string; cwd?: unknown; gitBranch?: unknown; timestamp?: unknown; isSidechain?: boolean; isMeta?: boolean; isCompactSummary?: boolean; message?: { content?: unknown } | null; aiTitle?: unknown; customTitle?: unknown };
+    let j: { type?: string; uuid?: string; cwd?: unknown; gitBranch?: unknown; timestamp?: unknown; isSidechain?: boolean; isMeta?: boolean; isCompactSummary?: boolean; message?: { content?: unknown } | null; attachment?: { type?: unknown; prompt?: unknown } | null; aiTitle?: unknown; customTitle?: unknown };
     try {
       j = JSON.parse(l);
     } catch {
       return;
     }
-    if (j.type === "ai-title" || j.type === "custom-title") return void (this.title = str(j.customTitle) || str(j.aiTitle) || this.title);
+    if (j.type === "ai-title" || j.type === "custom-title") {
+      if (str(j.customTitle)) [this.title, this.named] = [str(j.customTitle), true];
+      else if (!this.named) this.title = str(j.aiTitle) || this.title;
+      return;
+    }
+    // what the person typed while the agent worked is not a message of theirs in the file
+    if (j.type === "attachment" && j.attachment?.type === "queued_command") Object.assign(j, { type: "user", message: { content: j.attachment.prompt } });
     if ((j.type !== "user" && j.type !== "assistant") || j.isSidechain) return;
     if (j.uuid) {
       if (this.seen.has(j.uuid)) return; // a compaction may write again what it keeps
@@ -141,6 +151,11 @@ export class TranscriptReader {
   }
 }
 
+const endAt = async (fh: FileHandle, offset: number) => {
+  const b = Buffer.alloc(Math.min(offset, 512));
+  return b.length ? b.subarray(0, (await fh.read(b, 0, b.length, offset - b.length)).bytesRead) : b;
+};
+
 /** A transcript that is still being written: each read takes only what was added. */
 export class LiveTranscript {
   private epoch = "";
@@ -148,6 +163,8 @@ export class LiveTranscript {
   private offset = 0;
   private ino = 0;
   private updatedAt = 0;
+  /** The bytes just before `offset`: other ones there mean that lines were taken away, not only added. */
+  private before = Buffer.alloc(0);
   private busy: Promise<unknown> = Promise.resolve();
 
   constructor(private readonly file: string) {}
@@ -163,12 +180,13 @@ export class LiveTranscript {
     const fh = await open(this.file, "r");
     try {
       const st = await fh.stat();
-      if (!this.epoch || st.ino !== this.ino || st.size < this.offset) {
+      if (!this.epoch || st.ino !== this.ino || st.size < this.offset || !(await endAt(fh, this.offset)).equals(this.before)) {
         Object.assign(this, { epoch: randomUUID().slice(0, 8), reader: new TranscriptReader(), offset: 0, ino: st.ino });
       }
       this.updatedAt = Math.round(st.mtimeMs);
       // a line still being written waits for the next reading
       this.offset = await eachLine(fh, this.offset, st.size, (l) => this.reader.line(l));
+      this.before = await endAt(fh, this.offset);
     } finally {
       await fh.close();
     }

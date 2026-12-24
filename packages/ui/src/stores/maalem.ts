@@ -590,6 +590,7 @@ export const useMaalem = defineStore("maalem", () => {
   }
   /** Ends a session and deletes its worktrees, branches and log. */
   const removeSession = (id: string) => {
+    if (!connected.value) return void toast.error(t("store.offline")); // the request would be lost, and the session hidden for nothing
     removing.value = new Set([...removing.value, id]);
     send({ t: "close", session: id, remove: true });
   };
@@ -682,9 +683,9 @@ export const useMaalem = defineStore("maalem", () => {
     return rpc.expect<{ diff: string; content?: string; error?: string }>(ref, 30_000, { diff: "", error: t("folders.expired") }, () => send({ t: "folder_diff", ref, workspaceId, agent: agent || undefined, folder, path, ...(uncommitted ? { uncommitted } : {}), ...(external ? { external } : {}) }));
   };
   function loadHistory(agent: string = historyAgent.value) {
-    if (!agent || !connected.value) return; // read when the connection is back
+    if (!agent) return;
     externalSessions.value = { ...externalSessions.value, [agent]: { sessions: externalSessions.value[agent]?.sessions ?? [], loading: true } };
-    send({ t: "history_list", agent });
+    send({ t: "history_list", agent }); // no connection: asked again when it is back, for each agent listed here
   }
   /** Try an agent on the daemon's machine; `withReply` also sends it one short message. Admin only. */
   type AgentCheckOut = { ok: boolean; steps: AgentCheckStep[]; reply?: string; error?: string };

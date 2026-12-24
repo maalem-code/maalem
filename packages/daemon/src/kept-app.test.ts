@@ -66,6 +66,8 @@ const last = <T extends ServerMessage["t"]>(list: ServerMessage[], t: T) => list
 const project = (cwd: string) => path.join(claude, "projects", cwd.replace(/[^A-Za-z0-9]/g, "-"));
 const line = (text: string, cwd: string, branch: string) => `${JSON.stringify({ type: "user", uuid: crypto.randomUUID(), cwd, gitBranch: branch, timestamp: "2026-12-01T10:00:00.000Z", message: { role: "user", content: text } })}\n`;
 const transcript = (id: string, cwd = repo) => path.join(project(cwd), `${id}.jsonl`);
+/** The one made for a Maalem session: under the id the agent resumed. */
+const copyFor = (s: { id: string; cwd: string }) => transcript(app.store.sessions.listSessions().find((r) => r.id === s.id)!.acp_session_id!, s.cwd);
 function outside(id: string, text: string, branch = "feat", cwd = repo) {
   mkdirSync(project(cwd), { recursive: true });
   writeFileSync(transcript(id, cwd), line(text, cwd, branch) + line("and more", cwd, branch));
@@ -161,12 +163,12 @@ describe("sessions kept from an agent's own history", () => {
     expect(s.events.map((e) => e.kind)).not.toContain("context_lost");
     expect(s.events.find((e) => e.kind === "adopted")!.data).toEqual({ agent: "claude-code", externalId: "s1", by: admin.user.id, reviewFrom: { api: git(repo, "rev-parse", "main").trim() } });
     expect(s.mounts[0]!.base).toBe(git(repo, "rev-parse", "feat").trim());
-    expect(readFileSync(transcript("s1", s.cwd), "utf8")).toContain("and more");
+    expect(readFileSync(copyFor(s), "utf8")).toContain("and more");
     expect(last(admin.got, "kept").list.find((k) => k.id === "s1")!.maalemSession).toBe(id);
 
     // the copy made for that session is not the original come back, and it is not what is shown of the kept one
-    appendFileSync(transcript("s1", s.cwd), line("said in Maalem", s.cwd, "maalem/x"));
-    const now = last(await admin.ask({ t: "history_list" }), "history").sessions.filter((x) => x.id === "s1");
+    appendFileSync(copyFor(s), line("said in Maalem", s.cwd, "maalem/x"));
+    const now = last(await admin.ask({ t: "history_list" }), "history").sessions.filter((x) => x.id === "s1" || x.copyOf === "s1");
     expect(now).toEqual([expect.objectContaining({ gone: true, kept: true, maalemSession: id, repoId, branch: "feat", updatedAt: listed.updatedAt })]);
     expect(last(await admin.ask({ t: "history_open", ref: "o", id: "s1" }), "history_open").view!.events).toHaveLength(2);
 
@@ -264,11 +266,14 @@ describe("sessions kept from an agent's own history", () => {
     const s = await Session.create(repos, app.store, app.sessionServices, undefined, admin.user.id, w, "claude-code", undefined, undefined, { id: "s5" });
     app.track(s);
     expect(s.mounts).toHaveLength(2);
-    expect(existsSync(transcript("s5", s.cwd))).toBe(true);
+    expect(existsSync(copyFor(s))).toBe(true);
+    const left = async () => last(await admin.ask({ t: "history_list" }), "history").sessions.filter((x) => x.id === "s5" || x.copyOf === "s5");
+    expect(await left()).toMatchObject([{ id: "s5", maalemSession: s.id }]);
     rmSync(transcript("s5"));
-    expect(last(await admin.ask({ t: "history_list" }), "history").sessions.find((x) => x.id === "s5")).toMatchObject({ gone: true, maalemSession: s.id });
+    expect(await left()).toEqual([]); // it goes on in Maalem
     await s.close(true);
     app.sessions.delete(s.id);
+    expect(await left()).toMatchObject([{ gone: true, copyOf: "s5" }]); // what is left of it can still be brought back
   });
 
   test("a restart keeps the list, and takes what was added meanwhile, even when an agent that comes back never answers", async () => {

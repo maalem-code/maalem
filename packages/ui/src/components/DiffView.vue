@@ -120,7 +120,7 @@ async function goto(path: string) {
 }
 
 // the files whose surroundings were asked for: read then, and again when the agent changes them
-const needed = new Set<string>();
+const needed = reactive(new Set<string>());
 const key = (path: string) => `${store.selectedId}\0${path}`;
 function need(path: string) {
   if (!store.selectedId || needed.has(key(path))) return;
@@ -129,6 +129,7 @@ function need(path: string) {
 }
 watch(state, () => { for (const f of files.value) if (needed.has(key(f.path))) store.loadSessionFile(store.selectedId!, f.path); });
 const contentOf = (path: string) => {
+  if (!needed.has(key(path))) return undefined; // what was read for another view may be out of date: asked for again
   const c = store.selectedId ? store.sessionFile(store.selectedId, path) : null;
   return c ? (c.binary || c.truncated ? "" : c.content) : undefined; // "": too large to unfold
 };

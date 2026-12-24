@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ChevronsUpDown, GitBranch, History, Link2, Play, ShieldCheck, SquareTerminal, Swords } from "@lucide/vue";
 import { ChevronLeft } from "@lucide/vue";
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch, nextTick } from "vue";
 
 import LoginView from "@/components/LoginView.vue";
 import RelayDaemons from "@/components/RelayDaemons.vue";
@@ -74,15 +74,17 @@ watch(
 );
 const startOpen = sidebarOpen.value; // a bar left hidden starts hidden
 const panelShown = computed(() => sidebarOpen.value && panelFits(store.view.kind));
-watch(panelShown, (open) => {
+function syncPanel() {
   // already in that state when the panel itself was dragged shut or open
   try {
-    if (open) side.value?.expand();
+    if (panelShown.value) side.value?.expand();
     else side.value?.collapse();
   } catch {
     /* nothing to do */
   }
-});
+}
+watch(panelShown, syncPanel);
+watch(side, (p) => p && void nextTick(syncPanel)); // drawn again (a phone's width and back, another daemon): it starts from its first size
 const extView = computed(() => (store.view.kind === "ext" ? activityItems.value.find((i) => i.key === (store.view as { key: string }).key && i.view) : undefined));
 const onKey = (e: KeyboardEvent) => {
   // ⌘/Ctrl + 1…9: the n-th icon of the activity bar
@@ -167,7 +169,7 @@ onBeforeUnmount(() => removeEventListener("keydown", onKey));
     <ActivityBar />
     <ResizablePanelGroup direction="horizontal" class="min-w-0 flex-1">
       <ResizablePanel ref="side" class="window-start" collapsible :collapsed-size="0" :default-size="startOpen ? 24 : 0" :min-size="16" :max-size="40" @collapse="panelShown && (sidebarOpen = false)" @expand="sidebarOpen = true"><SessionSidebar /></ResizablePanel>
-      <ResizableHandle :with-handle="panelShown" :class="!panelShown && 'invisible w-0'" />
+      <ResizableHandle :with-handle="panelShown" :disabled="!panelShown" :class="!panelShown && 'invisible w-0'" />
       <ResizablePanel :default-size="76" :class="panelShown ? 'window-main' : 'window-start'">
         <component :is="extView.view" v-if="extView" :key="extView.key" :api="extView.api" />
         <SettingsView v-else-if="store.view.kind === 'settings'" />

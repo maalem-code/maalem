@@ -4,12 +4,13 @@ import PageShell from "./PageShell.vue";
 import type { ExternalSession, LinkKind } from "@maalem/protocol";
 import { LINK_KINDS } from "@maalem/protocol";
 import { Check, ChevronRight, Download, Link2, LoaderCircle, RefreshCw, Search } from "@lucide/vue";
-import { computed, onMounted, ref, watch } from "vue";
+import { computed, onMounted, ref, toRefs, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { toast } from "vue-sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { canRecover, filterSessions, fmtSize, fmtUsd, groupByProject, LINK_KEY, LINK_LABEL, LINK_LABEL_REVERSE, type ProjectGroup, totalCost, workspaceFor } from "@/lib/history";
+import { recovering } from "@/lib/explorerstate";
 import { ago } from "@/lib/sessionmeta";
 import { cn } from "@/lib/utils";
 import { useMaalem } from "@/stores/maalem";
@@ -19,8 +20,7 @@ const { t } = useI18n();
 const store = useMaalem();
 const AGENT = computed(() => store.historyAgent);
 const agentLabel = computed(() => store.agents.find((a) => a.id === AGENT.value)?.label ?? AGENT.value);
-const query = ref("");
-const period = ref("");
+const { query, period, picked, unfolded } = toRefs(recovering);
 const PERIODS = computed(() => [{ value: "", label: t("recover.anyTime") }, { value: "7", label: t("recover.lastDays", { count: 7 }) }, { value: "30", label: t("recover.lastDays", { count: 30 }) }]);
 const data = computed(() => store.externalSessions[AGENT.value]);
 const all = computed(() => data.value?.sessions ?? []);
@@ -32,7 +32,6 @@ onMounted(() => store.isAdmin && store.loadHistory(AGENT.value));
 watch(AGENT, (a) => { picked.value = new Set(); if (store.isAdmin) store.loadHistory(a); });
 
 // ---- which ones
-const picked = ref(new Set<string>());
 const chosen = computed(() => shown.value.filter((s) => picked.value.has(s.id) && canRecover(s))); // what a filter hides is not taken along unseen
 const toTake = (list: ExternalSession[]) => list.filter(canRecover);
 const stateOf = (list: ExternalSession[]) => { const l = toTake(list); const n = l.filter((s) => picked.value.has(s.id)).length; return { none: !l.length, all: !!l.length && n === l.length, some: n > 0 && n < l.length }; };
@@ -41,7 +40,6 @@ function pick(list: ExternalSession[], on: boolean) {
   for (const s of toTake(list)) if (on) next.add(s.id); else next.delete(s.id);
   picked.value = next;
 }
-const unfolded = ref(new Set<string>());
 const isOpen = (g: ProjectGroup) => unfolded.value.has(g.cwd) || !!query.value.trim() || groups.value.length === 1;
 const fold = (g: ProjectGroup) => { const n = new Set(unfolded.value); if (!n.delete(g.cwd)) n.add(g.cwd); unfolded.value = n; };
 

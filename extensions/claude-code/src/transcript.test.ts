@@ -29,6 +29,25 @@ describe("LiveTranscript", () => {
     expect(JSON.stringify(v.events[3]).length).toBeLessThan(5000);
   });
 
+  test("a prompt typed while the agent works, and one that begins with a tag of the person's own, are theirs", async () => {
+    const f = file("typed.jsonl", user("go") + line({ parentUuid: "x", type: "attachment", uuid: "q1", cwd: "/work/api", timestamp: at, attachment: { type: "queued_command", prompt: "stop: not that one" } })
+      + line({ type: "attachment", uuid: "q2", timestamp: at, attachment: { type: "queued_command", prompt: "<task-notification>done</task-notification>" } })
+      + user("<context>long</context> Make it safe") + user("<local-command-stdout>x</local-command-stdout>") + line({ type: "custom-title", customTitle: "Mine" }) + line({ type: "ai-title", aiTitle: "Its own" }));
+    const v = await new LiveTranscript(f).read();
+    expect(kinds(v.events)).toEqual(["user:go", "user:stop: not that one", "user:<context>long</context> Make it safe"]);
+    expect(v.title).toBe("Mine");
+  });
+
+  test("lines taken away, then longer ones written between two reads: read again from the start", async () => {
+    const f = file("shrink.jsonl", user("one") + user("taken back"));
+    const live = new LiveTranscript(f);
+    const { cursor } = await live.read();
+    writeFileSync(f, user("one") + user("something much longer than what was there before it was taken back"));
+    const v = await live.read(cursor);
+    expect(v.reset).toBe(true);
+    expect(kinds(v.events)).toEqual(["user:one", "user:something much longer than what was there before it was taken back"]);
+  });
+
   test("a second read gives only what was added, a half-written line waits", async () => {
     const f = file("b.jsonl", user("one"));
     const t = new LiveTranscript(f);

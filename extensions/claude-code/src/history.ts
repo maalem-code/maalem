@@ -1,16 +1,18 @@
 import { chmod, copyFile, mkdir, open, readdir, readFile, realpath, rename, rm, rmdir, stat, truncate, utimes } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
 import { constants, createReadStream, createWriteStream, existsSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
+import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { EXTERNAL_ID, type ExternalConversation, type ExternalSession } from "@maalem/protocol";
-import { eachLine, LiveTranscript } from "./transcript.js";
+import { eachLine, isRuntime, LiveTranscript } from "./transcript.js";
 
 /** Where Claude Code keeps its state (`CLAUDE_CONFIG_DIR` when set). */
 export const claudeDir = () => process.env.CLAUDE_CONFIG_DIR || path.join(homedir(), ".claude");
 
-/** Claude Code names a project's folder after its working directory: every character that is not a letter or a digit becomes "-". */
-export const projectDirName = (cwd: string) => cwd.replace(/[^A-Za-z0-9]/g, "-");
+/** Claude Code names a project's folder after its working directory: every character that is not a letter or a digit becomes "-" (an accent is one character, however the Mac's disk writes it). */
+export const projectDirName = (cwd: string) => (process.platform === "darwin" ? cwd.normalize("NFC") : cwd).replace(/[^A-Za-z0-9]/g, "-");
 
 const text = (v: unknown) => (typeof v === "string" && v ? v : undefined);
 const clip = (t: string, n: number) => (t.length > n ? `${t.slice(0, n - 1)}…` : t);
@@ -21,14 +23,16 @@ function textOf(message: unknown): string {
   const raw = typeof c === "string" ? c : Array.isArray(c) ? c.map((b) => (b && typeof b === "object" && (b as { type?: string }).type === "text" ? (text((b as { text?: unknown }).text) ?? "") : "")).join("\n") : "";
   return raw.trim();
 }
-/** CLI bookkeeping that is not something the person said (`<local-command-caveat>`, `<command-name>`…). */
-const isTagged = (t: string) => /^<[a-z-]+>/.test(t);
 
 interface Scan {
   cwd?: string;
   at?: string;
   branch?: string;
   title?: string;
+  /** The person gave the title: the agent's own do not replace it. */
+  named?: boolean;
+  /** Made by `prepare`, from the session of that id. */
+  copyOf?: string;
   firstPrompt?: string;
   firstTs?: number;
   cost?: number;
@@ -62,17 +66,24 @@ async function scanFile(file: string, key: string): Promise<Scan> {
   }
 }
 
+/** The first line of a copy made for a Maalem session. Claude Code passes over the kinds of line it does not know. */
+const COPY_OF = '{"type":"maalem-copy"';
+
 function scanLine(scan: Scan, line: string): void {
   if (!line) return;
   const b = /"gitBranch":"([^"\\]+)"/.exec(line.slice(-600)); // the branch it is on now, not the one it began on
   if (b && b[1] !== scan.branch) scan.branch = b[1]; // the same one again would only keep this line in memory
-  const c = /"cwd":("(?:[^"\\]|\\.)*")/.exec(line.slice(-2000));
-  if (c && !line.includes('"isSidechain":true')) scan.at = JSON.parse(c[1]!) as string;
+  // the last one: a tool may have been given a `cwd` of its own, before it on the line
+  const c = [...line.slice(-2000).matchAll(/"cwd":("(?:[^"\\]|\\.)*")/g)].pop();
+  if (c && !line.includes('"isSidechain":true')) try { scan.at = JSON.parse(c[1]!) as string; } catch {} // a damaged line costs that line only
   if (line.startsWith('{"type":"ai-title"') || line.startsWith('{"type":"custom-title"')) {
     try {
       const j = JSON.parse(line) as { aiTitle?: unknown; customTitle?: unknown };
-      scan.title = text(j.customTitle) ?? text(j.aiTitle) ?? scan.title;
+      if (text(j.customTitle)) [scan.title, scan.named] = [text(j.customTitle), true];
+      else if (!scan.named) scan.title = text(j.aiTitle) ?? scan.title;
     } catch {}
+  } else if (line.startsWith(COPY_OF)) {
+    try { scan.copyOf = text((JSON.parse(line) as { of?: unknown }).of); } catch {}
   } else if (line.startsWith('{"type":"cost-state"')) {
     try { scan.cost = Number((JSON.parse(line) as { totalCostUSD?: number }).totalCostUSD) || 0; } catch {}
   } else if (line.startsWith('{"type":"bridge-session"')) {
@@ -85,7 +96,7 @@ function scanLine(scan: Scan, line: string): void {
       if (scan.firstTs === undefined && text(j.timestamp)) scan.firstTs = Date.parse(text(j.timestamp)!) || undefined;
       if (j.type === "user" && scan.firstPrompt === undefined) {
         const t = textOf(j.message);
-        if (t && !isTagged(t)) scan.firstPrompt = clip(t.replace(/\s+/g, " "), 160);
+        if (t && !isRuntime(t)) scan.firstPrompt = clip(t.replace(/\s+/g, " "), 160);
       }
     } catch {}
   }
@@ -98,8 +109,8 @@ function scanLine(scan: Scan, line: string): void {
 const isOurs = (dir: string) => /--maalem-worktrees-|-sessions-[0-9a-f]{8}$/.test(dir);
 
 /**
- * The files that hold a session, by id. Importing copies the transcript under the same id, and the copy stays after the Maalem session is
- * deleted: the original is the one in the folder of the directory the session began in (a copy tells the same beginning, elsewhere), or, when
+ * The files that hold a session, by id. A copy made for a Maalem session has an id of its own and says what it was made from; it is left out
+ * while that one is there. Earlier versions copied under the same id, and the copy stays after the Maalem session is deleted: the original is the one in the folder of the directory the session began in (a copy tells the same beginning, elsewhere), or, when
  * that folder has another name than expected (a link in the path), one that is not where Maalem puts its copies.
  */
 async function originals(root: string, only?: string, since = 0): Promise<Map<string, Found>> {
@@ -124,9 +135,11 @@ async function originals(root: string, only?: string, since = 0): Promise<Map<st
       if (!scan) continue;
       // one that holds no conversation is nobody's original
       const rank = !scan.cwd ? 0 : projectDirName(scan.cwd) === f.dir ? 3 : isOurs(f.dir) ? 1 : 2;
-      if (!best || rank > best.rank) best = { file: f.file, mtime: f.mtime, size: f.size, scan, original: rank > 1, rank };
+      if (!best || rank > best.rank) best = { file: f.file, mtime: f.mtime, size: f.size, scan, original: rank > 1 && !scan.copyOf, rank };
       if (rank === 3) break;
     }
+    const from = best?.scan.copyOf;
+    if (!only && from && found.get(from)?.some((f) => !isOurs(f.dir))) continue;
     if (best && best.mtime >= since) out.set(id, best);
   }
   return out;
@@ -161,6 +174,7 @@ function describe(id: string, f: Found): ExternalSession | undefined {
     size: f.size,
     ...(sc.cost ? { costUsd: sc.cost } : {}),
     ...(sc.remote ? { remote: true } : {}),
+    ...(sc.copyOf ? { copyOf: sc.copyOf } : {}),
   };
 }
 
@@ -221,6 +235,37 @@ async function copyTranscript(from: string, to: string, date: Date, accept?: (co
 }
 
 /**
+ * Writes the transcript `from` as session `to.id`. Claude Code looks a session up by its id in all its folders: under the same one, it could go
+ * on writing in the original, or no longer find it. Left out: the worktree of its own the session was in, where it would go back to work
+ * instead of the folder it is given.
+ */
+async function forkTranscript(from: { id: string; file: string }, to: { id: string; file: string }): Promise<void> {
+  const end = await completeSize(from.file);
+  if (!end) throw new Error("this session's transcript is empty");
+  const [was, is] = [from.id, to.id].map((id) => `"sessionId":${JSON.stringify(id)}`) as [string, string];
+  const lines = (b: Buffer) => b.toString("utf8").replaceAll(was, is).replace(/^\{"type":"worktree-state"[^\n]*\n/gm, "");
+  let held: Buffer[] = [Buffer.from(`${COPY_OF},"of":${JSON.stringify(from.id)}}\n`)];
+  const rewrite = new Transform({
+    transform(chunk: Buffer, _enc, done) {
+      const nl = chunk.lastIndexOf(10);
+      if (nl < 0) return held.push(chunk), done();
+      const whole = Buffer.concat([...held, chunk.subarray(0, nl + 1)]);
+      held = [Buffer.from(chunk.subarray(nl + 1))];
+      done(null, lines(whole));
+    },
+  });
+  const tmp = `${to.file}.tmp`;
+  try {
+    await pipeline(createReadStream(from.file, { end: end - 1, highWaterMark: 4 * 1024 * 1024 }), rewrite, createWriteStream(tmp, { mode: 0o600 }));
+    await flush(tmp);
+    await rename(tmp, to.file);
+  } catch (e) {
+    await rm(tmp, { force: true }).catch(() => {});
+    throw e;
+  }
+}
+
+/**
  * Brings the copy `to` up to `from`: only what was added when the original grew, all of it when it was written anew. A new version takes the
  * place of the copy only once it is known to hold a conversation; when it holds less, the former copy stays beside it (`before-<date>.jsonl`),
  * for a person to find: what is read and resumed is always the last state the agent had.
@@ -257,7 +302,7 @@ const GONE = "that Claude Code session no longer exists on this machine";
 
 /**
  * Claude Code's own session history, read from its folder. Read-only, except `prepare` (and `discard`), which writes a copy for the new
- * session, and `restore`, which puts back a transcript that is gone.
+ * session under an id of its own, and `restore`, which puts back a transcript that is gone.
  */
 export function claudeHistory(root: () => string = claudeDir) {
   const live = new Map<string, LiveTranscript>();
@@ -302,10 +347,12 @@ export function claudeHistory(root: () => string = claudeDir) {
       // Claude Code looks a session up in the folder of the working directory it is resumed in: give the new one a copy, never move the original.
       const dir = path.join(root(), "projects", projectDirName(await realpath(cwd)));
       await mkdir(dir, { recursive: true });
-      const to = path.join(dir, `${id}.jsonl`);
-      // dated now: Claude Code deletes the transcripts nothing was written to for a while, and this one is about to be used
-      if (to !== from.file) await copyTranscript(from.file, to, new Date());
-      return id;
+      const copy = randomUUID();
+      await forkTranscript({ id, file: from.file }, { id: copy, file: path.join(dir, `${copy}.jsonl`) }).catch(async (e) => {
+        await rmdir(dir).catch(() => {}); // only when nothing else is in it
+        throw e;
+      });
+      return copy;
     },
 
     async discard(id: string, cwd: string): Promise<void> {
@@ -351,12 +398,12 @@ export function claudeHistory(root: () => string = claudeDir) {
       const fh = await open(from.file, "r");
       try {
         await eachLine(fh, 0, (await fh.stat()).size, (line) => {
-          if (!line.startsWith('{"type":"user"') && !line.startsWith('{"type":"assistant"')) return;
+          if (!line.includes('"type":"user"') && !line.includes('"type":"assistant"')) return;
           try {
-            const j = JSON.parse(line) as { type: string; isSidechain?: boolean; message?: unknown };
-            if (j.isSidechain) return;
+            const j = JSON.parse(line) as { type: string; isMeta?: boolean; isCompactSummary?: boolean; isSidechain?: boolean; message?: unknown };
+            if ((j.type !== "user" && j.type !== "assistant") || j.isSidechain || j.isMeta || j.isCompactSummary) return;
             const t = textOf(j.message);
-            if (t && !isTagged(t)) turns.push(`${j.type === "user" ? "Person" : "Agent"}: ${clip(t.replace(/\s+/g, " "), 700)}`);
+            if (t && !isRuntime(t)) turns.push(`${j.type === "user" ? "Person" : "Agent"}: ${clip(t.replace(/\s+/g, " "), 700)}`);
             if (turns.length > 6) turns.shift();
           } catch {}
         });

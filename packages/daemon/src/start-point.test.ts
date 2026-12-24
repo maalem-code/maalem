@@ -59,10 +59,10 @@ test("nothing is read from a commit that only looks like a branch", async () => 
 test("with the uncommitted work: only of checkouts the session used that are still there; the others start clean and are not looked at", async () => {
   writeFileSync(path.join(dir("web"), ".git/MERGE_HEAD"), `${web}\n`);
   const one = await startPoints(repos, { places: [dir("api-wt")], cwd: dir("api-wt"), branch: "wt" }, true);
-  expect([one.get("api"), one.get("web")]).toEqual([{ commit: worktree, checkout: dir("api-wt") }, { commit: web }]);
+  expect([one.get("api"), one.get("web")]).toEqual([{ commit: worktree, checkout: dir("api-wt"), used: true }, { commit: web, used: false }]);
   // its folder is gone: nobody's work is taken from the main folder in its place, and it starts where it was
   const gone = await startPoints(repos.slice(0, 1), { places: [dir("removed")], cwd: dir("removed"), branch: "feat" }, true);
-  expect(gone.get("api")).toEqual({ commit: feat });
+  expect(gone.get("api")).toEqual({ commit: feat, used: true });
   rmSync(path.join(dir("web"), ".git/MERGE_HEAD"));
 });
 test("a folder nobody can place: its branch counts for the only repository, not for each one that has such a branch", async () => {

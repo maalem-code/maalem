@@ -9,6 +9,8 @@ export interface StartPoint {
   commit: string;
   /** The checkout to take the uncommitted work from: one the session used, and that is still there. */
   checkout?: string;
+  /** The session worked in this repository, as far as one can tell: what its branch already holds is its own work. */
+  used: boolean;
 }
 
 /**
@@ -28,11 +30,11 @@ export async function startPoints(repos: RepoInfo[], past: Pick<ExternalConversa
     const checkout = used.get(r.id);
     if (carry && checkout) {
       await refuseUnfinished(checkout, r.name);
-      out.set(r.id, { commit: await commitOf(checkout, "HEAD"), checkout });
+      out.set(r.id, { commit: await commitOf(checkout, "HEAD"), checkout, used: true });
       continue;
     }
     const own = branch && wasIn(r) ? await commitOf(r.path, `refs/heads/${branch}`).catch(() => undefined) : undefined;
-    out.set(r.id, { commit: own ?? (await commitOf(checkout ?? r.path, "HEAD")) });
+    out.set(r.id, { commit: own ?? (await commitOf(checkout ?? r.path, "HEAD")), used: !past || !!checkout || !!own });
   }
   return out;
 }

@@ -37,11 +37,14 @@ describe("claude history", () => {
     const b = list.find((s) => s.id === "bbb")!;
     expect(b).toMatchObject({ cwd: "/work/front", title: "Fix the button", remote: true });
   });
-  test("prepare copies the transcript to the folder of the new working directory and leaves the original", async () => {
+  test("prepare copies the transcript under an id of its own, in the folder of the new working directory, and leaves the original", async () => {
     const cwd = mkdtempSync(path.join(tmpdir(), "maalem-cwd-"));
-    expect(await h.prepare("aaa", cwd)).toBe("aaa");
-    const copy = path.join(root, "projects", projectDirName(realpathSync(cwd)), "aaa.jsonl");
-    expect(readFileSync(copy, "utf8")).toBe(readFileSync(path.join(root, "projects", projectDirName("/work/api"), "aaa.jsonl"), "utf8"));
+    const original = readFileSync(path.join(root, "projects", projectDirName("/work/api"), "aaa.jsonl"), "utf8");
+    const id = await h.prepare("aaa", cwd);
+    expect(id).toMatch(/^[0-9a-f-]{36}$/);
+    const copy = readFileSync(path.join(root, "projects", projectDirName(realpathSync(cwd)), `${id}.jsonl`), "utf8");
+    expect(copy).toBe(`{"type":"maalem-copy","of":"aaa"}\n${original.replaceAll('"sessionId":"aaa"', `"sessionId":"${id}"`)}`);
+    expect((await h.list()).map((s) => s.id)).not.toContain(id); // not a second session while the one it was made from is there
     expect(existsSync(path.join(root, "projects", projectDirName("/work/api"), "aaa.jsonl"))).toBe(true);
     rmSync(cwd, { recursive: true });
   });
@@ -78,8 +81,34 @@ describe("claude history", () => {
     expect((await h.list()).filter((s) => s.id === "eee")).toHaveLength(1);
     expect(JSON.stringify((await h.open("eee")).events)).toContain("went on after the import");
     const cwd = mkdtempSync(path.join(tmpdir(), "maalem-cwd-"));
-    await h.prepare("eee", cwd);
-    expect(readFileSync(path.join(root, "projects", projectDirName(realpathSync(cwd)), "eee.jsonl"), "utf8")).toContain("went on after the import");
+    const id = await h.prepare("eee", cwd);
+    expect(readFileSync(path.join(root, "projects", projectDirName(realpathSync(cwd)), `${id}.jsonl`), "utf8")).toContain("went on after the import");
     rmSync(cwd, { recursive: true });
+  });
+  test("the copy does not go back to the worktree Claude Code had made for the session", async () => {
+    write("/work/wt", "fff", [user("start", { cwd: "/work/wt" }), { type: "worktree-state", worktreeSession: { worktreePath: "/work/wt/.claude/worktrees/x" } }, user("then", { cwd: "/work/wt" })]);
+    const cwd = mkdtempSync(path.join(tmpdir(), "maalem-cwd-"));
+    const id = await h.prepare("fff", cwd);
+    const copy = readFileSync(path.join(root, "projects", projectDirName(realpathSync(cwd)), `${id}.jsonl`), "utf8");
+    expect(copy).not.toContain("worktree-state");
+    expect(copy).toContain('"then"');
+    rmSync(cwd, { recursive: true });
+  });
+  test("lines as Claude Code writes them: the digest has the exchanges, a tool's folder is not the session's, a damaged line costs only itself", async () => {
+    const at = (l: object) => ({ parentUuid: null, ...l, cwd: "/work/real" });
+    write("/work/real", "ggg", [
+      at({ type: "user", message: { role: "user", content: "<context>big</context> Make it safe" }, timestamp: "2026-12-01T10:00:00.000Z" }),
+      at({ type: "assistant", message: { role: "assistant", content: [{ type: "text", text: "On it" }, { type: "tool_use", id: "t", name: "mcp__x", input: { cwd: "/elsewhere" } }] } }),
+      { type: "custom-title", customTitle: "Mine" },
+      { type: "ai-title", aiTitle: "The agent's" },
+    ]);
+    const file = path.join(root, "projects", projectDirName("/work/real"), "ggg.jsonl");
+    writeFileSync(file, `${readFileSync(file, "utf8")}{"type":"user","cwd":"/broken\\x","message":\n`);
+    const s = (await h.list()).find((x) => x.id === "ggg")!;
+    expect(s).toMatchObject({ cwd: "/work/real", title: "Mine", firstPrompt: "<context>big</context> Make it safe" });
+    expect(s.at).toBeUndefined();
+    const d = await h.digest("ggg");
+    expect(d).toContain("Person: <context>big</context> Make it safe");
+    expect(d).toContain("Agent: On it");
   });
 });

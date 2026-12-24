@@ -219,7 +219,7 @@ export class KeptSessions {
   /** Runs `job` when its turn comes: after the one that runs, `soon` before `later`. */
   private next<T>(line: (() => Promise<void>)[], job: () => Promise<T>): Promise<T> {
     return new Promise<T>((resolve, reject) => {
-      line.push(() => job().then(resolve, reject));
+      line.push(() => (async () => job())().then(resolve, reject)); // one that throws at once must not stop the line
       if (!this.running) void this.work();
     });
   }

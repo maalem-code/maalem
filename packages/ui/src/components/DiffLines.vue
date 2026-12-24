@@ -19,6 +19,8 @@ const unfolded = ref<Unfolded>({});
 watch(() => props.file.path, () => (unfolded.value = {}));
 const lines = computed(() => props.content?.split("\n"));
 const rows = computed(() => diffRows(props.file, lines.value, unfolded.value, props.all));
+const PAGE = 5000; // a lock file can change by tens of thousands of lines
+const limit = ref(PAGE);
 const unfold = (r: Extract<DiffRow, { kind: "gap" }>) => { if (r.up || r.down) unfolded.value = { ...unfolded.value, [r.id]: unfoldGap(r, unfolded.value[r.id]) }; };
 const marks = computed(() => changedParts(props.file.lines));
 const opened = computed(() => props.all || Object.keys(unfolded.value).length > 0);
@@ -26,7 +28,8 @@ watch([opened, () => props.content], ([on, content]) => { if (on && content === 
 // the unfolded lines take their colours from the whole file, read only then
 const whole = ref<ThemedToken[][] | null>(null);
 watch([opened, () => props.content], async ([on, content]) => {
-  if (!on || content === undefined) return void (whole.value = null);
+  whole.value = null; // the colours carry the text: never the old one
+  if (!on || content === undefined) return;
   const x = await tokenize(content, resolveLang(props.file.path));
   if (content === props.content) whole.value = x;
 }, { immediate: true });
@@ -41,7 +44,7 @@ const markStyle = (at?: number) => { const m = at === undefined ? undefined : ma
 <template>
   <div class="overflow-x-auto py-1 font-mono text-xs leading-5 [container-type:inline-size]" :style="{ tabSize: TAB }">
     <div class="min-w-max">
-      <template v-for="r in rows" :key="r.key">
+      <template v-for="r in rows.length > limit ? rows.slice(0, limit) : rows" :key="r.key">
         <button v-if="r.kind === 'gap'" type="button" :disabled="!r.up && !r.down" class="group/fold flex h-6 w-full items-center text-left text-muted-foreground/50 enabled:hover:text-foreground" :title="r.up || r.down ? t('diffLines.open') : undefined" @click="unfold(r)">
           <span class="w-14 shrink-0 px-3 text-right">⋯</span>
           <span class="sticky left-14 shrink-0 pl-2.5 pr-3 font-sans text-[0.6875rem]">{{ r.count === undefined ? t("diffLines.rest") : t("diffLines.hidden", { count: r.count }, r.count) }}</span>
@@ -57,5 +60,6 @@ const markStyle = (at?: number) => { const m = at === undefined ? undefined : ma
         </template>
       </template>
     </div>
+    <button v-if="rows.length > limit" type="button" class="sticky left-0 m-2 rounded border px-2 py-1 font-sans text-muted-foreground hover:bg-accent hover:text-foreground" @click="limit += PAGE">{{ t("artifacts.more") }}</button>
   </div>
 </template>

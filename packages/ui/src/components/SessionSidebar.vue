@@ -30,10 +30,10 @@ const reposList = ref<InstanceType<typeof SidebarRepos> | null>(null);
 const parts = computed<{ key: PanelPart; label: string; about: string }[]>(() => [
   // one repository is named, several are counted; open, the list under it says the rest
   lone.value
-    ? { key: "repos", label: t("explorer.repo"), about: [lone.value.name, loneChanges.value && t("explorer.changedShort", { count: loneChanges.value })].filter(Boolean).join(" · ") }
+    ? { key: "repos", label: t("explorer.repo"), about: [lone.value.name, loneChanges.value && t("explorer.changedShort", { count: loneChanges.value }, loneChanges.value)].filter(Boolean).join(" · ") }
     : { key: "repos", label: t("explorer.repoCount", { count: store.wsRepos.length }, store.wsRepos.length), about: part.value === "repos" ? "" : store.wsRepos.map((r) => r.name).join(", ") },
   { key: "sessions", label: t("sessionPicker.sessions"), about: part.value !== "sessions" && showFiles.value ? store.selected!.title : "" },
-  ...(showFiles.value ? [{ key: "files" as const, label: t("session.files"), about: changedCount.value ? t("explorer.changedShort", { count: changedCount.value }) : store.selected!.title }] : []),
+  ...(showFiles.value ? [{ key: "files" as const, label: t("session.files"), about: changedCount.value ? t("explorer.changedShort", { count: changedCount.value }, changedCount.value) : store.selected!.title }] : []),
 ]);
 const extPanel = computed(() => activityItems.value.find((i) => i.key === activePanel.value && i.panel));
 const title = computed(() => extPanel.value?.label ?? (isMobile.value && activePanel.value === "explorer" ? t("session.files") : undefined) ?? CORE_ITEMS.find((c) => c.key === activePanel.value)?.label ?? t("activity.sessions"));

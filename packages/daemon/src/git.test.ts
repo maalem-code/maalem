@@ -22,6 +22,20 @@ describe("diffAgainstBase", () => {
       await removeWorktree(wt);
     }
   });
+  test("a name with accents is written as it is, whatever the person's git settings: the page finds the file by it", async () => {
+    const repo = mkdtempSync(path.join(os.tmpdir(), "maalem-git-"));
+    const g = (...a: string[]) => execFileSync("git", ["-c", "user.email=t@t", "-c", "user.name=t", ...a], { cwd: repo });
+    g("init", "-q");
+    g("config", "diff.mnemonicPrefix", "true");
+    g("commit", "-q", "--allow-empty", "-m", "init");
+    const wt = await createWorktree(repo, "accents");
+    try {
+      writeFileSync(path.join(wt.dir, "démo.ts"), "a\n");
+      expect(await diffAgainstBase(wt)).toContain("diff --git a/démo.ts b/démo.ts");
+    } finally {
+      await removeWorktree(wt);
+    }
+  });
 });
 
 describe("createWorktree", () => {

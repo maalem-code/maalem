@@ -179,14 +179,14 @@ export class Session {
     const from = adopt?.carry ? [...starts!.values()].flatMap((p) => p.checkout ?? []) : [];
     if (from.length) await refuseTooLarge(from, multi ? store.dataDir : path.dirname(repos[0]!.path), services.freeBytes);
     let preparedIn: string | undefined;
+    let acpSessionId: string | null = null;
     const undo = async () => {
-      if (preparedIn) await history?.discard?.(adopt!.id, preparedIn).catch((e) => console.warn(`[${id}] what was prepared for the agent is left behind: ${errMsg(e)}`));
+      if (preparedIn && acpSessionId) await history?.discard?.(acpSessionId, preparedIn).catch((e) => console.warn(`[${id}] what was prepared for the agent is left behind: ${errMsg(e)}`));
       for (const m of made) await removeWorktree(m).catch(() => {});
       await rmdir(sessionDir).catch(() => {});
     };
     let carried = 0;
     const left: string[] = [];
-    let acpSessionId: string | null = null;
     try {
       for (const r of repos) {
         const start = starts?.get(r.id);
@@ -195,8 +195,10 @@ export class Session {
         if (!adopt || !start) continue;
         // an adopted session comes with work its branch already holds: its review starts where the branch left the default one. Only the
         // review: what there is to deliver is still counted from the import (`base`)
-        const { base } = await baseOf(wt.dir);
-        if (base !== "HEAD" && base !== wt.base) reviewFrom[r.name] = base;
+        if (start.used) {
+          const { base } = await baseOf(wt.dir);
+          if (base !== "HEAD" && base !== wt.base) reviewFrom[r.name] = base;
+        }
         if (!start.checkout) continue;
         const moved = await carryPending(start.checkout, wt.dir);
         if ((await commitOf(start.checkout, "HEAD")) !== start.commit) throw new Error(`${start.checkout} moved to another commit while its work was copied: try again`);
@@ -247,7 +249,7 @@ export class Session {
       s.readFrom(reviewFrom);
       if (past?.events.length) s.emit("imported", { entries: past.events, earlier: past.earlier });
       if (past?.title) s.setTitle(past.title, "agent");
-      if (adopt.carry && !carried && !left.length) s.emit("error", { message: from.length ? `there was no uncommitted work to bring along in ${from.join(", ")}` : "its uncommitted work could not be brought along: the folder it worked in is gone, or is not in these repositories" });
+      if (adopt.carry && !carried && !left.length) s.emit("error", { message: from.length ? `there was no uncommitted work to bring along in ${from.join(", ")} (what a submodule has is never copied)` : "its uncommitted work could not be brought along: the folder it worked in is gone, or is not in these repositories" });
       if (left.length) s.emit("error", { message: `not everything uncommitted was copied (a repository inside the repository, or a file git no longer follows): ${left.slice(0, 20).join(", ")}${left.length > 20 ? ` and ${left.length - 20} more` : ""}` });
     }
     s.emit("worktree", { cwd: s.cwd, mounts: s.mounts.map((m) => ({ name: m.name, dir: m.dir, branch: m.branch, base: m.base })) });

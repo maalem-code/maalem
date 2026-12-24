@@ -21,7 +21,11 @@ export function gitPlace(folder: string, home = os.homedir()): GitPlace | undefi
   if (!path.isAbsolute(folder)) return undefined;
   try {
     let dir = folder;
-    while (!existsSync(dir)) dir = path.dirname(dir);
+    while (!existsSync(dir)) {
+      const up = path.dirname(dir);
+      if (up === dir) return undefined; // a drive that is not there (Windows)
+      dir = up;
+    }
     dir = realpathSync(dir);
     for (; ; dir = path.dirname(dir)) {
       const dot = path.join(dir, ".git");

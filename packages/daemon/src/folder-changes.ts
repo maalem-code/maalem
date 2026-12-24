@@ -1,12 +1,17 @@
 import { createHash } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
 import { realpath } from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import type { FolderChange, FolderChanges } from "@maalem/protocol";
 import { git } from "./git.js";
 
-/** Reads only: no lock on somebody else's index. */
-const plain = (dir: string, args: string[], env: Record<string, string> = {}) => git(dir, ["--no-optional-locks", "-c", "core.fsmonitor=false", ...args], { GIT_LITERAL_PATHSPECS: "1", ...env });
+/**
+ * Reads only: no lock on somebody else's index, and nothing its configuration names is run. That includes fetching an object that is missing
+ * (`remote.<name>.uploadpack` is a command), and a bare repository hidden among the files of another one, whose configuration comes with a clone.
+ */
+const SAFE = ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "safe.bareRepository=explicit", "-c", "core.hooksPath=/dev/null", "-c", "core.quotePath=false", "-c", "diff.noprefix=false", "-c", "diff.mnemonicPrefix=false"];
+const plain = (dir: string, args: string[], env: Record<string, string> = {}) => git(dir, [...SAFE, ...args], { GIT_LITERAL_PATHSPECS: "1", GIT_NO_LAZY_FETCH: "1", GIT_ALLOW_PROTOCOL: "none", ...env });
 
 /**
  * A repository's configuration can name programs that git runs on the files it compares (`filter.<name>.clean`, `.process`), and no
@@ -22,10 +27,17 @@ async function withoutFilters(dir: string): Promise<Record<string, string>> {
 }
 /** Runs git on a folder that is only looked at: no lock, no program of its configuration. */
 export const read = async (dir: string, args: string[]) => plain(dir, args, args[0] === "diff" ? await withoutFilters(dir) : {});
-const DIFF = ["diff", "--no-ext-diff", "--no-textconv", "--no-color", "--no-renames", "--ignore-submodules=dirty"];
+const DIFF = ["diff", "--no-ext-diff", "--no-textconv", "--no-color", "--no-renames", "--submodule=short", "--ignore-submodules=dirty"];
 const MAX_FILES = 2000;
 const MAX_DIFF = 1_000_000;
 const lines = (z: string) => z.split("\0").filter(Boolean);
+/** `--name-status -z`: path -> what happened to it. */
+const statuses = (z: string) => {
+  const l = lines(z);
+  const out = new Map<string, "A" | "D" | "M">();
+  for (let i = 0; i + 1 < l.length; i += 2) out.set(l[i + 1]!, l[i] === "A" || l[i] === "D" ? (l[i] as "A" | "D") : "M");
+  return out;
+};
 
 export interface Folder { id: string; name: string; dir: string }
 
@@ -77,24 +89,28 @@ export async function folderChanges(f: Folder): Promise<FolderChanges> {
     const { base, against } = await baseOf(f.dir);
     const [branch, status, stat, pending, untracked, ahead] = await Promise.all([
       read(f.dir, ["branch", "--show-current"]).then((s) => s.trim()),
-      read(f.dir, [...DIFF, "--name-status", "-z", base]).then(lines),
+      read(f.dir, [...DIFF, "--name-status", "-z", base]).then(statuses),
       read(f.dir, [...DIFF, "--numstat", "-z", base]).then(lines),
-      read(f.dir, [...DIFF, "--name-only", "-z", "HEAD"]).then((z) => new Set(lines(z))),
+      read(f.dir, [...DIFF, "--name-status", "-z", "HEAD"]).then(statuses),
       read(f.dir, ["ls-files", "-o", "--exclude-standard", "-z"]).then(lines),
       read(f.dir, ["rev-list", "--count", `${base}..HEAD`]).then(Number),
     ]);
     const counts = new Map(stat.map((l) => { const [a, d, ...p] = l.split("\t"); return [p.join("\t"), [Number(a) || 0, Number(d) || 0] as const]; }));
-    const files: FolderChange[] = [];
-    for (let i = 0; i + 1 < status.length; i += 2) {
-      const p = status[i + 1]!;
+    const files: FolderChange[] = [...status].map(([p, st]) => {
       const [adds, dels] = counts.get(p) ?? [0, 0];
-      files.push({ path: p, status: status[i] === "A" || status[i] === "D" ? (status[i] as "A" | "D") : "M", adds, dels, pending: pending.has(p) });
-    }
-    for (const p of untracked) files.push({ path: p, status: "A", pending: true });
-    files.sort((a, b) => a.path.localeCompare(b.path));
+      return { path: p, status: st, adds, dels, pending: pending.has(p) };
+    });
+    const fresh = new Set(untracked);
+    for (const p of untracked) if (!status.has(p)) files.push({ path: p, status: "A", pending: true });
+    // back to what it was before the branch, but not committed: no change since the base, and still work that can be lost
+    const undone: FolderChange[] = [...pending].filter(([p]) => !status.has(p) && !fresh.has(p)).map(([p, st]) => ({ path: p, status: st, pending: true }));
+    const byPath = (a: FolderChange, b: FolderChange) => a.path.localeCompare(b.path);
     const behind = against ? Number(await read(f.dir, ["rev-list", "--count", `HEAD..${against}`])) : 0;
     if (against && behind) await markOnMain(f.dir, against, files.filter((x) => x.pending));
-    return { id: f.id, name: f.name, dir: f.dir, ...(isWorktree(f.dir) ? { worktree: true } : {}), ...(branch ? { branch } : {}), ...(against ? { against } : {}), behind, ahead, total: files.length, files: files.slice(0, MAX_FILES) };
+    files.push(...undone);
+    // cut: what is not committed goes first, it is what one can lose
+    const sent = files.sort((a, b) => Number(b.pending) - Number(a.pending) || byPath(a, b)).slice(0, MAX_FILES).sort(byPath);
+    return { id: f.id, name: f.name, dir: f.dir, ...(isWorktree(f.dir) ? { worktree: true } : {}), ...(branch ? { branch } : {}), ...(against ? { against } : {}), behind, ahead, total: files.length, files: sent };
   } catch (e) {
     return { id: f.id, name: f.name, dir: f.dir, ahead: 0, behind: 0, total: 0, files: [], error: e instanceof Error ? e.message.split("\n")[0]! : String(e) };
   }
@@ -112,9 +128,11 @@ export async function pendingPaths(top: string): Promise<{ gone: string[]; there
 /** The diff of one file of a checkout, against the same commit as `folderChanges`, or only what is not committed. */
 export async function folderDiff(dir: string, rel: string, uncommitted = false): Promise<string> {
   const abs = path.resolve(dir, rel);
-  if (!abs.startsWith(dir + path.sep)) throw new Error(`path outside the folder: ${rel}`);
+  if (!abs.startsWith(path.resolve(dir) + path.sep)) // git writes C:/ where Windows writes C:\
+    throw new Error(`path outside the folder: ${rel}`);
   const base = uncommitted ? "HEAD" : (await baseOf(dir)).base;
   let out = await read(dir, [...DIFF, base, "--", rel]);
+  if (!out) out = await read(dir, [...DIFF, "HEAD", "--", rel]).catch(() => ""); // undone, not committed
   if (!out && (await read(dir, ["ls-files", "-o", "--exclude-standard", "-z", "--", rel]))) {
     // a new file git does not know yet; `--no-index` exits with 1 when there is a difference
     out = await read(dir, [...DIFF, "--no-index", "--", "/dev/null", rel]).catch((e: { code?: number; stdout?: string }) => { if (e.code === 1) return e.stdout ?? ""; throw e; });
@@ -124,10 +142,14 @@ export async function folderDiff(dir: string, rel: string, uncommitted = false):
 
 /** Is this folder (or the checkout it is in) a linked worktree? Its `.git` is then a file that points to the repository; a submodule's points into `modules/`. */
 export function isWorktree(dir: string): boolean {
-  for (let d = dir; ; d = path.dirname(d)) {
-    const st = statSync(path.join(d, ".git"), { throwIfNoEntry: false });
-    if (st) return st.isFile() && st.size < 10_000 && /[\\/]worktrees[\\/][^\\/]+\s*$/.test(readFileSync(path.join(d, ".git"), "utf8"));
-    if (path.dirname(d) === d) return false;
+  try {
+    for (let d = dir; ; d = path.dirname(d)) {
+      const st = statSync(path.join(d, ".git"), { throwIfNoEntry: false });
+      if (st) return st.isFile() && st.size < 10_000 && /[\\/]worktrees[\\/][^\\/]+\s*$/.test(readFileSync(path.join(d, ".git"), "utf8"));
+      if (path.dirname(d) === d) return false;
+    }
+  } catch {
+    return false; // not readable, or a file by now: one odd folder must not cost the whole list
   }
 }
 
@@ -137,11 +159,11 @@ const commonDir = async (dir: string) => realpath(path.resolve(dir, (await read(
  * The folders to show: the workspace's repositories, in its order. For a session, only the ones it worked in, given the folders it was
  * seen in (the latest last): its own worktree stands for the repository, and a repository the workspace does not have is shown too.
  */
-export async function foldersFor(repos: { id: string; name: string; path: string }[], places?: string[]): Promise<Folder[]> {
+export async function foldersFor(repos: { id: string; name: string; path: string }[], places?: string[], home = os.homedir()): Promise<Folder[]> {
   const all = repos.map((r) => ({ id: r.id, name: r.name, dir: r.path }));
   if (!places) return all;
   const tops = new Map<string, string>(); // repository -> the checkout used last
-  const found = await Promise.all(places.map((p) => read(p, ["rev-parse", "--show-toplevel"]).then((s) => s.trim(), () => "")));
+  const found = await Promise.all(places.map((p) => read(p, ["rev-parse", "--show-toplevel"]).then((s) => s.trim() && path.resolve(s.trim()), () => "")));
   for (const top of new Set(found.filter(Boolean).reverse())) {
     const id = await commonDir(top);
     if (!tops.has(id)) tops.set(id, top);
@@ -154,5 +176,7 @@ export async function foldersFor(repos: { id: string; name: string; path: string
     tops.delete(id);
     mine.push({ ...f, dir: top });
   }
-  return [...mine, ...[...tops.values()].map((dir) => ({ id: `dir:${createHash("sha256").update(dir).digest("hex").slice(0, 16)}`, name: path.basename(dir), dir }))];
+  // the home folder is nobody's project (some keep their settings in git): everything in it would be a new file
+  const homeDir = await realpath(home).catch(() => home);
+  return [...mine, ...[...tops.values()].filter((dir) => dir !== homeDir).map((dir) => ({ id: `dir:${createHash("sha256").update(dir).digest("hex").slice(0, 16)}`, name: path.basename(dir), dir }))];
 }

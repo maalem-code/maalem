@@ -61,7 +61,7 @@ export function diffAgainstBase(wt: Worktree): Promise<string> {
     // Intent-to-add makes untracked files show up in `git diff`.
     // (the lock can still be held for a moment by another git command: try again before giving up on the new files)
     await git(wt.dir, ["add", "-N", "."]).catch(() => new Promise((r) => setTimeout(r, 60)).then(() => git(wt.dir, ["add", "-N", "."])).catch(() => {}));
-    return git(wt.dir, ["--no-optional-locks", "diff", "--no-color", wt.base]);
+    return git(wt.dir, ["--no-optional-locks", "-c", "core.quotePath=false", "-c", "diff.noprefix=false", "-c", "diff.mnemonicPrefix=false", "diff", "--no-color", wt.base]);
   };
   const next = (diffing.get(wt.dir) ?? Promise.resolve()).then(run, run);
   const tail = next.catch(() => {});

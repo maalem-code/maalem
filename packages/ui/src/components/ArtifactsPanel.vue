@@ -24,7 +24,7 @@ watch(
 );
 const files = computed(() => viewableFiles(store.selectedId ? (store.changedFiles[store.selectedId] ?? {}) : {}));
 const calls = computed(() => imageCalls(store.transcript).reverse());
-const open = (path: string) => store.selectedId && editor.openSessionFile(store.selectedId, path);
+const open = (path: string) => store.selectedId && editor.openDocument(store.selectedId, path);
 </script>
 
 <template>

@@ -51,8 +51,15 @@ export const useEditor = defineStore("editor", () => {
     if (line) reveal.value = { scope: "repo", owner: repoId, path, line, n: ++revealCount };
     else forget("repo", repoId, path);
   };
+  /** A document to show as it reads rather than its changes: opened from the list of documents. */
+  const reading = ref<{ owner: string; path: string } | null>(null);
+  const openDocument = (sessionId: string, path: string) => {
+    openSessionFile(sessionId, path);
+    reading.value = { owner: sessionId, path };
+  };
   const openSessionFile = (sessionId: string, path: string, line?: number) => {
     mobileDetail.value = true;
+    reading.value = null;
     open({ kind: "file", scope: "session", owner: sessionId, path });
     if (line) reveal.value = { scope: "session", owner: sessionId, path, line, n: ++revealCount };
     else forget("session", sessionId, path);
@@ -66,6 +73,8 @@ export const useEditor = defineStore("editor", () => {
     reveal,
     openRepoFile,
     openSessionFile,
+    reading,
+    openDocument,
     activate: (g: string, t: string) => L.activate(state.value, g, t),
     close: (t: string) => L.closeTab(state.value, t),
     closeOthers: (t: string) => L.closeOthers(state.value, t),

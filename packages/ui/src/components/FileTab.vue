@@ -58,6 +58,7 @@ const all = ref(false);
 const renders = computed(() => /\.(md|markdown|html?|svg)$/i.test(props.path));
 const rendered = ref(false);
 watch(() => [props.scope, props.owner, props.path], () => (all.value = rendered.value = false));
+watch(() => editor.reading, (r) => { if (r && props.scope === "session" && r.owner === props.owner && r.path === props.path) rendered.value = true; }, { immediate: true });
 const content = computed(() => { const f = file.value as { content?: string; truncated?: boolean; binary?: boolean }; return f.truncated || f.binary ? "" : f.content; }); // "": it can be read no further, the folds stay closed
 // a search result points at a line of the file, which may not have changed: the file itself then
 // (nor for a change without lines: renamed, emptied, binary)

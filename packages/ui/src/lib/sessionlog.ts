@@ -26,7 +26,8 @@ export function createSessionLog() {
   function replay(session: string, list: SessionEvent[]): number {
     const fresh = list.filter((e) => e.seq > (cursors[session] ?? 0));
     if (!fresh.length) return 0;
-    (events[session] ??= []).push(...fresh.map((e) => markRaw(e)));
+    const all = (events[session] ??= []);
+    for (const e of fresh) all.push(markRaw(e)); // one by one: too many arguments for one call in a very long session
     cursors[session] = fresh[fresh.length - 1]!.seq;
     const end = [...fresh].reverse().find((e) => e.kind === "turn_end");
     if (end) lastTurnEnd[session] = end.ts;

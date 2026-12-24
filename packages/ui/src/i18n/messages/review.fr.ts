@@ -12,7 +12,7 @@ export const reviewFr = {
     addRepoLine: "Ajouter un dépôt",
     worktree: "Worktree | Worktrees",
     worktreeTitle: "Une copie séparée du dépôt, sur sa propre branche.",
-    changedShort: "{count} modifiés",
+    changedShort: "{count} modifié | {count} modifiés",
     repoCount: "{count} dépôt | {count} dépôts",
     originals: "Les dossiers de votre machine. Les sessions travaillent sur des copies.",
     changes: "Changements",
