@@ -6,6 +6,7 @@ import { ClientMessage, isAdminRole, PROTOCOL_VERSION, errorCode, type UserInfo 
 import { WebSocketServer, type WebSocket } from "ws";
 import { LoginLimiter, sessionCookie, tokenOf } from "./auth.js";
 import { createApp } from "./app.js";
+import { NEWER_DATA_EXIT, NewerDataError } from "./store/migrations.js";
 import { handlers, type Call } from "./handlers/index.js";
 import { json, readBody, sameOrigin as sameOriginOf, serveStatic as serveStaticIn } from "./http-utils.js";
 import { serveMcp } from "./mcp.js";
@@ -22,7 +23,11 @@ const DEFAULT_REPO = process.argv.find((a) => a.startsWith("--repo="))?.slice(7)
 const EXTRA_ORIGINS = (process.env.MAALEM_ALLOWED_ORIGINS ?? "").split(",").filter(Boolean);
 
 // State and the operations on it live in app.ts; what each message does lives in handlers/; this file is the network.
-const app = await createApp({ port: PORT, defaultRepo: DEFAULT_REPO });
+const app = await createApp({ port: PORT, defaultRepo: DEFAULT_REPO }).catch((e) => {
+  if (!(e instanceof NewerDataError)) throw e;
+  console.error(`maalem: ${e.message}`);
+  process.exit(NEWER_DATA_EXIT);
+});
 const { store, clients, who, extHost, send } = app;
 const limiter = new LoginLimiter();
 const settingSchema = app.settingSchema;
