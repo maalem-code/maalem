@@ -8,6 +8,7 @@ import { RtcSocket } from "@/lib/rtcsocket";
 import { routeOfAddress, type Route } from "@/lib/route";
 import { adoptDaemonUi, releasePin, type DaemonFile } from "@/lib/uiadopt";
 import { createBrowse } from "./slices/browse";
+import type { WebReply } from "@/lib/webproxy";
 import { createGovernance } from "./slices/governance";
 import { createRelay } from "./slices/relay";
 import { createReview } from "./slices/review";
@@ -41,6 +42,9 @@ export const useMaalem = defineStore("maalem", () => {
   // each session's event log, its replay cursor and when its last turn ended (lib/sessionlog.ts)
   // answers that arrive later as separate messages (agent test, clone, search, API request): lib/rpc.ts
   const rpc = createRpc();
+  const webListeners = new Set<(m: WebReply) => void>();
+  /** The hosted service's preview origin, when this page is served by it: the Web preview then works from anywhere. */
+  const previewOrigin = ref<string>();
   const log = createSessionLog();
   const { events, lastTurnEnd, cursors } = log;
   const diffs = ref<Record<string, { mount: string; diff: string; status: string }[]>>({});
@@ -188,6 +192,10 @@ export const useMaalem = defineStore("maalem", () => {
       case "files":
         files.value[msg.session] = msg.files;
         changedFiles.value[msg.session] = msg.changed ?? {};
+        break;
+      case "web_response":
+      case "web_ws":
+        for (const on of webListeners) on(msg);
         break;
       case "file":
         fileContent.value[fileKey(msg.session, msg.path)] = { content: msg.content, truncated: msg.truncated, binary: msg.binary, ...(msg.mime ? { mime: msg.mime } : {}) };
@@ -484,7 +492,8 @@ export const useMaalem = defineStore("maalem", () => {
   }
   async function init() {
     // served by the hosted service: the person is already signed in there, and picks a daemon
-    const asked = await fetch("/api/me").then((r) => (r.ok ? r.json() : undefined), () => undefined) as { relay?: boolean; user?: RelayUserInfo } | undefined;
+    const asked = await fetch("/api/me").then((r) => (r.ok ? r.json() : undefined), () => undefined) as { relay?: boolean; user?: RelayUserInfo; preview?: string } | undefined;
+    previewOrigin.value = asked?.relay ? asked.preview : undefined;
     if (asked?.relay && asked.user) return initRelay(asked.user);
     // A link printed by the daemon carries the token in the fragment: use it, then remove it from the address bar and history.
     const frag = new URLSearchParams(location.hash.slice(1)).get("token");
@@ -601,6 +610,11 @@ export const useMaalem = defineStore("maalem", () => {
   function prompt(text: string) {
     if (selectedId.value) send({ t: "prompt", session: selectedId.value, text });
   }
+  /** The remote Web preview listens to the daemon's answers to its requests. */
+  function listenWeb(on: (m: WebReply) => void) {
+    webListeners.add(on);
+    return () => webListeners.delete(on);
+  }
   function decide(permissionId: string, optionId: string | null) {
     if (selectedId.value) send({ t: "permission", session: selectedId.value, id: permissionId, optionId });
   }
@@ -620,5 +634,5 @@ export const useMaalem = defineStore("maalem", () => {
     if (selectedId.value) send({ t: "cancel", session: selectedId.value });
   }
 
-  return { toolImages, loadToolImages, openHandoff, openAttention, notificationOpened, creating, createdId, removeSession, route, remoteName, isRemote, agentLogin, incompatible, workspacesLoaded, links, renaming, renameSession, wsLinks, linksOf, externalSessions, loadHistory, addLink, deleteLink, linkContext, checkAgent, cloneRepo, search, showUsage, wsRecipes, addRecipe, deleteRecipe, startReview, proposedComments, send, keepRacer, raceOf, showRace, wsChecks, checkResults, requireChecks, gateFor, runChecks, addCheck, deleteCheck, wsRules, addRule, deleteRule, queue, cancelQueued, moveQueued, attention, markSeen, settingSchema, settingsApp, settingsUser, settingsWs, setting, setSetting, showSettings, extensions, agents, openWorkspaceWindow, meta, quota, fetchQuota, setConfig, workspaces, workspace, wsRepos, wsSessions, wsTasks, showWorkspace, openWorkspace, createWorkspace, renameWorkspace, deleteWorkspace, addWorkspaceRepo, removeWorkspaceRepo, dirListing, listDirs, repoFiles, refreshRepo, loadRepoFile, repoFile, loadSessionFile, sessionFile, previews, containerLogs, apiSpecs, scanPreview, dockerLogs, dockerAction, loadApi, apiRequest, changedFiles, historyAgent, auth, relay, relayLink, connectRelay, disconnectRelay, chooseDaemon, leaveDaemon, loginError, me, users, issued, login, logout, userName, isAdmin, teamAction, dismissIssued, delivery, inspectDelivery, setTaskOrder, deliver, handoffs, contracts, pendingHandoffs, decideHandoff, saveContract, sessionLabel, repos, tasks, view, showTask, addRepo, removeRepo, createTask, updateTask, deleteTask, setSessionTask, taskOf, connected, sessions, selectedId, selected, events, diffs, files, openPath, sessionComments, openComments, addComment, removeComment, setCommentStatus, sendReview, loadFiles, transcript, pendingTotal, init, select, refreshDiff, createSession, prompt, decide, cancel, resume };
+  return { previewOrigin, listenWeb, toolImages, loadToolImages, openHandoff, openAttention, notificationOpened, creating, createdId, removeSession, route, remoteName, isRemote, agentLogin, incompatible, workspacesLoaded, links, renaming, renameSession, wsLinks, linksOf, externalSessions, loadHistory, addLink, deleteLink, linkContext, checkAgent, cloneRepo, search, showUsage, wsRecipes, addRecipe, deleteRecipe, startReview, proposedComments, send, keepRacer, raceOf, showRace, wsChecks, checkResults, requireChecks, gateFor, runChecks, addCheck, deleteCheck, wsRules, addRule, deleteRule, queue, cancelQueued, moveQueued, attention, markSeen, settingSchema, settingsApp, settingsUser, settingsWs, setting, setSetting, showSettings, extensions, agents, openWorkspaceWindow, meta, quota, fetchQuota, setConfig, workspaces, workspace, wsRepos, wsSessions, wsTasks, showWorkspace, openWorkspace, createWorkspace, renameWorkspace, deleteWorkspace, addWorkspaceRepo, removeWorkspaceRepo, dirListing, listDirs, repoFiles, refreshRepo, loadRepoFile, repoFile, loadSessionFile, sessionFile, previews, containerLogs, apiSpecs, scanPreview, dockerLogs, dockerAction, loadApi, apiRequest, changedFiles, historyAgent, auth, relay, relayLink, connectRelay, disconnectRelay, chooseDaemon, leaveDaemon, loginError, me, users, issued, login, logout, userName, isAdmin, teamAction, dismissIssued, delivery, inspectDelivery, setTaskOrder, deliver, handoffs, contracts, pendingHandoffs, decideHandoff, saveContract, sessionLabel, repos, tasks, view, showTask, addRepo, removeRepo, createTask, updateTask, deleteTask, setSessionTask, taskOf, connected, sessions, selectedId, selected, events, diffs, files, openPath, sessionComments, openComments, addComment, removeComment, setCommentStatus, sendReview, loadFiles, transcript, pendingTotal, init, select, refreshDiff, createSession, prompt, decide, cancel, resume };
 });

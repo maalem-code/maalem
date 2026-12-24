@@ -3,3 +3,9 @@
 	encode zstd gzip
 	reverse_proxy relay:8080
 }
+
+# Where previewed apps run: a host of its own, so that their code shares no origin with the service.
+{$PREVIEW_DOMAIN} {
+	encode zstd gzip
+	reverse_proxy relay:8080
+}

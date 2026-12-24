@@ -76,7 +76,7 @@ const store = new MemoryStore();
 const stun = await startStunServer(0, "127.0.0.1");
 let relayBase = "";
 const relay = startRelayServer({
-  config: { port: RELAY_PORT, publicUrl: `http://127.0.0.1:${RELAY_PORT}`, uiDir: path.resolve(process.env.RELAY_UI ?? "packages/ui/dist"), github: { clientId: "c", clientSecret: "s" }, sessionSecret: "e2e-secret", mongoUri: undefined, mongoDb: undefined, ice: { stun: [`stun:127.0.0.1:${stun.port}`], relayFallback: false }, stunPort: 0 },
+  config: { port: RELAY_PORT, publicUrl: `http://127.0.0.1:${RELAY_PORT}`, previewUrl: `http://preview.localhost:${RELAY_PORT}`, uiDir: path.resolve(process.env.RELAY_UI ?? "packages/ui/dist"), github: { clientId: "c", clientSecret: "s" }, sessionSecret: "e2e-secret", mongoUri: undefined, mongoDb: undefined, ice: { stun: [`stun:127.0.0.1:${stun.port}`], relayFallback: false }, stunPort: 0 },
   store,
   github: new GithubOAuth({ clientId: "c", clientSecret: "s", authorizeUrl: `http://127.0.0.1:${gh.port}/authorize`, tokenUrl: `http://127.0.0.1:${gh.port}/token`, apiUrl: `http://127.0.0.1:${gh.port}` }),
 });
@@ -92,7 +92,7 @@ async function signIn(back = "/") {
 }
 
 // --- daemon ------------------------------------------------------------------------------
-const dataDir = path.join(root, "data");
+const dataDir = process.env.E2E_DATA ?? path.join(root, "data"); // a prepared data folder, to try things by hand with --hold
 const daemon: ChildProcess = spawn("bun", ["packages/daemon/src/main.ts"], { env: { ...process.env, PORT: String(DAEMON_PORT), MAALEM_DATA: dataDir, MAALEM_OWNER: "Lionel" }, stdio: ["ignore", "pipe", "pipe"] });
 daemon.stderr!.on("data", (d) => process.stderr.write(`  [daemon] ${d}`));
 let out = "";
@@ -112,6 +112,13 @@ try {
   log("== STUN");
   const reflex = await discoverReflexive("127.0.0.1", stun.port, 2000);
   check(reflex?.address === "127.0.0.1", "the STUN server tells a client its address", JSON.stringify(reflex));
+
+  log("== the preview origin is a host of its own with a few files and nothing else");
+  const asPreview = (p: string) => fetch(`${relayBase}${p}`, { headers: { host: `preview.localhost:${RELAY_PORT}` } });
+  const sw = await asPreview("/__maalem/sw.js");
+  check(sw.status === 200 && sw.headers.get("service-worker-allowed") === "/", "it serves the service worker");
+  check((await (await asPreview("/__maalem/shell.html")).text()).includes(`data-app="${relayBase}"`), "the frame only takes orders from the service's pages");
+  check((await asPreview("/api/me")).status === 404 && (await asPreview("/__maalem/../server.ts")).status === 404, "none of the service's routes, no other file");
 
   log("== the admin of the daemon attaches it to the service");
   const admin = open(`ws://127.0.0.1:${DAEMON_PORT}/ws`, { authorization: `Bearer ${ownerToken}` });

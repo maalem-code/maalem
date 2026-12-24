@@ -31,4 +31,5 @@ components:
       vars:
         zone: maalem.dev
         subdomain: ""
+        extra_subdomains: ["preview"]
         machine: maalem-1

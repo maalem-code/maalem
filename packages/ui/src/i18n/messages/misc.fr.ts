@@ -50,6 +50,7 @@ export const miscFr = {
     kilobytes: "{n} Ko"
   },
   webPreview: {
+    proxied: "Servi depuis la machine du démon, à travers votre connexion.",
     invalidAddress: "Adresse invalide.",
     localOnly: "Seules les adresses locales (localhost, 127.x.x.x) sont affichées ici.",
     selfOrigin: "C'est l'adresse de Maalem lui-même : choisissez le serveur de l'application.",

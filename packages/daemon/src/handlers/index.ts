@@ -1,6 +1,7 @@
 import type { ClientMessage } from "@maalem/protocol";
 import { historyHandlers } from "./history.js";
 import { previewHandlers } from "./preview.js";
+import { webHandlers } from "./web.js";
 import { relayHandlers } from "./relay.js";
 import { reviewHandlers } from "./review.js";
 import { sessionHandlers } from "./session.js";
@@ -20,6 +21,7 @@ export const handlers: Handlers<ClientMessage["t"]> = {
   ...taskHandlers,
   ...reviewHandlers,
   ...previewHandlers,
+  ...webHandlers,
   ...teamHandlers,
   ...historyHandlers,
   ...relayHandlers,

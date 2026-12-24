@@ -24,6 +24,8 @@ export function scopeMessage(msg: ServerMessage, scope: string | undefined, look
     case "container_logs":
     case "api_spec":
     case "api_response":
+    case "web_response":
+    case "web_ws":
     case "files":
     case "file":
     case "tool_images":

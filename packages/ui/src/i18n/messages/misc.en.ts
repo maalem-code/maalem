@@ -51,6 +51,7 @@ export const miscEn: typeof miscFr = {
     kilobytes: "{n} KB"
   },
   webPreview: {
+    proxied: "Served from the daemon's machine, through your connection to it.",
     invalidAddress: "Invalid address.",
     localOnly: "Only local addresses (localhost, 127.x.x.x) are shown here.",
     selfOrigin: "That is Maalem's own address: pick the application's server.",

@@ -7,12 +7,11 @@ import type { GithubOAuth } from "./github.js";
 import { Hub, type Conn } from "./hub.js";
 import { iceFor } from "./turn.js";
 import { GITHUB_MARK, page } from "./pages.js";
+import { previewOrigin } from "./preview.js";
 import { UiFiles } from "./ui.js";
 import { Pairing } from "./pairing.js";
 import type { RelayStore, UserDoc } from "./store.js";
 
-const SESSION_COOKIE = "maalem_relay";
-const STATE_COOKIE = "maalem_relay_state";
 const SESSION_DAYS = 30;
 
 interface WsData {
@@ -49,6 +48,10 @@ export function startRelayServer(o: { config: RelayConfig; store: RelayStore; gi
   const hub = new Hub(store, (who) => iceFor(config.ice, config.turn, who, now()), now);
   const pairing = new Pairing(store, config.publicUrl, now);
   const secure = config.publicUrl.startsWith("https://");
+  // `__Host-`: a sibling host (the preview one, where agents' code runs) cannot plant a cookie that reaches this one
+  const SESSION_COOKIE = `${secure ? "__Host-" : ""}maalem_relay`;
+  const STATE_COOKIE = `${SESSION_COOKIE}_state`;
+  const previewHost = config.previewUrl ? new URL(config.previewUrl).host : undefined;
   const tooMany = limiter(30, 60_000, now);
   const redirectUri = `${config.publicUrl}/auth/github/callback`;
   const ui = config.uiDir ? new UiFiles(config.uiDir) : undefined;
@@ -79,6 +82,8 @@ export function startRelayServer(o: { config: RelayConfig; store: RelayStore; gi
       const url = new URL(req.url);
       const p = url.pathname;
       try {
+        // the preview host has its own few files and none of the service's routes
+        if (previewHost && (req.headers.get("host") ?? url.host) === previewHost) return await previewOrigin(p, new URL(config.publicUrl).origin);
         // --- sign-in -----------------------------------------------------------------------
         if (p === "/auth/github" && req.method === "GET") {
           const state = randomBytes(16).toString("base64url");
@@ -102,7 +107,7 @@ export function startRelayServer(o: { config: RelayConfig; store: RelayStore; gi
           const expires = now() + SESSION_DAYS * 86_400_000;
           return redirect(safeReturn(rest.join("|")), cookie(SESSION_COOKIE, sign(user.id, expires, config.sessionSecret), SESSION_DAYS * 86_400), cookie(STATE_COOKIE, "", 0));
         }
-        if (p === "/auth/logout" && req.method === "POST") return redirect("/", cookie(SESSION_COOKIE, "", 0));
+        if (p === "/auth/logout" && req.method === "POST" && (!req.headers.get("origin") || req.headers.get("origin") === config.publicUrl)) return redirect("/", cookie(SESSION_COOKIE, "", 0));
 
         // --- website -----------------------------------------------------------------------
         if (ui && req.method === "GET") {
@@ -143,7 +148,7 @@ export function startRelayServer(o: { config: RelayConfig; store: RelayStore; gi
         // --- API for the signed-in person --------------------------------------------------
         if (p === "/api/me" && req.method === "GET") {
           const u = await userOf(req);
-          return u ? json({ relay: true, user: { id: u.id, login: u.login, name: u.name, avatarUrl: u.avatarUrl }, ice: iceFor(config.ice, config.turn, u.id, now()) }) : json({ error: "not signed in" }, 401);
+          return u ? json({ relay: true, user: { id: u.id, login: u.login, name: u.name, avatarUrl: u.avatarUrl }, ice: iceFor(config.ice, config.turn, u.id, now()), ...(config.previewUrl ? { preview: config.previewUrl } : {}) }) : json({ error: "not signed in" }, 401);
         }
         if (p === "/api/daemons" && req.method === "GET") {
           const u = await userOf(req);
