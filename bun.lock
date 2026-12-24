@@ -122,6 +122,26 @@
         "vue": "^3.5.44",
       },
     },
+    "extensions/vm": {
+      "name": "@maalem/ext-vm",
+      "version": "0.0.0",
+      "dependencies": {
+        "@maalem/ext-api": "workspace:*",
+        "@novnc/novnc": "^1.7.0",
+        "@xterm/addon-fit": "^0.11.0",
+        "@xterm/xterm": "^6.0.0",
+        "vue-i18n": "^11",
+        "zod": "^4.6.7",
+      },
+      "devDependencies": {
+        "@lucide/vue": "^1.93.0",
+        "vue": "^3.5.44",
+      },
+      "peerDependencies": {
+        "@lucide/vue": "^1.93.0",
+        "vue": "^3.5.44",
+      },
+    },
     "packages/daemon": {
       "name": "@maalem/daemon",
       "version": "0.0.0",
@@ -135,6 +155,7 @@
         "@maalem/ext-github": "workspace:*",
         "@maalem/ext-gitlab": "workspace:*",
         "@maalem/ext-terminal": "workspace:*",
+        "@maalem/ext-vm": "workspace:*",
         "@maalem/protocol": "workspace:*",
         "werift": "^0.29.4",
         "ws": "^8.23.2",
@@ -182,6 +203,7 @@
         "@maalem/ext-github": "workspace:*",
         "@maalem/ext-gitlab": "workspace:*",
         "@maalem/ext-terminal": "workspace:*",
+        "@maalem/ext-vm": "workspace:*",
         "@maalem/protocol": "workspace:*",
         "@vueuse/core": "^15.1.0",
         "class-variance-authority": "^0.7.1",
@@ -329,6 +351,8 @@
 
     "@maalem/ext-terminal": ["@maalem/ext-terminal@workspace:extensions/terminal"],
 
+    "@maalem/ext-vm": ["@maalem/ext-vm@workspace:extensions/vm"],
+
     "@maalem/protocol": ["@maalem/protocol@workspace:packages/protocol"],
 
     "@maalem/relay": ["@maalem/relay@workspace:packages/relay"],
@@ -344,6 +368,8 @@
     "@mongodb-js/saslprep": ["@mongodb-js/saslprep@1.6.6", "", { "dependencies": { "sparse-bitfield": "^3.0.3" } }, "sha512-8YBBSPM/akRk9Rw8UKWfI4v9vLsNVWq+93+Wp6eI4VW8gORXvht99dVQtAk7O5pX0YIxEMfXXi4XLIrJal7h6g=="],
 
     "@noble/hashes": ["@noble/hashes@1.8.0", "", {}, "sha512-jCs9ldd7NwzpgXDIf6P3+NrHh9/sD6CQdxHyjQI+h/6rDNo88ypBxxz45UDuZHz9r3tNz7N/VInSVoVdtXEI4A=="],
+
+    "@novnc/novnc": ["@novnc/novnc@1.7.0", "", {}, "sha512-ucEJOx4T2avIRCleodk7YobZj5O2Ga2AeLfQ69A/yjG9HHba2+PDgwSkN3FttrmG+70ZGx21sElNFouK13RzyA=="],
 
     "@opentelemetry/api": ["@opentelemetry/api@1.10.0", "", {}, "sha512-lMkyes8iHrG+mk6WH7X70MdCLI2RS0FwNBY1PyQ8UemaijE2m5mv5A0Niy3HtbYTFrgkUEQjFMXmSAk2hQDuPQ=="],
 

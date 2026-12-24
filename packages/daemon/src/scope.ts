@@ -21,11 +21,15 @@ export function scopeMessage(msg: ServerMessage, scope: string | undefined, look
     case "diff":
     case "comments":
     case "preview":
+    case "preview_state":
     case "container_logs":
     case "api_spec":
     case "api_response":
+    case "web_response":
+    case "web_ws":
     case "files":
     case "file":
+    case "tool_images":
       return visible(look.sessionWorkspace(msg.session)) ? msg : null;
     case "delivery":
     case "contract":

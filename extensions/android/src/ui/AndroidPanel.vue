@@ -33,6 +33,14 @@ const logs = ref<Record<string, string>>({});
 // answers from the daemon half
 const unsub = [
   api.on("status", (d) => (status.value = d as Status)),
+  api.on("frame", (d) => {
+    const m = d as { serial: string; png?: string; error?: string };
+    if (!alive || m.serial !== serial.value) return;
+    if (m.png) frame.value = `data:image/png;base64,${m.png}`;
+    frameError.value = m.error ?? "";
+    clearTimeout(frameTimer);
+    frameTimer = setTimeout(nextFrame, m.error ? 1500 : 60);
+  }),
   api.on("apks", (d) => {
     const m = d as { session: string; apks: typeof apkList.value };
     if (m.session === api.selectedSessionId()) apkList.value = m.apks;
@@ -83,25 +91,16 @@ watch(
 let alive = false;
 let scanTimer: ReturnType<typeof setInterval> | undefined;
 let frameTimer: ReturnType<typeof setTimeout> | undefined;
-async function nextFrame() {
+function nextFrame() {
   if (!alive) return;
+  clearTimeout(frameTimer);
   const d = device.value;
   if (!d?.booted || document.hidden) {
     frameTimer = setTimeout(nextFrame, 800);
     return;
   }
-  try {
-    const r = await fetch(`/api/ext/android/screen?serial=${encodeURIComponent(d.serial)}&t=${Date.now()}`, { cache: "no-store" });
-    if (r.ok) {
-      const u = URL.createObjectURL(await r.blob());
-      if (frame.value) URL.revokeObjectURL(frame.value);
-      frame.value = u;
-      frameError.value = "";
-    } else frameError.value = ((await r.json().catch(() => ({}))) as { error?: string }).error ?? `HTTP ${r.status}`;
-  } catch (e) {
-    frameError.value = e instanceof Error ? e.message : String(e);
-  }
-  frameTimer = setTimeout(nextFrame, frameError.value ? 1500 : 60);
+  api.send("screen", { serial: d.serial });
+  frameTimer = setTimeout(nextFrame, 10_000); // no answer (the connection dropped): ask again
 }
 function start() {
   if (alive) return;
@@ -122,7 +121,6 @@ onDeactivated(stop);
 onBeforeUnmount(() => {
   stop();
   unsub.forEach((u) => u());
-  if (frame.value) URL.revokeObjectURL(frame.value);
 });
 
 // ---- touch: a short press is a tap, a drag is a swipe ----

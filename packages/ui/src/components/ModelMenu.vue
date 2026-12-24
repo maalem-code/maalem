@@ -3,7 +3,7 @@ import { Check, ChevronDown } from "@lucide/vue";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import PillSelect from "./PillSelect.vue";
-import { choiceLabel, choiceName, optionLabel, optionOf, type ConfigOption } from "@/lib/sessionmeta";
+import { choiceLabel, choiceName, optionLabel, optionOf, withPending, type ConfigOption } from "@/lib/sessionmeta";
 import { cn } from "@/lib/utils";
 import { useMaalem } from "@/stores/maalem";
 
@@ -14,13 +14,14 @@ const open = ref(false);
 const all = ref(false);
 const root = ref<HTMLElement>();
 const busy = computed(() => store.selected?.state === "working" || store.selected?.state === "waiting-approval");
-const model = computed(() => optionOf(store.meta, "model"));
-const effort = computed(() => optionOf(store.meta, "effort"));
-const others = computed(() => store.meta.options.filter((o) => !["model", "effort", "mode"].includes(o.id)));
+const meta = computed(() => ({ ...store.meta, options: withPending(store.meta.options, store.selected?.pendingConfig) }));
+const waiting = computed(() => Object.keys(store.selected?.pendingConfig ?? {}).some((id) => id !== "mode"));
+const model = computed(() => optionOf(meta.value, "model"));
+const effort = computed(() => optionOf(meta.value, "effort"));
+const others = computed(() => meta.value.options.filter((o) => !["model", "effort", "mode"].includes(o.id)));
 const isSwitch = (o: ConfigOption) => o.type === "boolean" || (o.options.length === 2 && o.options.some((c) => ["on", "off", "true", "false"].includes(c.value)));
 const isOn = (o: ConfigOption) => o.currentValue === true || ["on", "true"].includes(String(o.currentValue));
 function toggle(o: ConfigOption) {
-  if (busy.value) return;
   if (o.type === "boolean") return store.setConfig(o.id, !isOn(o));
   const next = o.options.find((c) => (isOn(o) ? ["off", "false"] : ["on", "true"]).includes(c.value));
   if (next) store.setConfig(o.id, next.value);
@@ -50,8 +51,9 @@ const pickModel = (v: string) => v !== String(model.value?.currentValue) && stor
 
 <template>
   <div v-if="model || effort || others.length" ref="root" class="relative" @keydown.esc="open = false">
-    <button type="button" :disabled="busy" :title="busy ? t('modelMenu.busyTitle') : t('modelMenu.title')" :aria-expanded="open" :class="cn('inline-flex h-6 max-w-56 items-center gap-1 rounded px-1.5 text-[0.6875rem] text-foreground/80 hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50', open && 'bg-accent')" @click="open = !open">
+    <button type="button" :title="busy ? t('modelMenu.busyTitle') : t('modelMenu.title')" :aria-expanded="open" :class="cn('inline-flex h-6 max-w-56 items-center gap-1 rounded px-1.5 text-[0.6875rem] text-foreground/80 hover:bg-accent', open && 'bg-accent')" @click="open = !open">
       <span class="truncate">{{ triggerLabel }}</span>
+      <span v-if="waiting" class="shrink-0 text-muted-foreground">· {{ t("sessionOptions.nextTurn") }}</span>
       <ChevronDown class="size-2.5 shrink-0 opacity-60" />
     </button>
 

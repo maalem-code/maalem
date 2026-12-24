@@ -71,6 +71,10 @@ function pick(id: string) {
   store.select(id);
   emit("picked", id);
 }
+function openItem(id: string) {
+  store.openAttention(id);
+  emit("picked", id);
+}
 function sessionMenu(e: MouseEvent, s: (typeof store.wsSessions)[number]) {
   openMenu(e, [
     { label: t("sessionPicker.open"), icon: ExternalLink, action: () => pick(s.id) },
@@ -91,7 +95,7 @@ function sessionMenu(e: MouseEvent, s: (typeof store.wsSessions)[number]) {
 <template>
   <div class="flex min-h-0 flex-col">
     <!-- on a desktop it is at the foot of the side panel, whatever the panel shows -->
-    <AttentionList v-if="isMobile && !newSession" class="max-h-[40%] shrink-0 border-b" @picked="pick" />
+    <AttentionList v-if="isMobile && !newSession" class="max-h-[40%] shrink-0 border-b" @picked="openItem" />
     <div v-if="!bare || reviewerCount" class="flex items-center gap-1 px-3 pb-1 pt-1.5 text-[0.6875rem] uppercase tracking-wide text-muted-foreground">
       <template v-if="!bare">{{ t("sessionPicker.sessions") }} <span class="tabular-nums">{{ listed.length }}</span></template>
       <button v-if="reviewerCount" type="button" :class="cn('ml-1 rounded px-1 text-[0.625rem] normal-case hover:bg-accent', showReviewers && 'bg-accent')" :title="showReviewers ? t('sessionPicker.hideReviewers') : t('sessionPicker.showReviewers')" @click="showReviewers = !showReviewers">{{ t("sessionPicker.reviewers", { count: reviewerCount }, reviewerCount) }}</button>

@@ -19,6 +19,8 @@ services:
         condition: service_healthy
     environment:
       RELAY_PUBLIC_URL: https://${RELAY_DOMAIN:?set RELAY_DOMAIN in .env}
+      # the remote Web preview needs a second host name; without PREVIEW_DOMAIN it is off
+      RELAY_PREVIEW_URL: ${PREVIEW_DOMAIN:+https://${PREVIEW_DOMAIN}}
       GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:?set GITHUB_CLIENT_ID in .env}
       GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:?set GITHUB_CLIENT_SECRET in .env}
       RELAY_SESSION_SECRET: ${RELAY_SESSION_SECRET:?set RELAY_SESSION_SECRET in .env}
@@ -42,6 +44,7 @@ services:
       - relay
     environment:
       RELAY_DOMAIN: ${RELAY_DOMAIN}
+      PREVIEW_DOMAIN: ${PREVIEW_DOMAIN:-preview.localhost}
     ports:
       - "80:80"
       - "443:443"

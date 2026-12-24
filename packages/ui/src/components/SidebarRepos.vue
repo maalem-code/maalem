@@ -31,8 +31,6 @@ const sessionRows = computed(() => {
   return flatten(buildTree(store.files[id] ?? [], store.changedFiles[id] ?? {}), dirsHere.value);
 });
 const sessionChanges = computed(() => Object.keys(store.changedFiles[store.selectedId ?? ""] ?? {}).length);
-// the worktree listing is read when the mode or the session changes, and again while the agent changes files
-watch([mode, () => store.selectedId, sessionChanges, () => store.diffs[store.selectedId ?? ""]], () => mode.value === "session" && store.selectedId && store.loadFiles(), { immediate: true });
 function toggleSessionDir(path: string) {
   const s = new Set(dirsHere.value);
   if (s.has(path)) s.delete(path);
@@ -235,7 +233,7 @@ defineExpose({ repoMenu }); // for the title that stands for a lone repository
             role="treeitem"
             :aria-expanded="row.node.dir ? row.open : undefined"
             :title="row.node.path"
-            :class="cn('relative flex h-[22px] w-full items-center gap-1.5 pr-3 text-left text-[0.8125rem] hover:bg-accent/40', isCurrentSession(row.node.path) && 'bg-accent hover:bg-accent', sCursor === row.node.path && 'ring-1 ring-inset ring-ring/60')"
+            :class="cn('relative flex h-[1.375rem] w-full items-center gap-1.5 pr-3 text-left text-[0.8125rem] hover:bg-accent/40', isCurrentSession(row.node.path) && 'bg-accent hover:bg-accent', sCursor === row.node.path && 'ring-1 ring-inset ring-ring/60')"
             :style="{ paddingLeft: `${row.depth * 14 + 26}px` }"
             @click="activateSession(row)"
             @contextmenu="sessionMenu($event, row)"
@@ -263,7 +261,7 @@ defineExpose({ repoMenu }); // for the title that stands for a lone repository
     <p v-if="listOpen && !store.wsRepos.length" class="pb-2 pl-[26px] pr-3 text-xs text-muted-foreground">{{ t("explorer.noRepo") }} <button type="button" class="underline" @click="store.showWorkspace()">{{ t("explorer.addRepo") }}</button></p>
     <div v-show="listOpen" class="min-h-0 flex-1 overflow-y-auto pb-1">
       <div v-for="r in store.wsRepos" :key="r.id">
-        <div v-if="r.id !== lone" class="group flex h-[22px] items-center pr-2 hover:bg-accent/40" @contextmenu="repoMenu($event, r.id)">
+        <div v-if="r.id !== lone" class="group flex h-[1.375rem] items-center pr-2 hover:bg-accent/40" @contextmenu="repoMenu($event, r.id)">
           <button type="button" class="flex min-w-0 flex-1 items-center gap-1.5 pl-[26px] text-left text-[0.8125rem]" @click="toggleRepo(r.id)">
             <ChevronRight :class="cn('size-3.5 shrink-0 transition-transform', repoOpen(r.id) && 'rotate-90')" />
             <span class="truncate">{{ r.name }}</span>
@@ -283,7 +281,7 @@ defineExpose({ repoMenu }); // for the title that stands for a lone repository
             role="treeitem"
             :aria-expanded="row.node.dir ? row.open : undefined"
             :title="row.node.path"
-            :class="cn('relative flex h-[22px] w-full items-center gap-1.5 pr-3 text-left text-[0.8125rem] hover:bg-accent/40', isCurrent(r.id, row.node.path) && 'bg-accent hover:bg-accent', cursor === key(r.id, row.node.path) && 'ring-1 ring-inset ring-ring/60')"
+            :class="cn('relative flex h-[1.375rem] w-full items-center gap-1.5 pr-3 text-left text-[0.8125rem] hover:bg-accent/40', isCurrent(r.id, row.node.path) && 'bg-accent hover:bg-accent', cursor === key(r.id, row.node.path) && 'ring-1 ring-inset ring-ring/60')"
             :style="{ paddingLeft: `${(row.depth + (r.id === lone ? 0 : 1)) * 14 + 26}px` }"
             @click="activate(r.id, row)"
             @contextmenu="rowMenu($event, r.id, row)"

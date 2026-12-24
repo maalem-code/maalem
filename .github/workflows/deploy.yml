@@ -190,6 +190,7 @@ jobs:
           RELAY_IMAGE: ghcr.io/${{ github.repository_owner }}/maalem-relay:${{ github.sha }}
           CADDY_IMAGE: ghcr.io/${{ github.repository_owner }}/maalem-caddy:${{ github.sha }}
           RELAY_DOMAIN: ${{ env.DOMAIN }}
+          PREVIEW_DOMAIN: preview.${{ env.DOMAIN }}
           # A GitHub OAuth App (identity only); GitHub's secrets cannot be named GITHUB_*
           GITHUB_CLIENT_ID: ${{ secrets.RELAY_GITHUB_CLIENT_ID }}
           GITHUB_CLIENT_SECRET: ${{ secrets.RELAY_GITHUB_CLIENT_SECRET }}

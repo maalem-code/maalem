@@ -11,14 +11,26 @@ import type { AgentCheckStep, AgentSummary, ApiResult, ApiSpec, ContractVersion,
 /** Every server message type, checked against `ServerMessage` by the compiler: a new message fails the build until it is listed here. */
 export const SERVER_MESSAGE_TYPES = {
   sessions: 1, event: 1, events: 1, repos: 1, workspaces: 1, quota: 1, tasks: 1, handoffs: 1, rules: 1, recipes: 1, links: 1, history: 1, history_open: 1, history_done: 1, kept: 1, folder_changes: 1, folder_diff: 1, checks: 1,
-  preview: 1, ext: 1, extensions: 1, settings: 1, container_logs: 1, api_spec: 1, api_response: 1, me: 1, users: 1, user_token: 1, relay_status: 1, delivery: 1,
-  contract: 1, diff: 1, agent_check_result: 1, clone_result: 1, created: 1, search_result: 1, files: 1, dir_list: 1, repo_files: 1, repo_file: 1, file: 1,
+  preview: 1, preview_state: 1, ext: 1, extensions: 1, settings: 1, container_logs: 1, api_spec: 1, api_response: 1, web_response: 1, web_ws: 1, me: 1, users: 1, user_token: 1, relay_status: 1, delivery: 1,
+  contract: 1, diff: 1, agent_check_result: 1, clone_result: 1, created: 1, search_result: 1, files: 1, dir_list: 1, repo_files: 1, repo_file: 1, file: 1, tool_images: 1,
   comments: 1, pong: 1, ui_file: 1, incompatible: 1, error: 1,
 } as const satisfies Record<ServerMessage["t"], 1>;
 
 /** What a page may safely hand to its message handler: an object whose `t` is a message type this version knows. */
 export function isServerMessage(x: unknown): x is ServerMessage {
   return typeof x === "object" && x !== null && typeof (x as { t?: unknown }).t === "string" && Object.hasOwn(SERVER_MESSAGE_TYPES, (x as { t: string }).t);
+}
+
+/**
+ * Keys of the Preview panels (`services`, `web`, `api`, `artifacts`, `ext:<extension>:<tab>`): `hidden` have nothing to show here,
+ * `shown` were asked for by the agent and win over everything. A panel in neither list is shown.
+ */
+export interface PreviewState {
+  hidden: string[];
+  shown: string[];
+  /** Addresses the agent last showed in the Web and API panels. */
+  web?: string;
+  api?: string;
 }
 
 export type ServerMessage =
@@ -45,6 +57,7 @@ export type ServerMessage =
   | { t: "folder_diff"; ref: string; diff: string; content?: string; error?: string }
   | { t: "history"; agent: string; sessions: ExternalSession[]; recent?: boolean; error?: string }
   | { t: "checks"; list: CheckDef[] }
+  | ({ t: "preview_state"; session: string } & PreviewState)
   | { t: "preview"; session: string; mine: PreviewPort[]; others: PreviewPort[]; docker: { ok: true; containers: PreviewContainer[] } | { ok: false; reason: string } }
   /** A message from an extension's daemon half to its UI half. */
   | { t: "ext"; ext: string; type: string; data?: unknown }
@@ -54,6 +67,9 @@ export type ServerMessage =
   | { t: "settings"; schema: SettingDef[]; application: SettingValues; user: SettingValues; workspaces: Record<string, SettingValues> }
   | { t: "container_logs"; session: string; container: string; text: string }
   | { t: "api_spec"; session: string; source: string; spec: ApiSpec }
+  /** A `web_request` answered as it arrives: `start` first, then `data` (base64) pieces, then `done`; or `error`. */
+  | { t: "web_response"; session: string; id: string; start?: { status: number; statusText: string; headers: [string, string][] }; data?: string; done?: boolean; error?: string }
+  | { t: "web_ws"; session: string; id: string; event: "open" | "message" | "close"; data?: string; binary?: boolean; protocol?: string; code?: number; reason?: string }
   | { t: "api_response"; session: string; id: string; result?: ApiResult; error?: string }
   | { t: "me"; user: UserInfo }
   | { t: "users"; list: UserInfo[] }
@@ -72,8 +88,10 @@ export type ServerMessage =
   | { t: "files"; session: string; files: string[]; changed?: Record<string, "A" | "M"> }
   | { t: "dir_list"; path: string; parent: string | null; home: string; isRepo: boolean; entries: { name: string; isRepo: boolean }[] }
   | { t: "repo_files"; repo: string; files: string[]; changed: Record<string, "A" | "M"> }
-  | { t: "repo_file"; repo: string; path: string; content: string; truncated: boolean; binary: boolean }
-  | { t: "file"; session: string; path: string; content: string; truncated: boolean; binary: boolean }
+  | { t: "repo_file"; repo: string; path: string; content: string; truncated: boolean; binary: boolean; mime?: string }
+  | { t: "file"; session: string; path: string; content: string; truncated: boolean; binary: boolean; mime?: string }
+  /** The images of one tool call, asked for when they are shown (events are sent without them, see the daemon's `slim.ts`). */
+  | { t: "tool_images"; session: string; toolCallId: string; images: { mime: string; data: string }[] }
   | { t: "comments"; session: string; list: ReviewComment[] }
   | { t: "pong" }
   | { t: "ui_file"; path: string; found: boolean; mime?: string; /** base64 */ data?: string }

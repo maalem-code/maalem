@@ -17,6 +17,8 @@ export type TranscriptItem =
       input?: Record<string, unknown>;
       /** Text the tool returned (code fences stripped). */
       output?: string;
+      /** How many images its result carries (their data is asked for when shown). */
+      images?: number;
       /** File edits the tool proposes or made. */
       diffs: { path: string; oldText: string; newText: string }[];
       path?: string;
@@ -92,6 +94,8 @@ function mergeTool(t: ToolItem, u: Update): void {
   if (name) t.name = name;
   if (u.rawInput && typeof u.rawInput === "object" && Object.keys(u.rawInput).length) t.input = u.rawInput as Record<string, unknown>;
   if (u.locations?.[0]?.path) t.path = u.locations[0].path;
+  const images = Array.isArray(u.content) ? u.content.filter((c) => (c.content as { type?: string } | undefined)?.type === "image").length : 0;
+  if (images) t.images = images;
   for (const c of Array.isArray(u.content) ? u.content : []) {
     if (c.type === "diff" && c.path) {
       const d = { path: c.path, oldText: c.oldText ?? "", newText: c.newText ?? "" };
@@ -229,6 +233,9 @@ export function buildTranscript(events: SessionEvent[]): TranscriptItem[] {
       case "interrupted":
         streaming = null;
         out.push(interruptedNote(key, String(d.reason)));
+        break;
+      case "preview":
+        out.push({ kind: "note", key, text: t(d.action === "hide" ? "preview.noteHidden" : "preview.noteShown", { panel: String(d.panel).split(":").pop()!, url: typeof d.url === "string" ? d.url : "" }) });
         break;
       case "session_resumed":
         out.push({ kind: "note", key, text: t("transcriptLib.resumed") });

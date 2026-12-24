@@ -12,7 +12,7 @@ export interface NotifyContext {
   supported: boolean;
 }
 
-const keyOf = (i: AttentionItem) => `${i.sessionId}:${i.kind}:${i.since}`;
+const keyOf = (i: AttentionItem) => `${i.sessionId}:${i.kind}:${i.since}:${i.ask?.id ?? ""}`; // a next question is news of its own
 
 /**
  * Picks, from the attention inbox, the items that deserve a desktop notification now: each only once, never for what was already

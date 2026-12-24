@@ -53,7 +53,8 @@ export const transcriptFr = {
     },
   },
   sessionOptions: {
-    busyHint: "{label} (modifiable entre deux tours)",
+    busyHint: "{label} (appliqué au tour suivant)",
+    nextTurn: "au tour suivant",
     cycleHint: "Maj + Tab pour changer",
     mode: {
       default: "Demande avant les modifications et la plupart des commandes",
@@ -89,7 +90,7 @@ export const transcriptFr = {
     closed: "fermée",
   },
   modelMenu: {
-    busyTitle: "Modifiable entre deux tours",
+    busyTitle: "Appliqué au tour suivant",
     title: "Modèle et effort",
     model: "Modèle",
     defaultModel: "{description} (défaut)",
@@ -145,7 +146,22 @@ export const transcriptFr = {
     waiting: "L'agent attend votre décision",
     working: "L'agent travaille",
   },
+  artifacts: {
+    loading: "Chargement…",
+    enlarge: "Agrandir",
+    image: "Image",
+    download: "Télécharger",
+    preview: "Aperçu",
+    source: "Source",
+    tooLarge: "Ce fichier est trop gros pour être affiché (plus de 5 Mo).",
+    none: "Rien à voir pour l'instant : aucun document ajouté ou modifié, aucune image renvoyée par un outil.",
+    files: "Documents et images",
+    images: "Renvoyées par les outils de l'agent",
+    more: "Voir plus",
+  },
   attention: {
+    allow: "Autoriser une fois",
+    reject: "Refuser",
     approval: "attend votre approbation",
     error: "en erreur",
     handoff: "proposition à valider",

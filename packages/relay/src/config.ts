@@ -10,6 +10,8 @@ export interface RelayConfig {
   /** The address people and daemons use to reach the service, no trailing slash (`https://relay.example.com`). */
   publicUrl: string;
   github: { clientId: string; clientSecret: string };
+  /** The origin previewed apps run on (`RELAY_PREVIEW_URL`, a host of its own). Without it there is no remote Web preview. */
+  previewUrl?: string;
   /** Signs the session cookie. */
   sessionSecret: string;
   mongoUri: string | undefined;
@@ -50,7 +52,10 @@ export function configFromEnv(env: Record<string, string | undefined> = process.
   if (turnUrls.length && !turnSecret) throw new Error("RELAY_TURN_SECRET is required with RELAY_TURN_URLS");
   const turn: TurnConfig | undefined = turnUrls.length && turnSecret ? { urls: turnUrls, secret: turnSecret, ttlSeconds: Number(env.RELAY_TURN_TTL ?? 3600) } : undefined;
   const uiDir = env.RELAY_UI?.trim() ? path.resolve(env.RELAY_UI.trim()) : defaultUi();
+  const previewUrl = env.RELAY_PREVIEW_URL?.trim().replace(/\/+$/, "") || undefined;
+  if (previewUrl && (!/^https?:\/\//.test(previewUrl) || new URL(previewUrl).host === new URL(publicUrl).host)) throw new Error("RELAY_PREVIEW_URL must be an http(s) address on a host other than RELAY_PUBLIC_URL's");
   return {
+    ...(previewUrl ? { previewUrl } : {}),
     port: Number(env.PORT ?? 8080),
     publicUrl,
     github: { clientId: need(env, "GITHUB_CLIENT_ID"), clientSecret: need(env, "GITHUB_CLIENT_SECRET") },

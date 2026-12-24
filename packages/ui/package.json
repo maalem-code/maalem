@@ -15,6 +15,7 @@
     "@lucide/vue": "^1.93.0",
     "@maalem/ext-android": "workspace:*",
     "@maalem/ext-terminal": "workspace:*",
+    "@maalem/ext-vm": "workspace:*",
     "@maalem/ext-api": "workspace:*",
     "@maalem/ext-forge": "workspace:*",
     "@maalem/ext-git": "workspace:*",

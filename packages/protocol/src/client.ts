@@ -6,6 +6,7 @@ import { TOOL_KINDS } from "./rules.js";
 import { SESSION_STATES } from "./types.js";
 
 const sessionId = z.string().min(1);
+const webId = z.string().regex(/^[\w-]{1,80}$/);
 const linkEnd = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("maalem"), id: sessionId }),
   z.object({ kind: z.literal("external"), agent: agentId, id: externalId }),
@@ -216,6 +217,7 @@ export const ClientMessage = z.discriminatedUnion("t", [
   /** Search the session's worktree(s): the text of the files, with include/exclude globs. */
   z.object({ t: z.literal("search"), session: sessionId, ...searchOptions }),
   z.object({ t: z.literal("file"), session: sessionId, path: z.string().min(1) }),
+  z.object({ t: z.literal("tool_images"), session: sessionId, toolCallId: z.string().min(1).max(200) }),
   /** Review comments anchored on diff lines. Stored by the daemon, shared by every client. */
   z.object({
     t: z.literal("comment_add"),
@@ -237,6 +239,16 @@ export const ClientMessage = z.discriminatedUnion("t", [
    * The HTTP client only reaches this machine (loopback), never the network.
    */
   z.object({ t: z.literal("preview_scan"), session: sessionId }),
+  /** Which Preview panels are worth showing for this session: what runs on the machine, and what its agent asked for. */
+  z.object({ t: z.literal("preview_state"), session: sessionId }),
+  /** The Web preview from far away: one HTTP request of the previewed page, made on the daemon's machine (loopback only). */
+  z.object({ t: z.literal("web_request"), session: sessionId, id: webId, method: z.string().max(10), url: z.string().max(8000), headers: z.array(z.tuple([z.string().max(200), z.string().max(16_000)])).max(100), body: z.string().max(7_000_000).optional() }),
+  /** Stop a request still streaming (the page went elsewhere). */
+  z.object({ t: z.literal("web_cancel"), session: sessionId, id: webId }),
+  /** The previewed page's WebSockets (live reload and such), opened from the daemon's machine. */
+  z.object({ t: z.literal("web_ws_open"), session: sessionId, id: webId, url: z.string().max(8000), protocols: z.array(z.string().max(200)).max(10), cookie: z.string().max(16_000).optional() }),
+  z.object({ t: z.literal("web_ws_send"), session: sessionId, id: webId, data: z.string().max(7_000_000), binary: z.boolean() }),
+  z.object({ t: z.literal("web_ws_close"), session: sessionId, id: webId }),
   z.object({ t: z.literal("docker_logs"), session: sessionId, container: z.string().max(80) }),
   z.object({ t: z.literal("docker_action"), session: sessionId, container: z.string().max(80), action: z.enum(["start", "stop", "restart"]) }),
   /** A message for an extension's daemon half. Its `data` is validated by the extension. */

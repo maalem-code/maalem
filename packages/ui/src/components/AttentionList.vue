@@ -18,7 +18,10 @@ const emit = defineEmits<{ picked: [id: string] }>();
     </div>
     <button v-for="i in store.attention" :key="i.sessionId" type="button" class="flex min-h-8 w-full items-center gap-2 px-3 py-1 text-left text-[0.75rem] hover:bg-accent/50" @click="emit('picked', i.sessionId)">
       <span :class="cn('size-1.5 shrink-0 rounded-full', i.kind === 'approval' && 'bg-amber-400', i.kind === 'error' && 'bg-red-400', i.kind === 'handoff' && 'bg-sky-400', i.kind === 'done' && 'bg-emerald-400')" />
-      <span class="min-w-0 flex-1 truncate">{{ i.title }}</span>
+      <span class="min-w-0 flex-1">
+        <span class="block truncate">{{ i.title }}</span>
+        <span v-if="i.ask?.title" class="block truncate font-mono text-[0.6875rem] text-muted-foreground" :title="i.ask.title">{{ i.ask.title }}</span>
+      </span>
       <span class="shrink-0 text-[0.6875rem] text-muted-foreground">{{ i.count > 1 ? `${i.count} · ` : "" }}{{ ATTENTION_LABEL[i.kind] }}</span>
     </button>
   </section>

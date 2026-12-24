@@ -32,6 +32,7 @@ import StatusBar from "@/components/StatusBar.vue";
 import MobileNav from "@/components/MobileNav.vue";
 import MobileSession from "@/components/MobileSession.vue";
 import { isMobile, mobileDetail } from "@/lib/mobile";
+import { lightbox } from "@/lib/lightbox";
 import { activityItems } from "@/extensions/host";
 import { activate, visibleItems } from "@/lib/activity";
 import { copyText } from "@/lib/contextmenu";
@@ -52,6 +53,16 @@ const reloadPage = () => location.reload();
 // the interface language follows the user setting (`auto` = the browser's)
 watch(() => store.setting<string>("ui.language"), (l) => setLocale(l), { immediate: true });
 const editor = useEditor();
+const closeLightbox = (e: KeyboardEvent) => e.key === "Escape" && (lightbox.value = null);
+window.addEventListener("keydown", closeLightbox);
+watch(
+  () => store.notificationOpened,
+  (n) => {
+    if (!n) return;
+    editor.openPanel("transcript"); // where the question and its answers are
+    store.openAttention(n.session);
+  },
+);
 
 // the side panel: docked or hidden, from its icon in the activity bar or Ctrl/⌘ B
 const side = ref<{ collapse: () => void; expand: () => void }>();
@@ -201,6 +212,10 @@ onBeforeUnmount(() => removeEventListener("keydown", onKey));
     </ResizablePanelGroup>
     </div>
     <StatusBar v-if="store.isRemote" />
+    </div>
+    <!-- a picture shown large: scroll to look around, click to close -->
+    <div v-if="lightbox" class="fixed inset-0 z-[60] overflow-auto bg-black/90 p-2" role="dialog" :aria-label="t('artifacts.image')" @click="lightbox = null">
+      <img :src="lightbox" alt="" class="m-auto max-w-none md:max-w-full" />
     </div>
   </div>
 </template>

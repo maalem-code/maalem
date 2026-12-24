@@ -55,7 +55,8 @@ export const transcriptEn: typeof transcriptFr = {
     },
   },
   sessionOptions: {
-    busyHint: "{label} (can be changed between turns)",
+    busyHint: "{label} (applies from the next turn)",
+    nextTurn: "next turn",
     cycleHint: "Shift + Tab to change",
     mode: {
       default: "Asks before edits and most commands",
@@ -91,7 +92,7 @@ export const transcriptEn: typeof transcriptFr = {
     closed: "closed",
   },
   modelMenu: {
-    busyTitle: "Can be changed between turns",
+    busyTitle: "Applies from the next turn",
     title: "Model and effort",
     model: "Model",
     defaultModel: "{description} (default)",
@@ -147,7 +148,22 @@ export const transcriptEn: typeof transcriptFr = {
     waiting: "The agent is waiting for your decision",
     working: "The agent is working",
   },
+  artifacts: {
+    loading: "Loading…",
+    enlarge: "Enlarge",
+    image: "Picture",
+    download: "Download",
+    preview: "Preview",
+    source: "Source",
+    tooLarge: "This file is too large to show (over 5 MB).",
+    none: "Nothing to look at yet: no document added or changed, no picture returned by a tool.",
+    files: "Documents and pictures",
+    images: "Returned by the agent's tools",
+    more: "Show more",
+  },
   attention: {
+    allow: "Allow once",
+    reject: "Reject",
     approval: "waiting for your approval",
     error: "in error",
     handoff: "proposal to review",

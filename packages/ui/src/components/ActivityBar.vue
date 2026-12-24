@@ -7,7 +7,8 @@ import { activityItems } from "@/extensions/host";
 import { activate, activityHidden, hideItem, hiddenItems, isActive, moveItem, showItem, visibleItems } from "@/lib/activity";
 import { menu, openMenu } from "@/lib/contextmenu";
 import { iconFor } from "@/lib/icons";
-import { isShown, openView, sessionViews, type SessionView } from "@/lib/sessionviews";
+import { hiddenPreviewEntries } from "@/lib/preview";
+import { isShown, openView, previewView, sessionViews } from "@/lib/sessionviews";
 import { cn } from "@/lib/utils";
 import { useMaalem } from "@/stores/maalem";
 import { useI18n } from "vue-i18n";
@@ -40,11 +41,9 @@ onBeforeUnmount(() => removeEventListener("keydown", onEscape));
 
 // Transcript, then the files of that session, then its other views (Review, Aperçu…).
 const viewsBefore = computed(() => sessionViews.value.filter((v) => v.panel === "transcript"));
-// The conversation and the review are what a session is about; its tools (services, web, terminal…) wait in a menu, except the one on screen.
-const isTool = (v: SessionView) => v.panel === "preview";
-const viewsAfter = computed(() => sessionViews.value.filter((v) => v.panel !== "transcript" && (!isTool(v) || (onSession.value && isShown(v)))));
-const tools = computed(() => sessionViews.value.filter((v) => isTool(v) && !viewsAfter.value.includes(v)));
-const toolMenu = (e: MouseEvent) => openMenu(e, tools.value.map((v) => ({ label: v.label, icon: v.icon, action: () => openView(v) })));
+// Transcript, Review, then the tools that have something to show for this session (or that its agent asked for); the others wait in a menu.
+const viewsAfter = computed(() => sessionViews.value.filter((v) => v.panel !== "transcript"));
+const toolMenu = (e: MouseEvent) => openMenu(e, hiddenPreviewEntries.value.map(previewView).map((v) => ({ label: v.label, icon: v.icon, action: () => openView(v) })));
 const restItems = computed(() => items.value.filter((i) => i.key !== "explorer"));
 
 const dragging = ref("");
@@ -113,7 +112,7 @@ function showTip(e: Event) {
           <span v-if="v.panel === 'transcript' && current.state === 'waiting-approval'" class="absolute right-1.5 top-1.5 size-2 rounded-full bg-amber-400" />
         </button>
       </template>
-      <button v-if="current && tools.length" type="button" class="grid size-10 shrink-0 place-items-center [@media(max-height:820px)]:size-8 rounded-md text-muted-foreground hover:text-foreground" :data-tip="t('activityBar.tools')" :aria-label="t('activityBar.tools')" aria-haspopup="menu" @click="toolMenu"><Ellipsis class="size-5" /></button>
+      <button v-if="current && hiddenPreviewEntries.length" type="button" class="grid size-10 shrink-0 place-items-center [@media(max-height:820px)]:size-8 rounded-md text-muted-foreground hover:text-foreground" :data-tip="t('activityBar.tools')" :aria-label="t('activityBar.tools')" aria-haspopup="menu" @click="toolMenu"><Ellipsis class="size-5" /></button>
       <hr class="my-1 w-8 shrink-0 border-border" />
       <button
         v-for="i in restItems"

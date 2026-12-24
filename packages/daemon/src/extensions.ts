@@ -157,6 +157,13 @@ export class ExtensionHost {
     await h(data, req);
   }
 
+  /** Which of the extensions' Preview tabs have something to show for a session working in these folders. */
+  async previewRelevance(dirs: string[]): Promise<Map<string, boolean>> {
+    const all = [...this.loaded.values()].flatMap((l) => Object.entries(l.contrib.previews ?? {}).map(([tab, relevant]) => ({ key: `ext:${l.info.id}:${tab}`, relevant })));
+    // a detector that fails hides nothing
+    return new Map(await Promise.all(all.map(async ({ key, relevant }) => [key, await Promise.resolve().then(() => relevant(dirs)).catch(() => true)] as const)));
+  }
+
   route(extId: string, name: string) {
     return this.loaded.get(extId)?.contrib.routes?.[name];
   }

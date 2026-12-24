@@ -2,6 +2,8 @@ import type { ApiResult, ApiSpec, ClientMessage, ServerMessage } from "@maalem/p
 import { ref, type Ref } from "vue";
 import type { createRpc } from "@/lib/rpc";
 
+export type FileContent = { content: string; truncated: boolean; binary: boolean; mime?: string };
+
 /** What a session produced (previews, containers, API specs) and read-only browsing of files (repositories and session worktrees). */
 export function createBrowse(d: { send: (m: ClientMessage) => void; selectedId: Ref<string | null>; rpc: ReturnType<typeof createRpc> }) {
   const { send, selectedId, rpc } = d;
@@ -11,10 +13,12 @@ export function createBrowse(d: { send: (m: ClientMessage) => void; selectedId: 
   // browsing a registered repository (no session needed)
   const dirListing = ref<Extract<ServerMessage, { t: "dir_list" }> | null>(null);
   const repoFiles = ref<Record<string, { files: string[]; changed: Record<string, "A" | "M"> }>>({});
-  const repoContent = ref<Record<string, { content: string; truncated: boolean; binary: boolean }>>({});
+  const repoContent = ref<Record<string, FileContent>>({});
   const changedFiles = ref<Record<string, Record<string, "A" | "M">>>({});
   const openPath = ref<Record<string, string | null>>({});
-  const fileContent = ref<Record<string, { content: string; truncated: boolean; binary: boolean }>>({});
+  const fileContent = ref<Record<string, FileContent>>({});
+  const toolImages = ref<Record<string, { mime: string; data: string }[]>>({});
+  const loadToolImages = (sid: string, toolCallId: string) => send({ t: "tool_images", session: sid, toolCallId });
   const fileKey = (sid: string, p: string) => `${sid}\0${p}`;
   const refreshRepo = (id: string) => send({ t: "repo_files", repo: id });
   // file contents are read on demand by the editor tabs that show them
@@ -33,5 +37,5 @@ export function createBrowse(d: { send: (m: ClientMessage) => void; selectedId: 
     const id = rpc.id("q");
     return rpc.expect<{ result?: ApiResult; error?: string }>(id, 30_000, { error: "no answer from the daemon" }, () => send({ t: "api_request", session, id, ...call }));
   }
-  return { previews, containerLogs, apiSpecs, dirListing, repoFiles, repoContent, changedFiles, openPath, fileContent, fileKey, refreshRepo, loadRepoFile, repoFile, loadSessionFile, sessionFile, scanPreview, dockerLogs, dockerAction, loadApi, apiRequest };
+  return { toolImages, loadToolImages, previews, containerLogs, apiSpecs, dirListing, repoFiles, repoContent, changedFiles, openPath, fileContent, fileKey, refreshRepo, loadRepoFile, repoFile, loadSessionFile, sessionFile, scanPreview, dockerLogs, dockerAction, loadApi, apiRequest };
 }

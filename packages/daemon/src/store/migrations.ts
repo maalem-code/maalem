@@ -360,6 +360,8 @@ export const MIGRATIONS: Migration[] = [
     WHEN EXISTS (SELECT 1 FROM sessions WHERE workspace_id = OLD.id) OR EXISTS (SELECT 1 FROM tasks WHERE workspace_id = OLD.id)
     BEGIN SELECT RAISE(ABORT, 'workspace still has sessions or tasks'); END;
   `,
+  // a session keeps the options chosen for it (model, effort, permission mode…): JSON, by config id
+  "ALTER TABLE sessions ADD COLUMN config TEXT;",
 ];
 
 /** Brings the database to the latest schema, keeping a copy of existing data before changing it. */

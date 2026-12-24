@@ -1,3 +1,4 @@
+import { toolImages } from "../tool-images.js";
 import { keepRace } from "../keep-race.js";
 import { PROTOCOL_VERSION, isAdminRole, canUseMode, forbidden, notFound, type UserInfo } from "@maalem/protocol";
 import { can } from "../auth.js";
@@ -13,7 +14,7 @@ function ownQueued(s: Session, id: string, me: UserInfo): void {
 }
 
 /** Starting, driving and closing sessions, and reading what they produced. */
-export const sessionHandlers: Handlers<"hello" | "create" | "race_keep" | "prompt" | "prompt_cancel" | "prompt_move" | "check_run" | "permission" | "cancel" | "resume" | "agent_login" | "diff" | "files" | "search" | "file" | "session_config" | "ping" | "quota_status" | "session_task" | "session_rename" | "close"> = {
+export const sessionHandlers: Handlers<"hello" | "create" | "race_keep" | "prompt" | "prompt_cancel" | "prompt_move" | "check_run" | "permission" | "cancel" | "resume" | "agent_login" | "diff" | "files" | "search" | "file" | "tool_images" | "session_config" | "ping" | "quota_status" | "session_task" | "session_rename" | "close"> = {
   hello(m, { app, ws, reply }) {
     // a page built for another protocol must not be served: it would misread what it gets (no version = a script, accepted)
     if (m.protocol !== undefined && m.protocol !== PROTOCOL_VERSION) {
@@ -106,6 +107,9 @@ export const sessionHandlers: Handlers<"hello" | "create" | "race_keep" | "promp
   },
   async files(_m, { s, reply }) {
     reply({ t: "files", session: s.id, ...(await s.listFiles()) });
+  },
+  tool_images(m, { app, s, reply }) {
+    reply({ t: "tool_images", session: s.id, toolCallId: m.toolCallId, images: toolImages(app.store.events.loadToolUpdates(s.id, m.toolCallId), m.toolCallId) });
   },
   async search(m, { s, reply }) {
     reply({ t: "search_result", id: m.id, ...(await s.searchFiles(m)) });

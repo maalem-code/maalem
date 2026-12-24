@@ -54,21 +54,28 @@ watch(
   { immediate: true },
 );
 const all = ref(false);
-watch(() => [props.scope, props.owner, props.path], () => (all.value = false));
+// a changed document can also be looked at as it reads
+const renders = computed(() => /\.(md|markdown|html?|svg)$/i.test(props.path));
+const rendered = ref(false);
+watch(() => [props.scope, props.owner, props.path], () => (all.value = rendered.value = false));
 const content = computed(() => { const f = file.value as { content?: string; truncated?: boolean; binary?: boolean }; return f.truncated || f.binary ? "" : f.content; }); // "": it can be read no further, the folds stay closed
 // a search result points at a line of the file, which may not have changed: the file itself then
 // (nor for a change without lines: renamed, emptied, binary)
-const asFile = computed(() => !!reveal.value || !parseDiff(diff.value)[0]?.lines.length);
+const hasChanges = computed(() => !!parseDiff(diff.value)[0]?.lines.length);
+const asFile = computed(() => !!reveal.value || rendered.value || !hasChanges.value);
 </script>
 
 <template>
   <div class="flex h-full min-h-0 flex-col">
     <template v-if="!asFile">
-      <div class="flex h-8 shrink-0 items-center gap-2 border-b px-4 font-mono text-xs"><span class="min-w-0 truncate">{{ path }}</span>
-        <button type="button" class="ml-auto grid size-6 shrink-0 place-items-center rounded text-muted-foreground hover:bg-accent hover:text-foreground" :title="all ? t('diffLines.onlyChanges') : t('diffLines.wholeFile')" :aria-label="all ? t('diffLines.onlyChanges') : t('diffLines.wholeFile')" @click="all = !all"><FoldVertical v-if="all" class="size-3.5" /><UnfoldVertical v-else class="size-3.5" /></button>
+      <div class="flex h-8 shrink-0 items-center gap-2 border-b px-4 font-mono text-xs"><span class="mr-auto min-w-0 truncate">{{ path }}</span>
+        <button v-if="renders" type="button" class="shrink-0 rounded px-1.5 text-muted-foreground hover:bg-accent hover:text-foreground" @click="rendered = true">{{ t("artifacts.preview") }}</button>
+        <button type="button" class="grid size-6 shrink-0 place-items-center rounded text-muted-foreground hover:bg-accent hover:text-foreground" :title="all ? t('diffLines.onlyChanges') : t('diffLines.wholeFile')" :aria-label="all ? t('diffLines.onlyChanges') : t('diffLines.wholeFile')" @click="all = !all"><FoldVertical v-if="all" class="size-3.5" /><UnfoldVertical v-else class="size-3.5" /></button>
       </div>
       <div class="min-h-0 flex-1 overflow-y-auto"><FileDiffView :key="`${owner}/${path}`" :diff="diff" :content="content" :all="all" /></div>
     </template>
-    <div v-else class="flex min-h-0 flex-1"><FileViewer :file="file" :badge="badge" :reveal="reveal" /></div>
+    <div v-else class="flex min-h-0 flex-1"><FileViewer :file="file" :badge="badge" :reveal="reveal">
+      <button v-if="rendered && hasChanges" type="button" class="shrink-0 rounded px-1.5 text-muted-foreground hover:bg-accent" @click="rendered = false">{{ t("diffLines.onlyChanges") }}</button>
+    </FileViewer></div>
   </div>
 </template>

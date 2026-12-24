@@ -132,6 +132,11 @@ export interface DaemonContributions {
   handlers?: Record<string, (data: unknown, req: ExtRequest) => void | Promise<void>>;
   /** `GET /api/ext/<id>/<name>` for binary or streaming responses (authenticated). */
   routes?: Record<string, (req: http.IncomingMessage, res: http.ServerResponse, user: UserInfo) => void | Promise<void>>;
+  /**
+   * Per Preview tab id: does it have something to show for a session working in these folders? A tab whose answer is no is
+   * hidden unless the session's agent asks for it; a tab without an entry here is always shown. Keep it cheap: it is polled.
+   */
+  previews?: Record<string, (dirs: string[]) => boolean | Promise<boolean>>;
   dispose?(): void | Promise<void>;
 }
 

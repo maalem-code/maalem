@@ -150,3 +150,9 @@ export function windowLabel(w?: string | null): string {
 
 /** Newest first: the list, and the session a page opens on. */
 export const newestFirst = (list: SessionSummary[]) => [...list].sort((a, b) => b.createdAt - a.createdAt);
+
+/** Options as the person chose them: a change still waiting for the turn to end shows as the current value. */
+export function withPending(options: ConfigOption[], pending: Record<string, string | boolean> | undefined): ConfigOption[] {
+  if (!pending) return options;
+  return options.map((o) => (o.id in pending ? { ...o, currentValue: pending[o.id]! } : o));
+}

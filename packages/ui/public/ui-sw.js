@@ -55,3 +55,21 @@ self.addEventListener("fetch", (e) => {
   if (url.origin !== self.location.origin) return;
   if ((request.mode === "navigate" && url.pathname === "/") || OURS(url.pathname)) e.respondWith(answer(request, url.pathname));
 });
+
+// A click on a notification of the page (src/lib/desktopnotify.ts): hand it to an open page, which answers or opens the session.
+self.addEventListener("notificationclick", (e) => {
+  const data = e.notification.data;
+  e.notification.close();
+  if (!data?.session) return;
+  const optionId = e.action ? data.choices?.[e.action] : undefined;
+  const message = { t: "notification", session: data.session, permission: data.permission, optionId };
+  e.waitUntil(
+    (async () => {
+      const [client] = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+      if (!client) return void (await self.clients.openWindow("/"));
+      client.postMessage(message);
+      // an answer button does not pull the window forward; a click on the notification itself does
+      if (!optionId) await client.focus().catch(() => {});
+    })(),
+  );
+});

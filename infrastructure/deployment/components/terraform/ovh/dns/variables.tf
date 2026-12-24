@@ -44,3 +44,9 @@ variable "addresses" {
   type        = map(string)
   description = "The public IP of each machine, by name: ovh/floating-ip's addresses."
 }
+
+variable "extra_subdomains" {
+  type        = list(string)
+  default     = []
+  description = "More names of the zone pointing at the same machine."
+}

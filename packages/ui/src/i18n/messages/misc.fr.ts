@@ -1,6 +1,14 @@
 /** French messages of the "misc" area: Preview panels (services, web, API) and Settings. Top-level keys are namespaces owned by this file only (see docs/I18N.md).
  *  `settingDefs.<setting key>` mirrors CORE_SETTINGS (packages/protocol/src/settings.ts): a unit test keeps the two equal. */
 export const miscFr = {
+  preview: {
+    all: "Tous les panneaux (+{n})",
+    useful: "Panneaux utiles seulement",
+    agentShows: "L'agent a ouvert le panneau {panel}",
+    open: "Ouvrir",
+    noteShown: "L'agent a ouvert l'aperçu {panel} {url}",
+    noteHidden: "L'agent a masqué l'aperçu {panel}",
+  },
   services: {
     sessionServers: "Serveurs lancés par cette session",
     rescan: "Relire",
@@ -50,6 +58,7 @@ export const miscFr = {
     kilobytes: "{n} Ko"
   },
   webPreview: {
+    proxied: "Servi depuis la machine du démon, à travers votre connexion.",
     invalidAddress: "Adresse invalide.",
     localOnly: "Seules les adresses locales (localhost, 127.x.x.x) sont affichées ici.",
     selfOrigin: "C'est l'adresse de Maalem lui-même : choisissez le serveur de l'application.",
@@ -128,6 +137,17 @@ export const miscFr = {
       }
     },
     sessions: {
+      defaultMode: {
+        label: "Mode de permission par défaut",
+        description: "Le mode dans lequel démarre une session. Il ne change pas une session dont le mode a déjà été choisi. Les modes qui agissent sans demander engagent tous les membres : seul un admin règle ceci.",
+        options: {
+          default: "Manuel (demander)",
+          acceptEdits: "Accepter les modifications",
+          plan: "Plan",
+          auto: "Auto",
+          bypassPermissions: "Tout autoriser"
+        }
+      },
       resumeOnStart: {
         label: "Reprendre les sessions au démarrage",
         description: "Au redémarrage du démon, relance l'agent des sessions de ce workspace qui étaient actives à l'arrêt (au plus 8, les plus récentes). Sinon elles restent suspendues jusqu'au prochain message."

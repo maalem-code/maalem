@@ -106,3 +106,10 @@ validate, the Atmos stack loads and the workflow passes actionlint. Not verified
 compose file on a Linux host with a public IP (the `e2e:turn` test used a throwaway coturn on loopback), and the whole CI/CD: nothing was
 applied, the shapes read from the shared PKI's state (`outputs.ca`, `outputs.clients.local`) are copied from seniortech's use of it, and
 `docker compose` against a remote TLS daemon, the DNS record and Flatcar's boot on this machine are untested.
+
+## Remote Web preview
+
+To preview a web app running on the daemon's machine from anywhere, give the service a second host name pointing at it
+(`PREVIEW_DOMAIN` with Docker Compose, `RELAY_PREVIEW_URL` otherwise). It serves a few static files; the app's content goes from
+the daemon to the page over their direct connection, never through the service. Without it, the Web preview only frames
+`localhost` of the browser's own machine.

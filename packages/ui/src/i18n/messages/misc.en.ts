@@ -2,6 +2,14 @@ import type { miscFr } from "./misc.fr";
 
 /** English messages of the "misc" area: same shape as the French file. */
 export const miscEn: typeof miscFr = {
+  preview: {
+    all: "Show all panels (+{n})",
+    useful: "Only useful panels",
+    agentShows: "The agent opened the {panel} panel",
+    open: "Open",
+    noteShown: "Agent opened the {panel} preview {url}",
+    noteHidden: "Agent hid the {panel} preview",
+  },
   services: {
     sessionServers: "Servers started by this session",
     rescan: "Rescan",
@@ -51,6 +59,7 @@ export const miscEn: typeof miscFr = {
     kilobytes: "{n} KB"
   },
   webPreview: {
+    proxied: "Served from the daemon's machine, through your connection to it.",
     invalidAddress: "Invalid address.",
     localOnly: "Only local addresses (localhost, 127.x.x.x) are shown here.",
     selfOrigin: "That is Maalem's own address: pick the application's server.",
@@ -129,6 +138,17 @@ export const miscEn: typeof miscFr = {
       }
     },
     sessions: {
+      defaultMode: {
+        label: "Default permission mode",
+        description: "The mode a session starts in. It does not change a session whose mode was already chosen. Modes that act without asking concern every member: only an admin sets this.",
+        options: {
+          default: "Manual (ask)",
+          acceptEdits: "Accept edits",
+          plan: "Plan",
+          auto: "Auto",
+          bypassPermissions: "Allow everything"
+        }
+      },
       resumeOnStart: {
         label: "Resume sessions at start",
         description: "When the daemon restarts, brings back the agent of this workspace's sessions that were active when it stopped (at most 8, the most recent). Otherwise they stay suspended until the next message."

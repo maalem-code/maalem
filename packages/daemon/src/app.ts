@@ -91,6 +91,7 @@ export interface App {
   workspaceSetting<T extends boolean | number | string>(workspaceId: string | undefined, key: string): T | undefined;
   listSessions(): ReturnType<Session["summary"]>[];
   sessionDirs(s: Session): string[];
+  previewRelevance(dirs: string[]): Promise<Map<string, boolean>>;
   registerRepo(p: string): Promise<RepoInfo>;
   /** Workspace rules: create, rename, delete, compose, and the workspace a legacy caller lands in. */
   workspaces: WorkspaceService;
@@ -343,6 +344,10 @@ export async function createApp(opts: { port: number; defaultRepo: string; /** S
     onQuota: (pools) => broadcast({ t: "quota", pools }),
     rulesFor: (w) => (w ? store.governance.listRules().filter((r) => r.workspaceId === w) : []),
     isOwnTool: (params, toolName) => coordinator.isOwnTool(params, toolName),
+    defaultMode: (w) => {
+      const mode = workspaceSetting<string>(w, "sessions.defaultMode");
+      return mode === "default" ? undefined : mode;
+    },
     confinementMode: (s) => (workspaceSetting<string>(s.workspaceId, "agents.confinement") === "files" ? "files" : "off"),
     budgetBlock: (s) => budgets.block(s),
     keptDir: (agent, id) => kept.dirOf(agent, id),
@@ -404,7 +409,7 @@ export async function createApp(opts: { port: number; defaultRepo: string; /** S
     relay, setPeerAttach: (fn) => void (peerAttach.fn = fn),
     port: opts.port, defaultRepo: opts.defaultRepo, store, sessionServices, checksPolicy, review, kept, pushKept, goingOn, team, sessions, clients, who, coordinator, delivery, extHost, bootstrapToken,
     send, scopes, syncPage, broadcast, usersNow, pushUsers: () => broadcast({ t: "users", list: usersNow() }), settingSchema, settingsFor, pushSettings, dropUser,
-    pushComments, pushHandoffs, pushContract, pushDelivery, pushRepos, pushWorkspaces, pushTasks, pushRules, pushChecks, pushRecipes, pushLinks, workspaceSetting, listSessions, sessionDirs,
+    pushComments, pushHandoffs, pushContract, pushDelivery, pushRepos, pushWorkspaces, pushTasks, pushRules, pushChecks, pushRecipes, pushLinks, workspaceSetting, listSessions, sessionDirs, previewRelevance: (dirs) => extHost.previewRelevance(dirs),
     registerRepo, workspaces, workspaceFor, workspaceById, repoById, track,
   };
 

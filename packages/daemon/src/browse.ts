@@ -32,7 +32,11 @@ export async function listCheckout(dir: string, base = "HEAD", qualify: (f: stri
 }
 
 /** Read-only file access. Refuses anything that resolves outside `dir` (symlinks included) and anything that is not a regular file. */
-export async function readConfined(dir: string, rel: string): Promise<{ content: string; truncated: boolean; binary: boolean }> {
+/** Files a page can show but not read as text: sent whole, base64, with their type. */
+const VIEWABLE: Record<string, string> = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", bmp: "image/bmp", avif: "image/avif", pdf: "application/pdf" };
+export const MAX_VIEWABLE_BYTES = 5_000_000;
+
+export async function readConfined(dir: string, rel: string): Promise<{ content: string; truncated: boolean; binary: boolean; mime?: string }> {
   const MAX_BYTES = 1_000_000;
   const abs = path.resolve(dir, rel);
   if (abs !== dir && !abs.startsWith(dir + path.sep)) throw new Error(`path outside worktree: ${rel}`);
@@ -41,8 +45,15 @@ export async function readConfined(dir: string, rel: string): Promise<{ content:
   if (real !== root && !real.startsWith(root + path.sep)) throw new Error(`path outside worktree: ${rel}`);
   const st = await stat(real);
   if (!st.isFile()) throw new Error(`not a file: ${rel}`);
+  const mime = VIEWABLE[path.extname(real).slice(1).toLowerCase()];
   const fh = await open(real, "r");
   try {
+    if (mime) {
+      if (st.size > MAX_VIEWABLE_BYTES) return { content: "", truncated: true, binary: true, mime };
+      const whole = Buffer.alloc(st.size);
+      await fh.read(whole, 0, whole.length, 0);
+      return { content: whole.toString("base64"), truncated: false, binary: true, mime };
+    }
     const buf = Buffer.alloc(Math.min(st.size, MAX_BYTES));
     await fh.read(buf, 0, buf.length, 0);
     if (buf.subarray(0, 8000).includes(0)) return { content: "", truncated: false, binary: true };

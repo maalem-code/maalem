@@ -41,7 +41,7 @@ class FakeAgent {
   client!: ClientSide;
   opts!: LaunchOptions;
   exit!: (code: number | null, signal: string | null) => void;
-  constructor(private o: { resume?: boolean; load?: boolean; resumeFails?: boolean; sessionId?: string; modes?: acp.SessionModeState; authMethods?: unknown[] } = {}) {}
+  constructor(private o: { resume?: boolean; load?: boolean; resumeFails?: boolean; sessionId?: string; options?: { id: string; currentValue: string }[]; modes?: acp.SessionModeState; authMethods?: unknown[] } = {}) {}
 
   link: AgentLink = {
     initialize: async (p) => {
@@ -56,7 +56,7 @@ class FakeAgent {
     resumeSession: async (p) => {
       this.calls.push(`resume:${p.sessionId}`);
       if (this.o.resumeFails) throw new Error("transcript purged");
-      return {} as acp.ResumeSessionResponse;
+      return (this.o.options ? { configOptions: this.o.options } : {}) as acp.ResumeSessionResponse;
     },
     loadSession: async (p) => {
       this.calls.push(`load:${p.sessionId}`);
@@ -303,6 +303,27 @@ describe("Session against an in-memory agent", () => {
     expect(agents).toEqual([]);
   });
 
+  test("a resumed agent that had background tasks is told they no longer report, once", async () => {
+    setup(() => new FakeAgent({ resume: true }));
+    const s = await start();
+    await go(s, "watch the build");
+    agents[0]!.client.update({ sessionId: "acp-1", update: { sessionUpdate: "tool_call", toolCallId: "t1", title: "build", rawInput: { command: "make", run_in_background: true } } } as acp.SessionNotification);
+    agents[0]!.turns[0]!.end();
+    await waitFor("idle", () => s.state === "idle");
+
+    await s.suspend();
+    await s.resume();
+    expect(s.queued.map((q) => q.text)).toEqual([expect.stringContaining("no longer report")]);
+    expect(s.drainQueue()).toBe(true);
+    await waitFor("the notice", () => (agents[1]?.turns.length ?? 0) > 0);
+    agents[1]!.turns[0]!.end();
+    await waitFor("idle", () => s.state === "idle");
+
+    await s.suspend(); // nothing was started since: nothing to say
+    await s.resume();
+    expect(s.queued).toEqual([]);
+  });
+
   test("without `resume`, `load` restores the context and the replayed history is not stored twice", async () => {
     setup(() => new FakeAgent({ load: true }));
     const s = await start();
@@ -381,15 +402,67 @@ describe("Session against an in-memory agent", () => {
     await expect(c.readTextFile({ sessionId: "acp-1", path: "/etc/hosts" })).rejects.toThrow();
   });
 
-  test("changing an option needs an idle agent, then forwards it and records the new options", async () => {
+  test("an option chosen during a turn waits for its end, and applies before the next queued prompt", async () => {
     setup();
     const s = await start();
     await s.setConfigOption("model", "fast");
     expect(agents[0]!.calls).toContain("config:model");
-    expect(s.events.filter((e) => e.kind === "update").at(-1)!.data).toMatchObject({ sessionUpdate: "config_option_update" });
-    await go(s, "go");
-    await expect(s.setConfigOption("model", "slow")).rejects.toThrow(/wait for the current turn/);
+
+    await go(s, "one");
+    await s.submit("two");
+    const before = agents[0]!.calls.length;
+    await s.setConfigOption("mode", "plan");
+    await s.setConfigOption("model", "slow");
+    expect(agents[0]!.calls.length).toBe(before); // nothing is sent during the turn
+    expect(s.summary().pendingConfig).toEqual({ mode: "plan", model: "slow" });
+
     agents[0]!.turns[0]!.end();
+    await waitFor("the change", () => !s.summary().pendingConfig && agents[0]!.calls.length >= before + 2);
+    expect(agents[0]!.calls.slice(before, before + 2)).toEqual(["config:model", "config:mode"]);
+    expect(s.summary().pendingConfig).toBeUndefined();
+  });
+
+  test("the options chosen for a session are saved and put back when its agent is resumed, even after a daemon restart", async () => {
+    const defaults = [{ id: "mode", currentValue: "default" }, { id: "effort", currentValue: "low" }, { id: "model", currentValue: "small" }];
+    setup(() => new FakeAgent({ resume: true, options: defaults }));
+    const s = await start();
+    await s.setConfigOption("effort", "high");
+    await s.setConfigOption("model", "big");
+    // the agent changes its own mode (a plan was approved): kept too
+    agents[0]!.client.update({ sessionId: "acp-1", update: { sessionUpdate: "current_mode_update", currentModeId: "acceptEdits" } } as acp.SessionNotification);
+    await s.suspend();
+
+    const back = Session.restore(store.sessions.listSessions().find((r) => r.id === s.id)!, store, services);
+    open.push(back);
+    await back.resume();
+    expect(agents[1]!.calls.filter((c) => c.startsWith("config:"))).toEqual(["config:model", "config:effort", "config:mode"]);
+  });
+
+  test("a new session starts in the mode the settings ask for, and keeps it when the setting changes", async () => {
+    setup(() => new FakeAgent({ resume: true, modes: { currentModeId: "auto", availableModes: [{ id: "default", name: "d" }, { id: "plan", name: "p" }, { id: "auto", name: "a" }] } }));
+    let asked = "plan";
+    services.defaultMode = () => asked;
+    const s = await start();
+    expect(agents[0]!.calls).toContain("mode:plan");
+    asked = "auto";
+    await s.suspend();
+    await s.resume();
+    expect(store.sessions.listSessions().find((r) => r.id === s.id)!.config).toContain("plan");
+  });
+
+  test("the session list carries the question the session waits on, until it is answered", async () => {
+    setup();
+    const s = await start();
+    await go(s, "clean up");
+    const answer = agents[0]!.client.permission({ sessionId: "acp-1", toolCall: { toolCallId: "t1", title: "rm old.log" }, options: [{ optionId: "ok", kind: "allow_once", name: "Allow" }] } as acp.RequestPermissionRequest);
+    await waitFor("the question", () => s.state === "waiting-approval");
+    const ask = s.summary().ask!;
+    expect(ask).toMatchObject({ title: "rm old.log", options: [{ optionId: "ok", kind: "allow_once", name: "Allow" }] });
+    s.resolvePermission(ask.id, "ok");
+    await answer;
+    expect(s.summary().ask).toBeUndefined();
+    agents[0]!.turns[0]!.end();
+    await waitFor("idle", () => s.state === "idle");
   });
 
   test("an agent that is not available fails the start with a clear message", async () => {

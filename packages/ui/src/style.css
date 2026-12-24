@@ -137,9 +137,15 @@
   }
 }
 
-/* Phone: 16 px fields keep iOS from zooming the page on focus; bigger touch targets for the small icon buttons. */
-@media (max-width: 767px) {
-  input, textarea, select { font-size: 16px !important; }
+/*
+ * iOS only (it zooms the page when a field under 16 px takes the focus): everywhere else fields keep the size of the
+ * interface, which follows the zoom setting. The placeholder is not concerned by that zoom and keeps the text size.
+ */
+@supports (-webkit-touch-callout: none) {
+  @media (max-width: 767px) {
+    input, textarea, select { font-size: max(16px, 1rem) !important; }
+    input::placeholder, textarea::placeholder { font-size: 0.8125rem; }
+  }
 }
 
 /* The macOS app without a title bar (lib/titlebar.ts): the window's buttons are over the top left corner. */
