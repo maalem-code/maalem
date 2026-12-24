@@ -12,8 +12,9 @@ import { existsSync, readFileSync } from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
-import { app, BrowserWindow, dialog, Menu, session, shell } from "electron";
+import { app, BrowserWindow, Menu, session, shell } from "electron";
 import { DAEMON_STDIO, STDIN_CONTROL, stopDaemon } from "./daemon-process.js";
+import { actionOf, type Failure, failurePage, NEWER_DATA_EXIT } from "./failure.js";
 import { releasesPage, setupUpdates } from "./updater.js";
 import { windowLook } from "./window-look.js";
 
@@ -72,6 +73,31 @@ function withToolPaths(current = ""): string {
   return [...current.split(":").filter(Boolean), ...extra.filter((e) => !current.split(":").includes(e))].join(":");
 }
 
+class StartError extends Error {
+  constructor(readonly failure: Failure) {
+    super(failure.kind === "start" ? failure.reason : failure.kind);
+  }
+}
+
+/** Takes the place of the app's window when there is no daemon to show. */
+function showFailure(failure: Failure) {
+  const before = BrowserWindow.getAllWindows();
+  const w = new BrowserWindow({ width: 520, height: 270, useContentSize: true, resizable: false, maximizable: false, fullscreenable: false, title: "Maalem", backgroundColor: "#0a0a0a", webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, javascript: false } });
+  win = w; // the updates' own boxes belong to it
+  w.on("closed", () => { if (win === w) win = undefined; });
+  w.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  w.webContents.on("will-navigate", (e, url) => {
+    e.preventDefault();
+    const action = actionOf(url);
+    if (action === "update") void updates?.check(true);
+    else if (action === "retry") relaunch();
+    if (action === "retry" || action === "quit") app.quit();
+  });
+  void w.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(failurePage(failure, app.getLocale()))}`);
+  // their pages have lost their daemon; `destroy`: one that holds back its closing would stay in front of the reason
+  for (const b of before) b.destroy();
+}
+
 /** Local daemon: reuse the one on the wanted port, else start our own (and stop it on quit). */
 async function localBase(wanted = Number(process.env.PORT ?? 4317)): Promise<string> {
   if (await isMaalem(`http://127.0.0.1:${wanted}`)) return `http://127.0.0.1:${wanted}`;
@@ -81,19 +107,19 @@ async function localBase(wanted = Number(process.env.PORT ?? 4317)): Promise<str
   daemon = spawn(findBun(), [daemonEntry, STDIN_CONTROL], { env: { ...process.env, PORT: String(port), MAALEM_DATA: dataDir, MAALEM_VERSION: app.getVersion(), ...(bundledUi ? { MAALEM_UI: bundledUi } : {}), PATH: withToolPaths(process.env.PATH) }, stdio: [...DAEMON_STDIO] });
   // no process at all (Bun missing or not executable): there will be no exit either
   let failure = "";
+  let code: number | null = null;
   daemon.once("error", (e) => {
-    failure = `: ${e.message}`;
+    failure = e.message;
     if (daemon?.pid === undefined) daemon = undefined;
   });
-  daemon.once("exit", (code) => {
+  daemon.once("exit", (c) => {
     daemon = undefined;
-    if (stopping || !app.isReady() || !win) return;
-    dialog.showErrorBox("Maalem", `The daemon stopped (exit code ${code}).`);
-    app.quit();
+    code = c;
+    if (!stopping && !quitting && win) showFailure({ kind: "stopped", code: c });
   });
   const base = `http://127.0.0.1:${port}`;
   for (let i = 0; i < 100; i++) {
-    if (!daemon) throw new Error(`The daemon could not start${failure}`);
+    if (!daemon) throw new StartError(code === NEWER_DATA_EXIT ? { kind: "newer-data", version: app.getVersion() } : { kind: "start", reason: failure || `exit code ${code}` });
     if (await isMaalem(base)) return base;
     await sleep(150);
   }
@@ -147,14 +173,15 @@ async function createWindow(base: string) {
     wc.on("will-navigate", (e, url) => {
       if (new URL(url).origin !== origin()) {
         e.preventDefault();
-        if (/^https?:/.test(url)) void shell.openExternal(url);
+        if (/^https?:/.test(url) && !actionOf(url)) void shell.openExternal(url); // an order of `showFailure`'s page is not a page to open
       }
     });
   };
   harden(win.webContents);
   app.on("web-contents-created", (_e, wc) => wc !== win?.webContents && wc.getType() === "window" && harden(wc));
   session.defaultSession.setPermissionRequestHandler((_wc, _perm, cb) => cb(false));
-  win.on("closed", () => (win = undefined));
+  const own = win;
+  win.on("closed", () => { if (win === own) win = undefined; });
   // Windows logs off or shuts down without `will-quit`: ask at least, the system decides how long the daemon has
   win.on("session-end", () => void stopLocalDaemon());
   void win.loadURL(base);
@@ -183,12 +210,12 @@ app.whenReady().then(async () => {
     if (!remote) await signInLocally(base);
     appBase = base;
     await createWindow(base);
-    updates = setupUpdates({ base: () => appBase, window: () => win, stopDaemon: stopLocalDaemon, restartDaemon: restartLocalDaemon });
   } catch (e) {
     console.error("maalem: startup failed:", e);
-    dialog.showErrorBox("Maalem", e instanceof Error ? e.message : String(e));
-    app.quit();
+    showFailure(e instanceof StartError ? e.failure : { kind: "start", reason: e instanceof Error ? e.message : String(e) });
   }
+  // also without a daemon: a new version may be what is missing
+  updates = setupUpdates({ base: () => appBase, window: () => win, stopDaemon: stopLocalDaemon, restartDaemon: restartLocalDaemon });
 });
 /** Starts the app over once this process has ended. */
 function relaunch() {

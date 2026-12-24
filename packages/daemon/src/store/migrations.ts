@@ -364,11 +364,15 @@ export const MIGRATIONS: Migration[] = [
   "ALTER TABLE sessions ADD COLUMN config TEXT;",
 ];
 
+/** The data was written by a newer Maalem. The daemon then ends with this code, which the desktop app knows (packages/desktop/src/failure.ts). */
+export const NEWER_DATA_EXIT = 3;
+export class NewerDataError extends Error {}
+
 /** Brings the database to the latest schema, keeping a copy of existing data before changing it. */
 export function migrate(db: Database, dataDir: string): void {
   const current = (db.query("PRAGMA user_version").get() as { user_version: number }).user_version;
   // An older app opening data written by a newer one (after a downgrade) could silently corrupt it: refuse.
-  if (current > MIGRATIONS.length) throw new Error(`the data in ${dataDir} was written by a newer Maalem (schema ${current}, this version knows ${MIGRATIONS.length}): update Maalem, or use another data folder`);
+  if (current > MIGRATIONS.length) throw new NewerDataError(`the data in ${dataDir} was written by a newer Maalem (schema ${current}, this version knows ${MIGRATIONS.length}): update Maalem, or use another data folder`);
   // Before changing the schema of existing data, keep a copy of it (one per source version, never overwritten).
   if (current > 0 && current < MIGRATIONS.length) {
     const backup = path.join(dataDir, `maalem.db.before-v${current}`);

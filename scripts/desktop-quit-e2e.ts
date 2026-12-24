@@ -3,7 +3,8 @@
 // usage: bun run e2e:desktop   (opens a window for a few seconds; needs `bun run build:ui` and the Electron binary)
 //        MAALEM_APP=<path of a packaged executable> tests that one instead of the sources (without the failed start)
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { Database } from "bun:sqlite";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
@@ -11,6 +12,7 @@ import { Wire } from "./lib/wire.js";
 
 if (process.platform === "win32") throw new Error("not written for Windows yet: it slows the daemon with a shell script and quits with a signal");
 const PORT = 4390 + Math.floor(Math.random() * 8);
+const DEBUG = PORT + 20;
 const root = mkdtempSync(path.join(os.tmpdir(), "maalem-desktop-"));
 const [data, repo, profile] = ["data", "app", "profile"].map((d) => path.join(root, d)) as [string, string, string];
 for (const d of [data, repo]) mkdirSync(d);
@@ -30,14 +32,11 @@ writeFileSync(slowBun, `#!/bin/sh\n"${process.execPath}" "$@"\nc=$?\nsleep 3\nec
 chmodSync(slowBun, 0o755);
 const brokenBun = path.join(root, "broken-bun");
 writeFileSync(brokenBun, "not executable");
-// an error box waits for a click: print it instead
-const noBoxes = path.join(root, "no-boxes.cjs");
-writeFileSync(noBoxes, `require("electron").dialog.showErrorBox = (t, m) => console.log("[box]", t, m);`);
 
 const packaged = process.env.MAALEM_APP;
 const electron = packaged ?? (createRequire(path.resolve("packages/desktop/package.json"))("electron") as string);
 const launch = (bun: string) =>
-  spawn(electron, [...(packaged ? [] : ["-r", noBoxes, path.resolve("packages/desktop")]), `--user-data-dir=${profile}`], { env: { ...process.env, PORT: String(PORT), MAALEM_DATA: data, MAALEM_BUN: bun, MAALEM_OWNER: "Tester" }, stdio: ["ignore", "pipe", "inherit"] });
+  spawn(electron, [...(packaged ? [] : [path.resolve("packages/desktop")]), `--user-data-dir=${profile}`], { env: { ...process.env, PORT: String(PORT), MAALEM_DATA: data, MAALEM_BUN: bun, MAALEM_OWNER: "Tester", MAALEM_DEBUG_PORT: String(DEBUG) }, stdio: ["ignore", "pipe", "inherit"] });
 
 let failed = 0;
 const check = (ok: boolean, what: string, extra = "") => (console.log(`${ok ? "PASS" : "FAIL"}  ${what}${ok ? "" : ` ${extra}`}`), ok || failed++);
@@ -56,6 +55,17 @@ const mains = () =>
     .split("\n")
     .filter((l) => l.includes(`--user-data-dir=${profile}`) && !l.includes("--type=") && !l.includes(".AppImage --"))
     .map((l) => Number.parseInt(l, 10));
+/** The page of the app's window, through its debugging port. */
+const shown = () => fetch(`http://127.0.0.1:${DEBUG}/json/list`, { signal: AbortSignal.timeout(500) }).then(async (r) => ((await r.json()) as { type: string; title: string; url: string; webSocketDebuggerUrl: string }[]).find((t) => t.type === "page"), () => undefined);
+/** With the keyboard: the page has no script to call. Quit is its first button. */
+async function clickQuit() {
+  const ws = new WebSocket((await shown())!.webSocketDebuggerUrl);
+  await new Promise((r) => (ws.onopen = r));
+  const key = (type: string, k: string, code: number, text?: string) => ws.send(JSON.stringify({ id: ++calls, method: "Input.dispatchKeyEvent", params: { type, key: k, code: k, windowsVirtualKeyCode: code, ...(text ? { text } : {}) } }));
+  for (const [k, code, text] of [["Tab", 9], ["Enter", 13, "\r"]] as const) { key("keyDown", k, code, text); key("keyUp", k, code); await wait(200); }
+  ws.close();
+}
+let calls = 0;
 const page = async () => {
   const p = new Wire({ port: PORT, token: readFileSync(path.join(data, "owner.token"), "utf8").trim() });
   await p.opened();
@@ -65,10 +75,33 @@ const page = async () => {
 try {
   if (!packaged) {
     const broken = launch(brokenBun);
-    let out = "";
-    broken.stdout!.on("data", (d) => (out += d));
-    await until("the app to quit by itself after a failed start", () => gone(broken), 10_000);
-    check(out.includes("[box] Maalem The daemon could not start"), "a daemon that cannot start is reported, and the app still quits", out);
+    await until("the reason of the failed start", async () => /could not start|pas pu démarrer/.test((await shown())?.title ?? ""), 10_000);
+    check(true, "a daemon that cannot start is reported in a window");
+    broken.kill("SIGTERM"); // as "Quit" does
+    await until("the app to quit after a failed start", () => gone(broken), 5_000);
+    check(true, "and the app still quits");
+
+    const db = new Database(path.join(data, "maalem.db"));
+    db.exec("PRAGMA user_version = 9999");
+    db.close();
+    const old = launch(process.execPath);
+    await until("the advice to update", async () => /Update Maalem|Mettez Maalem à jour/.test((await shown())?.title ?? ""), 10_000);
+    check(true, "data written by a newer version: the app says to update");
+    await clickQuit();
+    await until("the app to quit from its button", () => gone(old), 5_000);
+    check(true, "its Quit button works");
+    rmSync(path.join(data, "maalem.db"));
+
+    const lost = launch(process.execPath);
+    await until("daemon", up);
+    await until("the page", async () => (await shown())?.url.startsWith(`http://127.0.0.1:${PORT}`) ?? false);
+    const [daemon] = execFileSync("ps", ["-axo", "pid=,ppid=,command="], { encoding: "utf8" }).split("\n").map((l) => l.trim().split(/\s+/)).filter((l) => Number(l[1]) === lost.pid && l.includes("--stdin-control"));
+    process.kill(Number(daemon![0]), "SIGKILL");
+    await until("the reason", async () => /Maalem stopped|Maalem s.*est arrêté/.test((await shown())?.title ?? ""), 10_000);
+    check(true, "a daemon that goes away takes the window's page with it, and the app says why");
+    await clickQuit();
+    await until("the app to quit", () => gone(lost), 5_000);
+    check(true, "and can be quit");
   }
 
   const first = launch(slowBun);
