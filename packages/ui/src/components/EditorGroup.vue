@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Columns2, Eye, GitCompareArrows, MessageSquare, Rows2, X } from "@lucide/vue";
-import { previewSub } from "@/lib/preview";
-import { sessionViews } from "@/lib/sessionviews";
+import { allPreviewEntries, previewSub } from "@/lib/preview";
+import { previewView, sessionViews } from "@/lib/sessionviews";
 import { computed, provide, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import TabContent from "./TabContent.vue";
@@ -23,6 +23,9 @@ const PANELS: Record<Panel, { label: () => string; icon: typeof Eye }> = {
 };
 const meta = (t: Tab) => {
   if (t.kind === "panel") {
+    // named after what it shows (Terminal, Services…), as in the activity bar
+    const sub = t.panel === "preview" ? allPreviewEntries.value.find((e) => e.key === previewSub.value) : undefined;
+    if (sub) return { label: sub.label, icon: previewView(sub).icon, color: "", title: sub.label };
     const p = PANELS[t.panel];
     return { label: p.label(), icon: p.icon, color: "", title: p.label() };
   }

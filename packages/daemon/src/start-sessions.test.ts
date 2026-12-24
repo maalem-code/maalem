@@ -82,6 +82,8 @@ describe("planStart", () => {
     await expect(planStart(req({ workspaceId: "w1", adopt: "abc" }), admin, deps())).rejects.toThrow("cannot adopt");
     const d = deps({ provider: () => provider({ history: {} }) as never });
     expect((await planStart(req({ workspaceId: "w1", adopt: "abc" }), admin, d)).adopt).toBe("abc");
+    expect(await planStart(req({ workspaceId: "w1", adopt: "abc", carry: true }), admin, d)).toMatchObject({ adopt: "abc", carry: true });
+    await expect(planStart(req({ workspaceId: "w1", carry: true }), admin, d)).rejects.toThrow("only a session that is adopted");
     await expect(planStart(req({ workspaceId: "w1", adopt: "abc", racers: [{ agent: "x" }, { agent: "y" }], prompt: "p" }), admin, d)).rejects.toThrow("race cannot adopt");
   });
 });

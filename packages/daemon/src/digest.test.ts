@@ -22,4 +22,8 @@ describe("digestSession", () => {
     expect(digestSession("T", [ev(1, "user_prompt", { text: "x" }), chunk(2, "sub", { _meta: { claudeCode: { parentToolUseId: "p" } } })])).not.toContain("sub");
     expect(digestSession("", [])).toBe("Title: (untitled)\nLast exchanges:");
   });
+  test("an adopted session tells what was said before it came here", () => {
+    const d = digestSession("T", [ev(1, "imported", { entries: [ev(1, "user_prompt", { text: "before" })], earlier: 0 }), ev(2, "user_prompt", { text: "after" })]);
+    expect(d).toBe("Title: T\nFirst request: before\nLast exchanges:\nPerson: before\nPerson: after");
+  });
 });

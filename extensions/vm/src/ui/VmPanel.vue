@@ -8,6 +8,7 @@ import { Keyboard, Monitor, RotateCw, SquareTerminal } from "@lucide/vue";
 import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from "vue";
 import type { UiApi } from "@maalem/ext-api";
 import { useI18n } from "vue-i18n";
+import SelectMenu from "@/components/SelectMenu.vue";
 import { Button } from "@/components/ui/button";
 
 /** The screen (noVNC) or a serial console (xterm) of a QEMU machine of the daemon's machine (daemon half: ../daemon.ts). */
@@ -188,9 +189,7 @@ onBeforeUnmount(() => {
 <template>
   <div class="flex h-full min-h-0 flex-col bg-background text-sm">
     <div class="flex flex-wrap items-center gap-2 border-b p-2 text-xs">
-      <select v-if="options.length" v-model="chosen" :title="t('vmPanel.console')" class="h-7 min-w-0 max-w-full rounded-md border bg-background px-2 text-xs">
-        <option v-for="o in options" :key="o.key" :value="o.key">{{ o.kind === "screen" ? t("vmPanel.screen") : t("vmPanel.serial") }} · {{ o.machine.name }} · {{ o.at }}</option>
-      </select>
+      <SelectMenu v-if="options.length" v-model="chosen" :label="t('vmPanel.console')" class="h-7" :options="options.map((o) => ({ value: o.key, label: `${o.kind === 'screen' ? t('vmPanel.screen') : t('vmPanel.serial')} · ${o.machine.name} · ${o.at}` }))" />
       <template v-if="end">
         <component :is="end.kind === 'screen' ? Monitor : SquareTerminal" class="size-3.5 text-muted-foreground" />
         <span class="text-muted-foreground">{{ state ? t(`vmPanel.state.${state}`) : "" }}</span>

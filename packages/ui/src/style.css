@@ -124,8 +124,13 @@
 }
 
 @layer base {
+  /* The system draws scrollbars and check boxes for a light page unless told otherwise; thin and without a track, they stay out of the way when a mouse makes macOS show them all the time. */
+  html.dark { color-scheme: dark; }
+  iframe { color-scheme: normal; } /* a previewed page keeps its own look */
   * {
     @apply border-border outline-ring/50;
+    scrollbar-width: thin;
+    scrollbar-color: oklch(1 0 0 / 16%) transparent;
   }
   body {
     @apply bg-background text-foreground;
@@ -142,3 +147,29 @@
     input::placeholder, textarea::placeholder { font-size: 0.8125rem; }
   }
 }
+
+/*
+ * The macOS app without a title bar (lib/titlebar.ts). The top of the window is one bar, whatever is under it: the same height across, one colour
+ * from the window's buttons to what follows them, one line below. The line between the activity bar and its neighbour starts under it: the
+ * buttons are wider than the activity bar and would sit across it. Their place and size come from the system (`titlebar-area-*`).
+ */
+html.titlebar {
+  /* the rem part is for a zoomed text (`ui.zoom`): what the bar holds grows, the buttons do not */
+  --window-bar: max(env(titlebar-area-height, 42px), 2.625rem);
+  /* how far the buttons reach over what is right of the activity bar (3rem) */
+  --window-buttons: max(0px, calc(env(titlebar-area-x, 88px) - 3rem));
+}
+html.titlebar .window-drag { display: block; position: fixed; inset: 0 0 auto; height: var(--window-bar); -webkit-app-region: drag; pointer-events: none; }
+html.titlebar :is(button, a, input, textarea, label, [role="menu"], [role="dialog"], [role="separator"], [data-no-drag]) { -webkit-app-region: no-drag; }
+html.titlebar .window-below { padding-top: var(--window-bar); }
+html.titlebar .window-start > * > .window-bar,
+html.titlebar .window-main > * > .window-bar { min-height: var(--window-bar); padding-block: 0.25rem; }
+html.titlebar .window-start > * > .window-bar { padding-left: calc(var(--window-buttons) + 0.25rem); }
+html.titlebar .window-rail { position: relative; border-right-color: transparent; padding-top: calc(var(--window-bar) + 0.375rem); }
+html.titlebar .window-rail::before { content: ""; position: absolute; inset: 0 -1px auto 0; height: var(--window-bar); border-bottom: 1px solid var(--border); }
+html.titlebar .window-rail::after { content: ""; position: absolute; inset: var(--window-bar) -1px 0 auto; width: 1px; background: var(--border); }
+/* the panel is hidden: the bar goes on in the page's colour */
+html.titlebar .window-rail-alone::before { background: var(--background); }
+/* the bar over a page that has nothing to put in it */
+html.titlebar .window-empty { display: block; flex-shrink: 0; height: var(--window-bar); border-bottom: 1px solid var(--border); }
+.window-drag, .window-empty { display: none; }

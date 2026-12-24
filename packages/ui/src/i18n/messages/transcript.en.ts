@@ -130,7 +130,7 @@ export const transcriptEn: typeof transcriptFr = {
     mostExpensive: "the most expensive session",
     thisWeekWorkspace: "This week (workspace)",
     title: "Usage and costs · {workspace}",
-    intro: "Computed from the session log: the tokens of each turn and the cost the agent reports. An agent that does not report a cost only shows up in tokens. Weeks run from Monday 00:00 UTC to Sunday.",
+    intro: "Computed from the session log: the tokens of each turn and the cost the agent reports. Only the sessions run in Maalem count here: what an agent spends outside is on the page to recover its sessions. An agent that does not report a cost only shows up in tokens. Weeks run from Monday 00:00 UTC to Sunday.",
     budgets: "Budgets",
     modeStop: "stops at the limit",
     modeWarn: "warning only",
@@ -149,6 +149,7 @@ export const transcriptEn: typeof transcriptFr = {
     working: "The agent is working",
   },
   artifacts: {
+    title: "Documents",
     loading: "Loading…",
     enlarge: "Enlarge",
     image: "Picture",
@@ -183,6 +184,8 @@ export const transcriptEn: typeof transcriptFr = {
     windowHours: "{n} h",
   },
   transcriptLib: {
+    importedCut: "The beginning of this conversation is not shown.",
+    importedEnd: "Recovered conversation. What follows happens in Maalem.",
     authRequired: "The agent asks to be signed in again (the login expired or is missing). Choose how to sign in:",
     loginStarted: "Login started on this machine: finish it in the browser that opens.",
     loginDone: "Signed in. The session continues with the new access.",

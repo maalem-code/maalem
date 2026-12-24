@@ -9,10 +9,11 @@ import { useMaalem } from "@/stores/maalem";
 /** The views of the selected session, as one flat list: Transcript, Review, then the Aperçu sub-views. */
 export type SessionView = { key: string; panel: L.Panel; sub?: string; label: string; icon: LucideIcon };
 const SUB_ICONS: Record<string, LucideIcon> = { services: Server, web: Globe, api: Send, artifacts: Images, "ext:android:android": Smartphone, "ext:terminal:terminal": SquareTerminal, "ext:vm:vm": Monitor };
+export const previewView = (e: { key: string; label: string }): SessionView => ({ key: `preview:${e.key}`, panel: "preview", sub: e.key, label: e.label, icon: SUB_ICONS[e.key] ?? Eye });
 export const sessionViews = computed<SessionView[]>(() => [
   { key: "transcript", panel: "transcript", label: "Transcript", icon: MessagesSquare },
   { key: "review", panel: "review", label: "Review", icon: GitCompareArrows },
-  ...previewEntries.value.map((e) => ({ key: `preview:${e.key}`, panel: "preview" as const, sub: e.key, label: e.label, icon: SUB_ICONS[e.key] ?? Eye })),
+  ...previewEntries.value.map(previewView),
 ]);
 
 /** Which view is on screen (null when another page or a file is). */

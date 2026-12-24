@@ -22,13 +22,13 @@ describe("activity bar order", () => {
     await Promise.resolve();
     expect(m.activityOrder.value).toContain("tasks");
   });
-  test("hiding removes an icon, showing brings it back, and the last one cannot be hidden", () => {
-    m.hideItem("explorer");
-    expect(m.visibleItems.value.some((i) => i.key === "explorer")).toBe(false);
-    m.showItem("explorer");
-    expect(m.visibleItems.value.some((i) => i.key === "explorer")).toBe(true);
-    m.hideItem("explorer");
+  test("hiding removes an icon and showing brings it back; the sessions always stay", () => {
     m.hideItem("tasks");
-    expect(m.visibleItems.value.length).toBe(1);
+    expect(m.visibleItems.value.some((i) => i.key === "tasks")).toBe(false);
+    m.showItem("tasks");
+    expect(m.visibleItems.value.some((i) => i.key === "tasks")).toBe(true);
+    m.hideItem("explorer");
+    expect(m.visibleItems.value.some((i) => i.key === "explorer")).toBe(true);
+    expect(m.hiddenItems.value.some((i) => i.key === "explorer")).toBe(false);
   });
 });

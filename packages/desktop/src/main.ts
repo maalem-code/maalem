@@ -15,6 +15,7 @@ import path from "node:path";
 import { app, BrowserWindow, dialog, Menu, session, shell } from "electron";
 import { DAEMON_STDIO, STDIN_CONTROL, stopDaemon } from "./daemon-process.js";
 import { releasesPage, setupUpdates } from "./updater.js";
+import { windowLook } from "./window-look.js";
 
 const dataDir = process.env.MAALEM_DATA ?? path.join(os.homedir(), ".maalem");
 // Packaged app: electron-builder puts the bundled daemon, the UI and a Bun binary in resources/ (see scripts/stage-desktop.ts).
@@ -123,20 +124,23 @@ async function signInLocally(base: string) {
   await session.defaultSession.cookies.set({ url: base, name: `maalem_token_${new URL(base).port}`, value: readFileSync(file, "utf8").trim(), httpOnly: true, sameSite: "strict", expirationDate: Date.now() / 1000 + 30 * 86400 });
 }
 
-function createWindow(base: string) {
-  const origin = () => new URL(appBase ?? base).origin; // a restarted daemon may have moved to another port
-  win = new BrowserWindow({
+async function createWindow(base: string) {
+  const html = await fetch(base, { signal: AbortSignal.timeout(3000) }).then((r) => r.text(), () => "");
+  const look: Electron.BrowserWindowConstructorOptions = {
     width: 1400,
     height: 900,
     title: "Maalem",
     backgroundColor: "#0a0a0a",
+    ...windowLook(process.platform, html),
     webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true },
-  });
+  };
+  const origin = () => new URL(appBase ?? base).origin; // a restarted daemon may have moved to another port
+  win = new BrowserWindow(look);
   // Links leave the app (system browser); the window never navigates away from the daemon.
   // Same rules for every window of the app: its own pages may open a window (one per workspace), anything else goes to the system browser.
   const harden = (wc: Electron.WebContents) => {
     wc.setWindowOpenHandler(({ url }) => {
-      if (new URL(url).origin === origin()) return { action: "allow", overrideBrowserWindowOptions: { width: 1400, height: 900, title: "Maalem", backgroundColor: "#0a0a0a", webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true } } };
+      if (new URL(url).origin === origin()) return { action: "allow", overrideBrowserWindowOptions: look };
       if (/^https?:/.test(url)) void shell.openExternal(url);
       return { action: "deny" };
     });
@@ -178,7 +182,7 @@ app.whenReady().then(async () => {
     const base = remote ? remote.replace(/\/+$/, "") : await localBase();
     if (!remote) await signInLocally(base);
     appBase = base;
-    createWindow(base);
+    await createWindow(base);
     updates = setupUpdates({ base: () => appBase, window: () => win, stopDaemon: stopLocalDaemon, restartDaemon: restartLocalDaemon });
   } catch (e) {
     console.error("maalem: startup failed:", e);

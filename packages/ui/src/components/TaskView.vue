@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import SelectMenu from "./SelectMenu.vue";
 import PageShell from "./PageShell.vue";
 import { CheckCircle2, History, RotateCcw, Trash2 } from "@lucide/vue";
 import { computed, ref, watch } from "vue";
@@ -43,7 +44,7 @@ const confirmDelete = ref(false);
 <template>
   <PageShell v-if="task">
     <template #title>
-      <Input v-model="title" class="h-8 min-w-0 flex-1 border-transparent bg-transparent px-1 text-base font-semibold shadow-none hover:border-input focus-visible:border-input" @blur="saveText" @keydown.enter="($event.target as HTMLInputElement).blur()" />
+      <Input v-model="title" class="-ml-2 h-8 min-w-0 max-w-md flex-1 border-transparent bg-transparent px-2 text-base font-semibold shadow-none dark:bg-transparent hover:border-input focus-visible:border-input" @blur="saveText" @keydown.enter="($event.target as HTMLInputElement).blur()" />
     </template>
     <template #actions>
       <Badge :variant="task.status === 'done' ? 'secondary' : 'outline'">{{ task.status === "done" ? t("taskView.done") : t("taskView.open") }}</Badge>
@@ -79,10 +80,7 @@ const confirmDelete = ref(false);
         </button>
         <div v-if="free.length" class="flex items-center gap-2 pt-1 text-xs text-muted-foreground">
           {{ t("taskView.attach") }}
-          <select class="h-7 rounded-md border bg-background px-2 text-xs" @change="(e) => { const v = (e.target as HTMLSelectElement).value; if (v) store.setSessionTask(v, task!.id); (e.target as HTMLSelectElement).value = ''; }">
-            <option value="">{{ t("taskView.choose") }}</option>
-            <option v-for="s in free" :key="s.id" :value="s.id">{{ s.title }}</option>
-          </select>
+          <SelectMenu class="h-7 max-w-72" model-value="" :placeholder="t('taskView.choose')" :options="free.map((s) => ({ value: s.id, label: s.title }))" @update:model-value="store.setSessionTask($event, task!.id)" />
         </div>
       </section>
 

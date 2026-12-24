@@ -1,4 +1,5 @@
 import { toolImages } from "../tool-images.js";
+import { createHash } from "node:crypto";
 import { keepRace } from "../keep-race.js";
 import { PROTOCOL_VERSION, isAdminRole, canUseMode, forbidden, notFound, type UserInfo } from "@maalem/protocol";
 import { can } from "../auth.js";
@@ -23,6 +24,7 @@ export const sessionHandlers: Handlers<"hello" | "create" | "race_keep" | "promp
     }
     // On (re)connect and on every workspace switch: scope the page and replay what it has not seen yet.
     app.syncPage(ws, m.workspaceId, m.cursors);
+    app.pushKept(ws);
   },
   async create(m, { app, me, fail, reply }) {
     const { store } = app;
@@ -45,7 +47,7 @@ export const sessionHandlers: Handlers<"hello" | "create" | "race_keep" | "promp
         store.tasks.deleteTask(id);
         app.pushTasks();
       },
-      create: (o) => Session.create(o.repos, store, app.sessionServices, o.taskId, me.id, o.workspaceId, o.agent, o.raceId, undefined, o.adopt),
+      create: (o) => Session.create(o.repos, store, app.sessionServices, o.taskId, me.id, o.workspaceId, o.agent, o.raceId, undefined, o.adopt ? { id: o.adopt, carry: o.carry } : undefined),
       track: (s) => app.track(s),
       forget: (s) => app.sessions.delete(s.id),
     }).catch((err) => {
@@ -54,6 +56,7 @@ export const sessionHandlers: Handlers<"hello" | "create" | "race_keep" | "promp
     });
     app.broadcast({ t: "sessions", list: app.listSessions() });
     for (const sess of started) app.broadcast({ t: "events", session: sess.id, list: [...sess.events], replay: true });
+    if (plan.adopt) app.pushKept(); // the kept copy says which session goes on with it
     if (m.ref && started[0]) reply({ t: "created", ref: m.ref, session: started[0].id });
     kickOff(started, plan, me.id, fail);
   },
@@ -103,8 +106,10 @@ export const sessionHandlers: Handlers<"hello" | "create" | "race_keep" | "promp
   async diff(_m, { s, reply }) {
     reply({ t: "diff", session: s.id, parts: await s.diff() });
   },
-  async files(_m, { s, reply }) {
-    reply({ t: "files", session: s.id, ...(await s.listFiles()) });
+  async files(m, { s, reply }) {
+    const { files, changed } = await s.listFiles();
+    const tag = createHash("sha1").update(files.join("\0")).digest("base64url");
+    reply({ t: "files", session: s.id, tag, changed, ...(m.known === tag ? {} : { files }) });
   },
   tool_images(m, { app, s, reply }) {
     reply({ t: "tool_images", session: s.id, toolCallId: m.toolCallId, images: toolImages(app.store.events.loadToolUpdates(s.id, m.toolCallId), m.toolCallId) });
@@ -143,6 +148,7 @@ export const sessionHandlers: Handlers<"hello" | "create" | "race_keep" | "promp
   async close(m, { app, me, s }) {
     if (m.remove && !can.removeSession(me, s.createdBy)) throw forbidden("only the person who started a session (or an admin) can remove it");
     await s.close(Boolean(m.remove));
+    if (s.adoptedId) app.pushKept();
     if (m.remove) {
       app.sessions.delete(s.id);
       app.coordinator.forget(s.id);

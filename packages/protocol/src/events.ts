@@ -31,7 +31,10 @@ export interface RuleNote {
  */
 export interface EventPayloads {
   // ---- the agent process and the session itself
-  adopted: { agent: string; externalId: string };
+  /** `reviewFrom`: by repository, the commit its review starts at when the branch already held work. `carried`: how many uncommitted files came along, when that was asked. */
+  adopted: { agent: string; externalId: string; by?: string; reviewFrom?: Record<string, string>; carried?: number };
+  /** The conversation an adopted session had before, for people to read. One event that wraps it, so that no other reader (usage, audit, queue…) takes it for what happened here. */
+  imported: { entries: SessionEvent[]; earlier: number };
   worktree: { cwd: string; mounts: { name: string; dir: string; branch: string; base: string }[] };
   initialized: { agentInfo: unknown; agentCapabilities: unknown; authMethods: unknown };
   session_created: { acpSessionId: string; modes: unknown; configOptions: unknown };
@@ -107,7 +110,7 @@ export type TypedEvent = { [K in EventKind]: { seq: number; ts: number; kind: K;
 export type NoteKind = "error" | "auth_login" | "race_kept" | "renamed" | "review_comment" | "review_comment_deleted" | "review_comment_status" | "review_requested" | "delivery" | "task_deleted" | "handoff_decided" | "message_sent" | "message_received" | "preview" | "budget_warning" | "budget_reached";
 
 const KINDS: Record<EventKind, 1> = {
-  adopted: 1, worktree: 1, initialized: 1, session_created: 1, session_resumed: 1, context_lost: 1, confinement: 1, state: 1, mode: 1, agent_log: 1, agent_exit: 1,
+  adopted: 1, imported: 1, worktree: 1, initialized: 1, session_created: 1, session_resumed: 1, context_lost: 1, confinement: 1, state: 1, mode: 1, agent_log: 1, agent_exit: 1,
   fs_write: 1, update: 1, error: 1, auth_required: 1, auth_login: 1, renamed: 1, titled: 1, suspended: 1, interrupted: 1, user_prompt: 1, turn_end: 1, prompt_queued: 1, prompt_dequeued: 1, prompt_queue_moved: 1,
   permission: 1, permission_resolved: 1, auto_approved: 1, auto_denied: 1, check_started: 1, check_finished: 1, check_override: 1, review_comment: 1,
   review_comment_deleted: 1, review_comment_status: 1, review_requested: 1, delivery: 1, race_kept: 1, handoff_decided: 1, message_sent: 1, message_received: 1, preview: 1,

@@ -89,3 +89,19 @@ describe("buildTranscript", () => {
     expect(notes[4]).toMatchObject({ tone: "error" });
   });
 });
+
+describe("context_lost", () => {
+  const lost = () => ev("context_lost", { message: "gone", previous: "x" });
+  test("says nothing when there was nothing to lose, and does otherwise", () => {
+    expect(buildTranscript([lost()])).toEqual([]);
+    expect(buildTranscript([ev("user_prompt", { text: "hi" }), lost()]).map((i) => i.kind)).toEqual(["user", "note"]);
+    expect(buildTranscript([ev("adopted", { agent: "a", externalId: "x" }), lost()]).map((i) => i.kind)).toEqual(["note"]);
+  });
+});
+
+test("an imported conversation is read before what happens here, with keys of its own", () => {
+  const entries = [{ seq: 1, ts: 1, kind: "user_prompt", data: { text: "before" } }] as SessionEvent[];
+  const items = buildTranscript([ev("adopted", {}), ev("imported", { entries, earlier: 3 }), { ...ev("user_prompt", { text: "after" }), seq: 1 }]);
+  expect(items.map((i) => i.kind)).toEqual(["note", "user", "note", "user"]);
+  expect(new Set(items.map((i) => i.key)).size).toBe(4);
+});

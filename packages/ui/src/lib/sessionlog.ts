@@ -1,4 +1,4 @@
-import { reactive } from "vue";
+import { markRaw, reactive } from "vue";
 import type { SessionEvent } from "@maalem/protocol";
 
 /**
@@ -16,7 +16,7 @@ export function createSessionLog() {
   function add(session: string, ev: SessionEvent): boolean {
     const list = (events[session] ??= []);
     if (ev.seq <= (cursors[session] ?? 0)) return false;
-    list.push(ev);
+    list.push(markRaw(ev)); // an event never changes: watching the inside of each one only costs time
     cursors[session] = ev.seq;
     if (ev.kind === "turn_end") lastTurnEnd[session] = ev.ts;
     return true;
@@ -26,7 +26,8 @@ export function createSessionLog() {
   function replay(session: string, list: SessionEvent[]): number {
     const fresh = list.filter((e) => e.seq > (cursors[session] ?? 0));
     if (!fresh.length) return 0;
-    (events[session] ??= []).push(...fresh);
+    const all = (events[session] ??= []);
+    for (const e of fresh) all.push(markRaw(e)); // one by one: too many arguments for one call in a very long session
     cursors[session] = fresh[fresh.length - 1]!.seq;
     const end = [...fresh].reverse().find((e) => e.kind === "turn_end");
     if (end) lastTurnEnd[session] = end.ts;

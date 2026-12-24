@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { Boxes } from "@lucide/vue";
+import { Boxes, History } from "@lucide/vue";
 import { ref } from "vue";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { wizardOpen } from "@/lib/onboarding";
 import { useMaalem } from "@/stores/maalem";
 import { useI18n } from "vue-i18n";
 
@@ -25,6 +26,7 @@ function create() {
         <Button type="submit" :disabled="!name.trim()">{{ t("workspaceWelcome.create") }}</Button>
       </form>
       <p v-else class="text-sm">{{ t("workspaceWelcome.noneYet") }}</p>
+      <button v-if="store.isAdmin && store.withHistory.length" type="button" class="flex items-center gap-2 text-sm text-muted-foreground underline hover:text-foreground" @click="wizardOpen = true"><History class="size-4" /> {{ t("recover.link") }}</button>
     </div>
   </div>
 </template>

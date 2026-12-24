@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { BookOpen, Check, Circle, Eye, FolderTree, GitCompareArrows, Keyboard, MessagesSquare, ShieldQuestion } from "@lucide/vue";
+import { BookOpen, Check, Circle, Eye, FolderTree, GitCompareArrows, History, Keyboard, MessagesSquare, ShieldQuestion } from "@lucide/vue";
 import { computed, ref } from "vue";
 import NewSessionForm from "./NewSessionForm.vue";
 import { Button } from "@/components/ui/button";
@@ -51,6 +51,8 @@ const finish = () => {
         <Button v-else-if="next?.id === s.id && !props.embedded && store.isAdmin" size="sm" variant="outline" class="ml-auto" @click="wizardOpen = true">{{ t("gettingStarted.continue") }}</Button>
       </li>
     </ol>
+
+    <button v-if="!props.embedded && store.isAdmin && store.withHistory.length" type="button" class="flex items-center gap-3 rounded-md border px-3 py-2 text-left text-sm hover:bg-accent/40" @click="store.view = { kind: 'history' }"><History class="size-4 shrink-0 text-muted-foreground" /> {{ t("recover.link") }}</button>
 
     <NewSessionForm v-if="creating && store.workspace" class="rounded-md border" @created="((creating = false), finish())" />
     <p v-else-if="creating" class="text-sm text-muted-foreground">{{ t("gettingStarted.createWorkspaceFirst") }}</p>

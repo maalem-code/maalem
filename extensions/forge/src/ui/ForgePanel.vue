@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import SelectMenu from "@/components/SelectMenu.vue";
 import { ExternalLink, GitMerge, GitPullRequest, MessageSquarePlus, RefreshCw } from "@lucide/vue";
 import type { UiApi } from "@maalem/ext-api";
 import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, reactive, ref, watch } from "vue";
@@ -22,6 +23,15 @@ const repos = computed(() => api.workspaceRepos());
 const repoId = ref("");
 watch(repos, (list) => { if (!list.some((r) => r.id === repoId.value)) repoId.value = list[0]?.id ?? ""; }, { immediate: true });
 
+/** Open pull requests of each repository, so one sees where they are; the one with the most opens unless the person chose. */
+const counts = reactive<Record<string, number>>({});
+let chosen = false; // or something was opened: from then on the page never changes repository by itself
+function choose(id: string) {
+  chosen = true;
+  repoId.value = id;
+}
+watch(repos, (list, before) => { if (list.map((r) => r.id).join() === before.map((r) => r.id).join()) return; chosen = false; askCounts(); });
+const askCounts = () => { for (const r of repos.value) if (r.id !== repoId.value) api.send("list", { repo: r.id, state: "open", count: true }); };
 const state = ref<"open" | "closed" | "all">("open");
 const prs = ref<PrSummary[]>([]);
 const caps = ref<Capabilities>({ requestChanges: true, mergeMethods: ["merge"] });
@@ -77,6 +87,11 @@ const checksSummary = computed(() => {
 const unsub = [
   api.on("list", (d) => {
     const m = d as { repo: string; state: string; prs: PrSummary[]; capabilities: Capabilities; canAdmin: boolean };
+    if (m.state === "open") counts[m.repo] = m.prs.length;
+    if (!chosen && !selected.value && state.value === "open") {
+      const most = [...repos.value].sort((a, b) => (counts[b.id] ?? 0) - (counts[a.id] ?? 0))[0];
+      if (most && (counts[most.id] ?? 0) > (counts[repoId.value] ?? 0)) return void (repoId.value = most.id); // asks for its list
+    }
     if (m.repo !== repoId.value || m.state !== state.value) return;
     loading.value = false; listed.value = true; unavailable.value = "";
     prs.value = m.prs; caps.value = m.capabilities; canAdmin.value = m.canAdmin;
@@ -119,6 +134,7 @@ const loadDetail = (n: number) => api.send("detail", { repo: repoId.value, numbe
 const loadDiff = (n: number) => api.send("diff", { repo: repoId.value, number: n });
 
 function open(n: number) {
+  chosen = true;
   selected.value = n; pr.value = null; tab.value = "conversation"; diffFiles.value = []; text.value = ""; inlineAt.value = "";
   loadDetail(n);
 }
@@ -157,7 +173,7 @@ watch(state, () => { prs.value = []; listed.value = false; loadList(); });
 let timer: ReturnType<typeof setInterval> | undefined;
 function start() { stop(); loadList(); timer = setInterval(() => { if (document.hidden) return; loadList(); if (selected.value) loadDetail(selected.value); }, Math.max(10, api.setting<number>(`${api.extensionId}.pollSeconds`) ?? 30) * 1000); }
 function stop() { if (timer) clearInterval(timer); timer = undefined; }
-onMounted(start);
+onMounted(() => { start(); askCounts(); });
 onActivated(start);
 onDeactivated(stop);
 onBeforeUnmount(() => { stop(); unsub.forEach((u) => u()); });
@@ -169,14 +185,10 @@ const lineTarget = (l: { type: string; oldNo?: number; newNo?: number }): { side
 
 <template>
   <div class="flex h-full min-h-0 flex-col text-sm">
-    <div class="flex flex-wrap items-center gap-2 border-b px-3 py-2">
+    <div class="window-bar flex flex-wrap items-center gap-2 border-b px-3 py-2">
       <GitPullRequest class="size-4 text-muted-foreground" />
-      <select v-model="repoId" class="h-7 rounded-md border bg-background px-2 text-xs" :disabled="!repos.length">
-        <option v-for="r in repos" :key="r.id" :value="r.id">{{ r.name }}</option>
-      </select>
-      <select v-model="state" class="h-7 rounded-md border bg-background px-2 text-xs">
-        <option value="open">{{ t("forgePanel.filterOpen") }}</option><option value="closed">{{ t("forgePanel.filterClosed") }}</option><option value="all">{{ t("forgePanel.filterAll") }}</option>
-      </select>
+      <button v-for="r in repos" :key="r.id" type="button" :class="cn('h-7 rounded-md border px-2 text-xs', r.id === repoId ? 'bg-accent font-medium' : 'text-muted-foreground hover:bg-accent/50')" :aria-pressed="r.id === repoId" @click="choose(r.id)">{{ r.name }}<span v-if="counts[r.id] !== undefined" class="ml-1.5 tabular-nums">{{ counts[r.id] }}</span></button>
+      <SelectMenu :model-value="state" class="h-7" :options="[{ value: 'open', label: t('forgePanel.filterOpen') }, { value: 'closed', label: t('forgePanel.filterClosed') }, { value: 'all', label: t('forgePanel.filterAll') }]" @update:model-value="state = $event as typeof state" />
       <span class="ml-auto text-[0.6875rem] text-muted-foreground" :title="t('forgePanel.accountHint')">{{ t("forgePanel.accountNote") }}</span>
       <Button size="sm" variant="ghost" class="h-7 px-2" :title="t('forgePanel.refresh')" @click="loadList"><RefreshCw :class="cn('size-3.5', loading && 'animate-spin')" /></Button>
     </div>
@@ -188,7 +200,7 @@ const lineTarget = (l: { type: string; oldNo?: number; newNo?: number }): { side
       <div class="flex-[2] overflow-auto border-b" style="min-height: 6rem">
         <div v-if="listed && !prs.length && !loading" class="p-4 text-xs text-muted-foreground">{{ t("forgePanel.noPr") }}</div>
         <ul>
-          <li v-for="p in prs" :key="p.number" :class="cn('flex cursor-pointer items-center gap-2 px-3 py-1.5 hover:bg-muted/50', p.number === selected && 'bg-primary/15')" @click="open(p.number)">
+          <li v-for="p in prs" :key="p.number" :class="cn('flex cursor-pointer items-center gap-2 px-3 py-1.5 hover:bg-muted/50', p.number === selected && 'bg-primary/15 hover:bg-primary/15')" @click="open(p.number)">
             <span :class="cn('shrink-0 rounded border px-1.5 text-[0.625rem] leading-4', STATE_CLASS[p.state])">{{ p.draft ? t("forgePanel.draft") : stateLabel(p.state) }}</span>
             <span class="min-w-0 flex-1 truncate">{{ p.title }} <span class="font-mono text-[0.6875rem] text-muted-foreground">#{{ p.number }}</span></span>
             <span class="hidden min-w-0 max-w-[28%] truncate font-mono text-[0.6875rem] text-muted-foreground lg:inline" :title="`${p.head} → ${p.base}`">{{ p.head }} → {{ p.base }}</span>
@@ -259,7 +271,7 @@ const lineTarget = (l: { type: string; oldNo?: number; newNo?: number }): { side
                   <Button v-if="caps.requestChanges" size="sm" variant="secondary" :disabled="busy || !text.trim()" @click="review('request_changes')">{{ t("forgePanel.requestChanges") }}</Button>
                   <span class="ml-auto" />
                   <template v-if="canAdmin">
-                    <select v-model="method" class="h-8 rounded-md border bg-background px-2 text-xs"><option v-for="m in caps.mergeMethods" :key="m" :value="m">{{ m }}</option></select>
+                    <SelectMenu :model-value="method" :options="caps.mergeMethods.map((m) => ({ value: m, label: m }))" @update:model-value="method = $event as MergeMethod" />
                     <Button size="sm" :disabled="busy || pr.mergeable === false" @click="merge"><GitMerge class="size-4" /> {{ t("forgePanel.merge") }}</Button>
                     <Button size="sm" variant="ghost" class="text-red-400" :disabled="busy" @click="close">{{ t("forgePanel.close") }}</Button>
                   </template>

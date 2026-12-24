@@ -123,8 +123,6 @@ export const extFr = {
     pickCommit: "Choisissez un commit.",
     copyHash: "Copier le hash complet",
     parents: "parent | parents",
-    changedByCommit: "Modifiés par ce commit",
-    allFiles: "Tous les fichiers",
     allFilesCount: "Tous les fichiers ({count})",
     binary: "bin",
     noFileChange: "Commit sans changement de fichier.",

@@ -2,11 +2,13 @@
 import { DEFAULT_AGENT } from "@maalem/protocol";
 import AgentSelect from "./AgentSelect.vue";
 import { Bot, Check, ChevronDown, FileDiff, MessageSquarePlus, RotateCcw, Send, X } from "@lucide/vue";
-import { computed, reactive, ref, watch } from "vue";
+import { computed, nextTick, reactive, ref, shallowReactive, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import ChecksPanel from "./ChecksPanel.vue";
 import ReviewTree from "./ReviewTree.vue";
-import HighlightedLine from "./HighlightedLine.vue";
+import SideColumn from "./SideColumn.vue";
+import DiffLines from "./DiffLines.vue";
+import WhenNear from "./WhenNear.vue";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -14,6 +16,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { type DiffFile, type DiffLine, parseDiff } from "@/lib/diff";
 import { highlightDiffFile, type ThemedToken } from "@/lib/highlight";
 import { anchorComments, lineKey } from "@/lib/review";
+import { isMobile } from "@/lib/mobile";
 import { cn } from "@/lib/utils";
 import AgentIcon from "./AgentIcon.vue";
 import { useMaalem } from "@/stores/maalem";
@@ -26,12 +29,11 @@ const files = computed(() => {
   const parts = state.value ?? [];
   return parts.flatMap((p) => parseDiff(p.diff).map((f) => (parts.length > 1 ? { ...f, path: `${p.mount}/${f.path}` } : f)));
 });
-const statusText = computed(() => (state.value ?? []).map((p) => p.status).join(""));
 const totals = computed(() => ({ adds: files.value.reduce((n, f) => n + f.adds, 0), dels: files.value.reduce((n, f) => n + f.dels, 0) }));
 
 // Syntax colours arrive after the plain diff is shown (progressive enhancement).
 // Cache key = path + content hash, so an edit that keeps the same +/- counts is still re-highlighted.
-const tokens = reactive<Record<string, (ThemedToken[] | null)[]>>({});
+const tokens = shallowReactive<Record<string, (ThemedToken[] | null)[]>>({});
 const inFlight = new Set<string>();
 
 function fingerprint(f: DiffFile): string {
@@ -41,10 +43,17 @@ function fingerprint(f: DiffFile): string {
 }
 const keyOf = new WeakMap<DiffFile, string>();
 
+// A session can change a hundred files: only those that came near the screen are drawn and coloured. All of them at once are more
+// than a hundred thousand elements, and every resize of a panel then takes a quarter of a second.
+const near = reactive(new Set<string>());
+watch(() => store.selectedId, () => near.clear()); // before the colours below: another session starts from its own first files
+const heightOf = (f: DiffFile) => f.lines.length * 20 + 8;
+
 watch(
-  files,
-  (fs) => {
+  [files, () => near.size],
+  ([fs]) => {
     for (const f of fs) {
+      if (!near.has(f.path)) continue;
       const key = fingerprint(f);
       keyOf.set(f, key);
       if (key in tokens || inFlight.has(key)) continue;
@@ -103,28 +112,41 @@ function sendReview() {
 watch(() => store.selectedId, () => (draft.value = null));
 
 // the tree jumps to a file's diff
-const main = ref<HTMLElement>();
-function goto(path: string) {
-  const el = document.getElementById(`diff-${path}`);
-  if (el) el.scrollIntoView({ block: "start", behavior: "smooth" });
+async function goto(path: string) {
+  near.add(path);
+  await nextTick();
+  // at once: a smooth scroll would go past, and draw, every file on the way
+  document.getElementById(`diff-${path}`)?.scrollIntoView({ block: "start" });
 }
 
-const ROW = { add: "bg-emerald-500/15", del: "bg-red-500/15", hunk: "bg-sky-500/10 text-sky-300", ctx: "", meta: "text-muted-foreground" } as const;
-const SIGN = { add: "+", del: "-", ctx: " ", hunk: "", meta: "" } as const;
+// the files whose surroundings were asked for: read then, and again when the agent changes them
+const needed = reactive(new Set<string>());
+const key = (path: string) => `${store.selectedId}\0${path}`;
+function need(path: string) {
+  if (!store.selectedId || needed.has(key(path))) return;
+  needed.add(key(path));
+  store.loadSessionFile(store.selectedId, path);
+}
+watch(state, () => { for (const f of files.value) if (needed.has(key(f.path))) store.loadSessionFile(store.selectedId!, f.path); });
+const contentOf = (path: string) => {
+  if (!needed.has(key(path))) return undefined; // what was read for another view may be out of date: asked for again
+  const c = store.selectedId ? store.sessionFile(store.selectedId, path) : null;
+  return c ? (c.binary || c.truncated ? "" : c.content) : undefined; // "": too large to unfold
+};
 </script>
 
 <template>
   <div class="flex h-full min-h-0">
-  <aside v-if="files.length" class="hidden w-64 shrink-0 border-r md:block"><ReviewTree :files="files" @goto="goto" /></aside>
-  <div ref="main" class="min-w-0 flex-1 overflow-y-auto p-3 md:p-6">
-    <div class="mx-auto max-w-5xl"><ChecksPanel /></div>
-    <p v-if="!state" class="text-sm text-muted-foreground">{{ t("diffView.loading") }}</p>
-    <div v-else-if="!files.length" class="text-sm text-muted-foreground">
+  <SideColumn name="review">
+  <template v-if="files.length && !isMobile" #side><ReviewTree :files="files" @goto="goto" /></template>
+  <div data-scroller class="min-h-0 min-w-0 flex-1 overflow-y-auto">
+    <div v-if="store.wsChecks.length" class="px-4 pt-3"><ChecksPanel /></div>
+    <p v-if="!state" class="p-4 text-sm text-muted-foreground">{{ t("diffView.loading") }}</p>
+    <div v-else-if="!files.length" class="grid place-items-center p-10 text-sm text-muted-foreground">
       {{ t("diffView.noChanges") }}
-      <pre class="mt-2 font-mono text-xs">{{ statusText }}</pre>
     </div>
-    <div v-else class="mx-auto flex max-w-5xl flex-col gap-4">
-      <div class="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-muted-foreground">
+    <div v-else class="flex flex-col">
+      <div class="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2 text-xs text-muted-foreground">
         <FileDiff class="size-4" /> {{ t("diffView.files", { count: files.length }) }}
         <span class="font-mono text-emerald-400">+{{ totals.adds }}</span>
         <span class="font-mono text-red-400">−{{ totals.dels }}</span>
@@ -134,11 +156,11 @@ const SIGN = { add: "+", del: "-", ctx: " ", hunk: "", meta: "" } as const;
         </div>
         <span v-else class="ml-auto text-xs">{{ t("diffView.reviewerSession") }}</span>
       </div>
-      <div v-if="reviewers.length" class="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+      <div v-if="reviewers.length" class="flex flex-wrap items-center gap-2 px-4 pb-2 text-xs text-muted-foreground">
         {{ t("diffView.reviews") }}
         <button v-for="r in reviewers" :key="r.id" type="button" class="flex items-center gap-1 rounded border px-1.5 py-0.5 hover:bg-accent" @click="store.select(r.id)"><AgentIcon :agent="r.agent" /> {{ store.agents.find((a) => a.id === r.agent)?.label ?? r.agent }} · {{ r.state === "working" || r.state === "starting" ? t("diffView.working") : t("diffView.done") }}</button>
       </div>
-      <div v-if="store.sessionComments.length" class="sticky top-0 z-20 flex flex-col gap-2 rounded-lg border bg-card/95 p-3 shadow-lg backdrop-blur">
+      <div v-if="store.sessionComments.length" class="sticky top-2 z-20 mx-4 mb-3 flex flex-col gap-2 rounded-lg border bg-card/95 p-3 shadow-lg backdrop-blur">
         <div class="flex flex-wrap items-center gap-2 text-sm">
           <MessageSquarePlus class="size-4 text-amber-400" />
           <span v-if="store.proposedComments.length" class="flex items-center gap-1.5 rounded bg-violet-500/15 px-1.5 py-0.5 text-violet-300"><Bot class="size-3.5" /> {{ t("diffView.proposedByAgent", { count: store.proposedComments.length }) }} <button type="button" class="underline" @click="acceptAll">{{ t("diffView.acceptAll") }}</button></span>
@@ -174,36 +196,22 @@ const SIGN = { add: "+", del: "-", ctx: " ", hunk: "", meta: "" } as const;
           </div>
         </div>
       </div>
-      <Collapsible v-for="f in files" :id="`diff-${f.path}`" :key="f.path" default-open class="overflow-hidden rounded-lg border bg-card">
-        <CollapsibleTrigger class="flex w-full items-center gap-3 border-b px-3 py-2 text-left hover:bg-accent/40">
-          <ChevronDown class="size-4 text-muted-foreground" />
-          <span class="min-w-0 flex-1 truncate font-mono text-sm">{{ f.path }}</span>
-          <Badge variant="outline" class="text-[0.625rem]">{{ f.status }}</Badge>
-          <span class="font-mono text-xs text-emerald-400">+{{ f.adds }}</span>
-          <span class="font-mono text-xs text-red-400">−{{ f.dels }}</span>
+      <Collapsible v-for="f in files" :id="`diff-${f.path}`" :key="`${store.selectedId}:${f.path}`" default-open class="border-t">
+        <CollapsibleTrigger class="group/file sticky top-0 z-10 flex h-8 w-full items-center gap-2 bg-background/95 px-4 text-left font-mono text-xs backdrop-blur hover:bg-accent">
+          <ChevronDown class="size-3.5 shrink-0 text-muted-foreground transition-transform group-data-[state=closed]/file:-rotate-90" />
+          <span class="min-w-0 truncate">{{ f.path }}</span>
+          <span v-if="f.status !== 'modified'" class="shrink-0 font-sans text-muted-foreground">{{ t(`diffView.status.${f.status}`) }}</span>
+          <span class="ml-auto shrink-0 tabular-nums text-muted-foreground"><span v-if="f.adds" class="text-emerald-400/80">+{{ f.adds }}</span> <span v-if="f.dels" class="text-red-400/80">−{{ f.dels }}</span></span>
         </CollapsibleTrigger>
         <CollapsibleContent>
-          <div class="overflow-x-auto font-mono text-xs leading-5">
-            <template v-for="(l, i) in f.lines" :key="i">
-              <div :class="cn('group flex min-w-max', ROW[l.type])">
-                <span class="relative w-12 shrink-0 select-none px-2 text-right text-muted-foreground/60">
-                  <button
-                    v-if="anchorOf(f.path, l)"
-                    type="button"
-                    class="absolute left-1 top-0.5 hidden size-4 items-center justify-center rounded bg-primary text-primary-foreground group-hover:flex"
-                    :title="t('diffView.commentLine')"
-                    @click="startDraft(anchorOf(f.path, l)!)"
-                  >
-                    <MessageSquarePlus class="size-3" />
-                  </button>
-                  {{ l.oldNo ?? "" }}
-                </span>
-                <span class="w-12 shrink-0 select-none px-2 text-right text-muted-foreground/60">{{ l.newNo ?? "" }}</span>
-                <span class="w-4 shrink-0 select-none text-center">{{ SIGN[l.type] }}</span>
-                <span class="whitespace-pre pr-4"><HighlightedLine :tokens="tokens[keyOf.get(f) ?? '']?.[i]" :text="l.text" /></span>
-              </div>
+          <WhenNear :on="near.has(f.path)" :height="heightOf(f)" @near="near.add(f.path)">
+          <DiffLines :file="f" :content="contentOf(f.path)" :tokens="tokens[keyOf.get(f) ?? '']" @need="need(f.path)">
+            <template #gutter="{ line }">
+              <button v-if="anchorOf(f.path, line)" type="button" class="absolute left-0.5 top-0.5 hidden size-4 items-center justify-center rounded text-muted-foreground hover:bg-primary hover:text-primary-foreground group-hover:flex" :title="t('diffView.commentLine')" @click="startDraft(anchorOf(f.path, line)!)"><MessageSquarePlus class="size-3" /></button>
+            </template>
+            <template #after="{ line, at }">
               <div
-                v-for="{ comment: c, moved } in commentsAt(f.path, i)"
+                v-for="{ comment: c, moved } in commentsAt(f.path, at)"
                 :key="c.id"
                 :class="cn('flex gap-2 border-y px-4 py-2 font-sans text-sm', c.status === 'proposed' ? 'border-violet-500/40 bg-violet-500/10' : c.status === 'open' ? 'border-amber-500/30 bg-amber-500/10' : c.status === 'sent' ? 'border-sky-500/30 bg-sky-500/10' : 'border-border bg-muted/30 opacity-70')"
               >
@@ -222,7 +230,7 @@ const SIGN = { add: "+", del: "-", ctx: " ", hunk: "", meta: "" } as const;
                 <button v-else type="button" class="text-muted-foreground hover:text-foreground" :title="t('diffView.reopen')" @click="store.setCommentStatus(c.id, 'open')"><RotateCcw class="size-4" /></button>
                 <button type="button" class="text-muted-foreground hover:text-foreground" :title="t('diffView.remove')" @click="store.removeComment(c.id)"><X class="size-4" /></button>
               </div>
-              <div v-if="sameAnchor(draft, anchorOf(f.path, l))" class="flex flex-col gap-2 border-y bg-muted/40 px-4 py-3 font-sans">
+              <div v-if="sameAnchor(draft, anchorOf(f.path, line))" class="flex flex-col gap-2 border-y bg-muted/40 px-4 py-3 font-sans">
                 <Textarea v-model="draftText" rows="3" autofocus :placeholder="t('diffView.draftPlaceholder')" class="text-sm" @keydown.meta.enter="saveDraft" @keydown.ctrl.enter="saveDraft" @keydown.esc="draft = null" />
                 <div class="flex justify-end gap-2">
                   <Button size="sm" variant="ghost" @click="draft = null">{{ t("diffView.cancel") }}</Button>
@@ -230,10 +238,12 @@ const SIGN = { add: "+", del: "-", ctx: " ", hunk: "", meta: "" } as const;
                 </div>
               </div>
             </template>
-          </div>
+          </DiffLines>
+          </WhenNear>
         </CollapsibleContent>
       </Collapsible>
     </div>
   </div>
+  </SideColumn>
   </div>
 </template>

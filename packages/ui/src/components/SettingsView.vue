@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import SelectMenu from "./SelectMenu.vue";
 import PageShell from "./PageShell.vue";
 import { RotateCcw, Search } from "@lucide/vue";
 import { settingShownIn, type SettingDef, type SettingScope, type SettingValue, type SettingValues } from "@maalem/protocol";
@@ -92,9 +93,7 @@ const reset = (d: SettingDef) => store.setSetting(scope.value, d.key, null);
               {{ shownValue(d) ? t("settingsView.yes") : t("settingsView.no") }}
             </label>
             <Input v-else-if="d.type === 'number'" type="number" class="h-8 text-sm" :min="d.min" :max="d.max" :step="d.step ?? 1" :model-value="shownValue(d) as number" :disabled="!canEdit" @change="commit(d, ($event.target as HTMLInputElement).value)" />
-            <select v-else-if="d.type === 'enum'" class="h-8 w-full rounded-md border bg-background px-2 text-sm" :value="shownValue(d)" :disabled="!canEdit" @change="commit(d, ($event.target as HTMLSelectElement).value)">
-              <option v-for="o in d.options" :key="o.value" :value="o.value">{{ optionOf(d, o) }}</option>
-            </select>
+            <SelectMenu v-else-if="d.type === 'enum'" class="w-full text-sm" :model-value="String(shownValue(d))" :disabled="!canEdit" :options="(d.options ?? []).map((o) => ({ value: o.value, label: optionOf(d, o) }))" @update:model-value="commit(d, $event)" />
             <Input v-else class="h-8 text-sm" :model-value="shownValue(d) as string" :maxlength="d.maxLength" :disabled="!canEdit" @change="commit(d, ($event.target as HTMLInputElement).value)" />
           </div>
         </div>

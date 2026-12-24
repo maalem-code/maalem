@@ -9,7 +9,9 @@ const clip = (t: string, n: number) => (t.length > n ? `${t.slice(0, n - 1)}…`
 export function digestSession(title: string, events: SessionEvent[], last = 6): string {
   const turns: { who: "Person" | "Agent"; text: string }[] = [];
   let agent: { who: "Agent"; text: string } | null = null;
-  for (const ev of events) {
+  // what an adopted session said before it came here counts as said
+  const all = events.flatMap((e) => (e.kind === "imported" ? ((e.data as { entries?: SessionEvent[] }).entries ?? []) : [e]));
+  for (const ev of all) {
     const d = ev.data as { text?: string; sessionUpdate?: string; content?: { text?: string } | unknown[]; toolName?: string; parentToolCallId?: string | null; _meta?: unknown } | undefined;
     if (ev.kind === "user_prompt") {
       agent = null;

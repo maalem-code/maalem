@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import SelectMenu from "./SelectMenu.vue";
 import AgentSelect from "./AgentSelect.vue";
 import { Plus, Swords, X } from "@lucide/vue";
 import { computed, ref, watch } from "vue";
@@ -88,21 +89,14 @@ function submit() {
         <span v-if="task && task.repoIds.includes(r.id)" class="text-[0.625rem] text-muted-foreground">{{ t("newSession.fromTask") }}</span>
       </label>
     </fieldset>
-    <select
-      v-if="!compact && store.wsTasks.some((x) => x.status === 'open')"
-      v-model="taskId"
-      class="h-8 rounded-md border bg-background px-2 text-xs"
-    >
-      <option value="">{{ t("newSession.noTask") }}</option>
-      <option v-for="x in store.wsTasks.filter((y) => y.status === 'open')" :key="x.id" :value="x.id">{{ x.title }}</option>
-    </select>
+    <SelectMenu v-if="!compact && store.wsTasks.some((x) => x.status === 'open')" v-model="taskId" :options="[{ value: '', label: t('newSession.noTask') }, ...store.wsTasks.filter((y) => y.status === 'open').map((x) => ({ value: x.id, label: x.title }))]" />
     <label v-if="store.agents.length > 1" class="flex items-center gap-2 text-xs">
       <span class="text-muted-foreground">{{ t("newSession.agent") }}</span>
       <AgentSelect v-model="agent" :agents="store.agents" class="flex-1" />
     </label>
     <label v-if="store.wsRecipes.length" class="flex items-center gap-2 text-xs">
       <span class="text-muted-foreground">{{ t("newSession.recipe") }}</span>
-      <select v-model="recipeId" class="h-8 min-w-0 flex-1 rounded-md border bg-background px-2 text-xs" :title="recipe?.description"><option value="">{{ t("newSession.recipeNone") }}</option><option v-for="r in store.wsRecipes" :key="r.id" :value="r.id">{{ r.name }}</option></select>
+      <SelectMenu v-model="recipeId" class="flex-1" :label="recipe?.description" :options="[{ value: '', label: t('newSession.recipeNone') }, ...store.wsRecipes.map((r) => ({ value: r.id, label: r.name }))]" />
     </label>
     <p v-if="recipe && (recipe.description || recipe.prompt)" class="rounded border bg-muted/30 px-2 py-1 text-[0.6875rem] text-muted-foreground">{{ recipe.description }}<template v-if="recipe.prompt"> « {{ recipe.prompt }} »</template></p>
     <input v-if="needsInput" v-model="input" class="h-8 rounded-md border bg-background px-2 text-xs" :placeholder="t('newSession.askInput')" />

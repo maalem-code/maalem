@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import SelectMenu from "./SelectMenu.vue";
 import type { ApiOperation, ApiResult } from "@maalem/protocol";
 import { Loader2, Plus, Send, Trash2 } from "@lucide/vue";
 import { computed, reactive, ref, watch } from "vue";
@@ -112,7 +113,7 @@ const size = (n: number) => (n < 1024 ? t("apiClient.bytes", { n }) : t("apiClie
               v-for="o in ops"
               :key="o.id"
               type="button"
-              :class="cn('flex w-full items-center gap-2 px-3 py-1 text-left text-xs hover:bg-accent/50', op?.id === o.id && 'bg-accent', o.deprecated && 'opacity-60')"
+              :class="cn('flex w-full items-center gap-2 px-3 py-1 text-left text-xs hover:bg-accent/50', op?.id === o.id && 'bg-accent hover:bg-accent', o.deprecated && 'opacity-60')"
               :title="o.summary"
               @click="pick(o)"
             >
@@ -141,7 +142,7 @@ const size = (n: number) => (n < 1024 ? t("apiClient.bytes", { n }) : t("apiClie
           <span v-if="loaded.spec.servers[0]" class="shrink-0 text-muted-foreground">+ {{ loaded.spec.servers[0].replace(/^https?:\/\/[^/]+/, "") || "/" }}</span>
         </div>
         <form class="flex gap-2" @submit.prevent="send">
-          <select v-model="method" class="h-9 rounded-md border bg-background px-2 font-mono text-xs"><option v-for="m in ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS']" :key="m">{{ m }}</option></select>
+          <SelectMenu v-model="method" class="h-9 font-mono" :options="['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'].map((m) => ({ value: m, label: m }))" />
           <Input v-model="url" class="h-9 font-mono text-xs" placeholder="http://127.0.0.1:3000/hello" />
           <Button type="submit" :disabled="busy || !url.trim()"><Loader2 v-if="busy" class="size-4 animate-spin" /><Send v-else class="size-4" /> {{ t("apiClient.send") }}</Button>
         </form>

@@ -2,6 +2,7 @@
 import { ChevronLeft, Ellipsis, FolderTree } from "@lucide/vue";
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
+import RenameField from "./RenameField.vue";
 import SessionMessages from "./SessionMessages.vue";
 import StateBadge from "./StateBadge.vue";
 import TabContent from "./TabContent.vue";
@@ -46,6 +47,7 @@ function more(e: MouseEvent) {
   openMenu(e, [
     { label: t("session.branch", { branch: s.mounts[0]?.branch ?? "" }), disabled: true, action: () => {} },
     { label: t("session.history"), action: () => (store.view = { kind: "audit", scope: { session: s.id } }) },
+    { label: t("sessionPicker.rename"), action: () => (store.renaming = s.id) },
     !!s.resumable && { label: t("session.resume"), action: () => store.resume() },
     !!s.raceId && { label: t("session.showRace"), action: () => store.showRace(s.raceId!) },
   ]);
@@ -56,7 +58,8 @@ function more(e: MouseEvent) {
   <main class="flex h-full min-h-0 flex-col">
     <header class="flex shrink-0 items-center gap-1 border-b px-1 py-1">
       <button type="button" class="grid size-10 shrink-0 place-items-center rounded-md text-muted-foreground active:bg-accent" :aria-label="t('session.backToList')" @click="back"><ChevronLeft class="size-6" /></button>
-      <span class="min-w-0 flex-1 truncate text-sm font-medium">{{ store.selected?.title ?? t("nav.sessions") }}</span>
+      <RenameField v-if="store.selected && store.renaming === store.selected.id" :key="store.selected.id" />
+      <span v-else class="min-w-0 flex-1 truncate text-sm font-medium">{{ store.selected?.title ?? t("nav.sessions") }}</span>
       <StateBadge v-if="store.selected" :state="store.selected.state" class="shrink-0" />
       <button type="button" class="grid size-10 shrink-0 place-items-center rounded-md text-muted-foreground active:bg-accent" :aria-label="t('common.more')" @click="more"><Ellipsis class="size-5" /></button>
     </header>

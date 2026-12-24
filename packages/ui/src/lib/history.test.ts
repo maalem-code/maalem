@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { ExternalSession } from "@maalem/protocol";
-import { filterSessions, groupByProject, linkableExternal, repoFor, totalCost } from "./history";
+import { canRecover, filterSessions, groupByProject, linkableExternal, repoFor, totalCost, workspaceFor } from "./history";
 
 const s = (id: string, o: Partial<ExternalSession> = {}): ExternalSession => ({ id, cwd: "/w/api", title: id, startedAt: 1, updatedAt: 1, ...o });
 const all = [
@@ -23,6 +23,18 @@ describe("history page logic", () => {
     const g = groupByProject(filterSessions(all, { query: "", hideMaalem: true, onlyRemote: false }));
     expect(g.map((x) => [x.name, x.sessions.map((y) => y.id), x.costUsd])).toEqual([["front", ["b"], 0.25], ["api", ["a", "c"], 1.5]]);
     expect(totalCost(all)).toBe(1.75);
+  });
+  test("a project is a repository: its worktrees count with it", () => {
+    const g = groupByProject([s("a", { repoId: "r1", cwd: "/w/api/.claude/worktrees/x", updatedAt: 3 }), s("b", { repoId: "r1", updatedAt: 2 }), s("c", { root: "/w/new", cwd: "/w/new/sub" }), s("d", { cwd: "/tmp/notes" })], [{ id: "r1", path: "/w/api" }]);
+    expect(g.map((x) => [x.name, x.cwd, x.repoId, x.root, x.sessions.length])).toEqual([["api", "/w/api", "r1", undefined, 2], ["new", "/w/new", undefined, "/w/new", 1], ["notes", "/tmp/notes", undefined, undefined, 1]]);
+  });
+  test("what can be recovered, and the workspace it goes under", () => {
+    expect([s("a"), s("b", { kept: true }), s("c", { inMaalem: true }), s("d", { maalemSession: "x" })].filter(canRecover).map((x) => x.id)).toEqual(["a"]);
+    const ws = [{ id: "w1", repoIds: ["r1"] }, { id: "w2", repoIds: ["r1", "r2"] }];
+    expect(workspaceFor(s("a", { repoId: "r1" }), ws, "w2")).toBe("w2");
+    expect(workspaceFor(s("a", { repoId: "r1" }), ws, "w3")).toBe("w1");
+    expect(workspaceFor(s("a"), ws, "w2")).toBe("w2");
+    expect(workspaceFor(s("a"), ws)).toBeUndefined();
   });
   test("a session's folder maps to the most specific repository that contains it", () => {
     const repos = [{ id: "r1", path: "/w" }, { id: "r2", path: "/w/api" }, { id: "r3", path: "/w/api-old" }];

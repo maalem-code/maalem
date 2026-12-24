@@ -80,3 +80,12 @@ export function splitHunks(lines: DiffLine[]): number[][] {
   });
   return hunks;
 }
+
+/** The part of a session's diff about one file, as text; `path` starts with the repository's name when the session has several. */
+export function fileDiffOf(parts: { mount: string; diff: string }[], path: string): string {
+  const [first, ...rest] = path.split("/");
+  const part = parts.length > 1 ? parts.find((p) => p.mount === first) : parts[0];
+  const rel = parts.length > 1 ? rest.join("/") : path;
+  const chunk = part?.diff.split(/^(?=diff --git )/m).find((c) => parseDiff(c)[0]?.path === rel);
+  return chunk ?? "";
+}

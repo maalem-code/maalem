@@ -14,8 +14,10 @@ export interface CheckoutFiles {
  * "A" added or untracked, "M" modified. A repository without any commit has no base: everything is then "A".
  */
 export async function listCheckout(dir: string, base = "HEAD", qualify: (f: string) => string = (f) => f): Promise<CheckoutFiles> {
-  const [all, tracked, untracked] = await Promise.all([
-    git(dir, ["ls-files", "-co", "--exclude-standard", "-z"]),
+  // git compares its index with the disk far faster than one look per file from here, and without holding everything else up
+  const [index, gone, tracked, untracked] = await Promise.all([
+    git(dir, ["ls-files", "-t", "-z"]),
+    git(dir, ["ls-files", "-d", "-z"]),
     git(dir, ["diff", "--name-status", "-z", "--no-renames", base]).catch(() => ""),
     git(dir, ["ls-files", "-o", "--exclude-standard", "-z"]),
   ]);
@@ -26,9 +28,12 @@ export async function listCheckout(dir: string, base = "HEAD", qualify: (f: stri
     if (st === "A" || st === "M") changed[qualify(parts[i + 1]!)] = st;
   }
   for (const f of untracked.split("\0")) if (f) changed[qualify(f)] = "A";
-  const files = [...new Set(all.split("\0").filter((f) => f && existsSync(path.join(dir, f))).map(qualify))].sort();
-  for (const k of Object.keys(changed)) if (!files.includes(k)) delete changed[k];
-  return { files, changed };
+  const missing = new Set(gone.split("\0"));
+  // "S": git does not look at it: left out of a sparse checkout, or kept as it is by hand (--skip-worktree). A conflicted file is listed several times
+  const there = index.split("\0").filter((l) => l && (l[0] !== "S" || existsSync(path.join(dir, l.slice(2))))).map((l) => l.slice(2)).filter((f) => !missing.has(f));
+  const files = new Set([...there, ...untracked.split("\0").filter(Boolean)].map(qualify));
+  for (const k of Object.keys(changed)) if (!files.has(k)) delete changed[k];
+  return { files: [...files].sort(), changed };
 }
 
 /** Read-only file access. Refuses anything that resolves outside `dir` (symlinks included) and anything that is not a regular file. */

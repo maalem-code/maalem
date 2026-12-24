@@ -2,6 +2,7 @@ import { isAdminRole, notFound } from "@maalem/protocol";
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import os from "node:os";
+import path from "node:path";
 import type { RepoInfo, ServerMessage, SettingDef, UserInfo, WorkspaceInfo } from "@maalem/protocol";
 import { CORE_SETTINGS, PROTOCOL_VERSION, resolveSetting } from "@maalem/protocol";
 import type { WebSocket } from "ws";
@@ -15,9 +16,11 @@ import { type ScopeLookup, scopeMessage } from "./scope.js";
 import { BudgetService } from "./budgets.js";
 import { WorkspaceService } from "./workspaces.js";
 import { ReviewService } from "./review-service.js";
+import { KeptSessions } from "./kept-sessions.js";
 import { RelayClient, type PeerSocket } from "./relay-client.js";
 import { ChecksPolicy } from "./checks-policy.js";
 import { Bus, projector, reactor } from "./bus.js";
+import type { AgentLauncher } from "./agent-link.js";
 import { Session, type SessionServices } from "./session.js";
 import { Store, repoNameFromPath } from "./store.js";
 import { slimEvent } from "./slim.js";
@@ -42,6 +45,12 @@ export interface App {
   setPeerAttach(fn: (sock: PeerSocket, user: UserInfo) => void): void;
   /** Review comments, sending them to the agent, and asking an agent to review. */
   review: ReviewService<Session, Session>;
+  /** The copies of outside sessions a person asked to keep. */
+  kept: KeptSessions;
+  /** Tells the admins what is kept (or one page, when it says hello). */
+  pushKept(only?: WebSocket): void;
+  /** The Maalem sessions that are not closed and go on with one of the agent's own, by the agent's id for it. */
+  goingOn(agent: string): Map<string, string>;
   team: Team;
   sessions: Map<string, Session>;
   /** Open pages. */
@@ -95,8 +104,10 @@ export interface App {
 
 /** At most this many sessions are brought back at start (each one is an agent process). */
 const RESUME_MAX = 8;
+/** How often the kept copies of outside sessions are brought up to date. */
+const REFRESH_KEPT_MS = 6 * 3_600_000;
 
-export async function createApp(opts: { port: number; defaultRepo: string }): Promise<App> {
+export async function createApp(opts: { port: number; defaultRepo: string; /** Starts agents (tests hand in an in-memory one). */ launchAgent?: AgentLauncher }): Promise<App> {
   const store = new Store();
   const sessions = new Map<string, Session>();
   const clients = new Set<WebSocket>();
@@ -241,6 +252,7 @@ export async function createApp(opts: { port: number; defaultRepo: string }): Pr
     const repo: RepoInfo = { id: randomUUID().slice(0, 8), name, path: root, createdAt: Date.now() };
     store.workspaces.insertRepo(repo);
     pushRepos();
+    pushKept(); // some of them may be in it
     return repo;
   }
   const workspaces = new WorkspaceService({
@@ -298,6 +310,32 @@ export async function createApp(opts: { port: number; defaultRepo: string }): Pr
       return reviewer;
     },
   });
+  const goingOn = (agent: string) => {
+    const open = [...sessions.values()].filter((s) => s.agentId === agent && s.state !== "closed").sort((a, b) => a.createdAt - b.createdAt);
+    const own = new Map(store.sessions.listSessions().map((r) => [r.id, r.acp_session_id]));
+    const out = new Map<string, string>();
+    // one that was started here is the agent's own as well; one that was imported counts by what it was imported from
+    for (const s of open) if (own.get(s.id)) out.set(own.get(s.id)!, s.id);
+    for (const s of open) if (s.adoptedId) out.set(s.adoptedId, s.id);
+    return out;
+  };
+  const kept = new KeptSessions({
+    dir: path.join(store.dataDir, "kept"),
+    history: (agent) => extHost.provider(agent)?.history,
+    repos: () => store.workspaces.listRepos(),
+    workspaceExists: (id) => store.workspaces.listWorkspaces().some((w) => w.id === id),
+    goingOn,
+    changed: () => pushKept(),
+  });
+  await kept.load();
+  const pushKept = (only?: WebSocket) => {
+    // for admins only, by what the account is now: a page keeps the role it had until it says something
+    const to = (only ? [only] : [...clients]).filter((c) => isAdminRole(store.users.getUser(who.get(c)?.id ?? "")?.role));
+    if (!to.length) return;
+    const busy = kept.busy;
+    const msg: ServerMessage = { t: "kept", list: kept.list(), ...(busy ? { busy } : {}) };
+    for (const c of to) send(c, msg);
+  };
   const budgets = new BudgetService({ sessions: () => sessions.values(), setting: workspaceSetting });
   const sessionServices: SessionServices = {
     dataDir: store.dataDir,
@@ -312,6 +350,8 @@ export async function createApp(opts: { port: number; defaultRepo: string }): Pr
     },
     confinementMode: (s) => (workspaceSetting<string>(s.workspaceId, "agents.confinement") === "files" ? "files" : "off"),
     budgetBlock: (s) => budgets.block(s),
+    keptDir: (agent, id) => kept.dirOf(agent, id),
+    ...(opts.launchAgent ? { launchAgent: opts.launchAgent } : {}),
   };
   /** Says once per budget and level that it is near or used up, and stops a running turn when the mode is « stop ». */
   function checkBudgets(s: Session) {
@@ -367,7 +407,7 @@ export async function createApp(opts: { port: number; defaultRepo: string }): Pr
   });
   const app: App = {
     relay, setPeerAttach: (fn) => void (peerAttach.fn = fn),
-    port: opts.port, defaultRepo: opts.defaultRepo, store, sessionServices, checksPolicy, review, team, sessions, clients, who, coordinator, delivery, extHost, bootstrapToken,
+    port: opts.port, defaultRepo: opts.defaultRepo, store, sessionServices, checksPolicy, review, kept, pushKept, goingOn, team, sessions, clients, who, coordinator, delivery, extHost, bootstrapToken,
     send, scopes, syncPage, broadcast, usersNow, pushUsers: () => broadcast({ t: "users", list: usersNow() }), settingSchema, settingsFor, pushSettings, dropUser,
     pushComments, pushHandoffs, pushContract, pushDelivery, pushRepos, pushWorkspaces, pushTasks, pushRules, pushChecks, pushRecipes, pushLinks, workspaceSetting, listSessions, sessionDirs, previewRelevance: (dirs) => extHost.previewRelevance(dirs),
     registerRepo, workspaces, workspaceFor, workspaceById, repoById, track,
@@ -389,6 +429,10 @@ export async function createApp(opts: { port: number; defaultRepo: string }): Pr
       await s.resume().catch((e) => console.warn(`could not bring back session ${s.id.slice(0, 8)}: ${e instanceof Error ? e.message : e}`));
     }
   })();
+  // beside the sessions that come back, not after them: one whose agent never answers would stop this for good
+  const refreshKept = () => void kept.refresh().catch((e) => console.warn(`maalem: ${e instanceof Error ? e.message : e}`));
+  refreshKept();
+  setInterval(refreshKept, REFRESH_KEPT_MS).unref();
   // Data from before workspaces: group each session / task under a workspace made of its repositories.
   for (const sess of sessions.values()) if (!sess.workspaceId) sess.setWorkspace(workspaceFor(sess.mounts.map((m) => m.repoId)));
   for (const t of store.tasks.listTasks()) if (!t.workspaceId) store.tasks.setTaskWorkspace(t.id, workspaceFor(t.repoIds));

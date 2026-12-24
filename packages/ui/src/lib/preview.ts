@@ -20,8 +20,8 @@ export const allPreviewEntries = computed<{ key: string; label: string }[]>(() =
   { key: "services", label: "Services" },
   { key: "web", label: "Web" },
   { key: "api", label: "API" },
-  { key: "artifacts", label: "Artifacts" },
-  ...previewTabs.value.map((t) => ({ key: `ext:${t.ext}:${t.id}`, label: t.label })),
+  { key: "artifacts", label: t("artifacts.title") },
+  ...previewTabs.value.map((p) => ({ key: `ext:${p.ext}:${p.id}`, label: p.label })),
 ]);
 /** The sub-views this workspace allows (a phone app: the simulator; a web app: the web view; …). */
 const allowedEntries = computed(() => {
@@ -44,6 +44,8 @@ export const previewEntries = computed(() => {
   const open = onScreen() ? previewSub.value : undefined;
   return allowedEntries.value.filter((e) => e.key === open || usefulKeys.value.includes(e.key));
 });
+/** The others: a menu of the activity bar, or the "show all" button of a phone. */
+export const hiddenPreviewEntries = computed(() => allowedEntries.value.filter((e) => !previewEntries.value.includes(e)));
 /** How many the "show all" button would add. */
 export const hiddenPreviewCount = computed(() => allowedEntries.value.filter((e) => !usefulKeys.value.includes(e.key)).length);
 

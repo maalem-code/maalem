@@ -124,8 +124,6 @@ export const extEn: typeof extFr = {
     pickCommit: "Choose a commit.",
     copyHash: "Copy the full hash",
     parents: "parent | parents",
-    changedByCommit: "Changed by this commit",
-    allFiles: "All files",
     allFilesCount: "All files ({count})",
     binary: "bin",
     noFileChange: "Commit with no file change.",

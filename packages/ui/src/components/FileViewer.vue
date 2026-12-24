@@ -10,15 +10,17 @@ const { t } = useI18n();
 const props = defineProps<{ file: { path: string; content?: string; truncated?: boolean; binary?: boolean; mime?: string } | null; badge?: string; reveal?: { line: number; n: number } }>();
 const root = ref<HTMLElement | null>(null);
 const flash = ref(0);
+let revealed = 0;
 // bring a searched line into view once the file is on screen (it may still be loading)
 watch(
-  () => [props.reveal?.n, props.file?.content != null] as const,
-  async ([n, ready]) => {
-    if (!n || !ready || !props.reveal) return;
+  () => (props.file?.content != null ? props.reveal?.n : undefined),
+  async (n) => {
+    if (!n || n === revealed || !props.reveal) return; // a file read again stays where the person is
     source.value = true;
     await nextTick();
     const el = root.value?.querySelector<HTMLElement>(`[data-line="${props.reveal.line}"]`);
     if (!el) return;
+    revealed = n;
     el.scrollIntoView({ block: "center" });
     flash.value = props.reveal.line;
     setTimeout(() => flash.value === props.reveal?.line && (flash.value = 0), 2500);
@@ -57,6 +59,7 @@ watch(
           <span v-if="badge" class="shrink-0 rounded bg-amber-500/15 px-1.5 text-[0.625rem] text-amber-300">{{ badge }}</span>
           <a v-if="data" :href="data" :download="file.path.split('/').pop()" class="ml-auto shrink-0 rounded px-1.5 text-muted-foreground hover:bg-accent">{{ t("artifacts.download") }}</a>
           <button v-if="rendered" type="button" class="ml-auto shrink-0 rounded px-1.5 text-muted-foreground hover:bg-accent" @click="source = !source">{{ source ? t("artifacts.preview") : t("artifacts.source") }}</button>
+          <slot />
         </div>
         <p v-if="file.content == null" class="p-6 text-sm text-muted-foreground">{{ t("fileViewer.loading") }}</p>
         <div v-else-if="data" class="p-3">

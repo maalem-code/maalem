@@ -86,7 +86,7 @@ export class Wire {
       case "repos": this.repos = m.list; break;
       case "extensions": this.extensions = { list: m.list, agents: m.agents }; break;
       case "diff": this.diffs[m.session] = m.parts.map((p: { diff: string }) => p.diff).join(""); this.diffParts[m.session] = m.parts; break;
-      case "files": this.files[m.session] = m.files; this.changedFiles[m.session] = m.changed ?? {}; break;
+      case "files": this.files[m.session] = (m.files ?? this.files[m.session] ?? []); this.changedFiles[m.session] = m.changed ?? {}; break;
       case "file": this.contents[`${m.session}\0${m.path}`] = m.content; break;
       case "contract": this.contracts[m.taskId] = m.versions; break;
       case "delivery": this.delivery[m.taskId] = m.items; break;
