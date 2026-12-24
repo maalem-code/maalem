@@ -82,7 +82,7 @@ export const useMaalem = defineStore("maalem", () => {
   const extensions = ref<ExtensionSummary[]>([]);
   const agents = ref<AgentSummary[]>([]);
   extensionHost.connect({ send: (ext, type, data) => send({ t: "ext", ext, type, data }), selectedSessionId: () => selectedId.value, setting: (key) => setting(key), workspaceRepos: () => wsRepos.value.map((r) => ({ id: r.id, name: r.name })), showView: (key) => { view.value = { kind: "ext", key }; } });
-  const { previews, containerLogs, apiSpecs, dirListing, repoFiles, repoContent, changedFiles, openPath, fileContent, fileKey, refreshRepo, loadRepoFile, repoFile, loadSessionFile, sessionFile, scanPreview, dockerLogs, dockerAction, loadApi, apiRequest } = createBrowse({ send, selectedId, rpc });
+  const { previews, containerLogs, apiSpecs, dirListing, repoFiles, repoContent, changedFiles, openPath, fileContent, fileKey, refreshRepo, loadRepoFile, repoFile, loadSessionFile, sessionFile, scanPreview, dockerLogs, dockerAction, loadApi, apiRequest, toolImages, loadToolImages } = createBrowse({ send, selectedId, rpc });
 
   const { sessionComments, openComments, proposedComments, addComment, removeComment, setCommentStatus, startReview, sendReview, setComments } = createReview({ send, selectedId });
 
@@ -190,7 +190,10 @@ export const useMaalem = defineStore("maalem", () => {
         changedFiles.value[msg.session] = msg.changed ?? {};
         break;
       case "file":
-        fileContent.value[fileKey(msg.session, msg.path)] = { content: msg.content, truncated: msg.truncated, binary: msg.binary };
+        fileContent.value[fileKey(msg.session, msg.path)] = { content: msg.content, truncated: msg.truncated, binary: msg.binary, ...(msg.mime ? { mime: msg.mime } : {}) };
+        break;
+      case "tool_images":
+        toolImages.value[msg.toolCallId] = msg.images;
         break;
       case "dir_list":
         dirListing.value = msg;
@@ -214,7 +217,7 @@ export const useMaalem = defineStore("maalem", () => {
         repoFiles.value[msg.repo] = { files: msg.files, changed: msg.changed };
         break;
       case "repo_file":
-        repoContent.value[`${msg.repo}\0${msg.path}`] = { content: msg.content, truncated: msg.truncated, binary: msg.binary };
+        repoContent.value[`${msg.repo}\0${msg.path}`] = { content: msg.content, truncated: msg.truncated, binary: msg.binary, ...(msg.mime ? { mime: msg.mime } : {}) };
         break;
       case "ext":
         extensionHost.dispatch(msg.ext, msg.type, msg.data);
@@ -617,5 +620,5 @@ export const useMaalem = defineStore("maalem", () => {
     if (selectedId.value) send({ t: "cancel", session: selectedId.value });
   }
 
-  return { openHandoff, openAttention, notificationOpened, creating, createdId, removeSession, route, remoteName, isRemote, agentLogin, incompatible, workspacesLoaded, links, renaming, renameSession, wsLinks, linksOf, externalSessions, loadHistory, addLink, deleteLink, linkContext, checkAgent, cloneRepo, search, showUsage, wsRecipes, addRecipe, deleteRecipe, startReview, proposedComments, send, keepRacer, raceOf, showRace, wsChecks, checkResults, requireChecks, gateFor, runChecks, addCheck, deleteCheck, wsRules, addRule, deleteRule, queue, cancelQueued, moveQueued, attention, markSeen, settingSchema, settingsApp, settingsUser, settingsWs, setting, setSetting, showSettings, extensions, agents, openWorkspaceWindow, meta, quota, fetchQuota, setConfig, workspaces, workspace, wsRepos, wsSessions, wsTasks, showWorkspace, openWorkspace, createWorkspace, renameWorkspace, deleteWorkspace, addWorkspaceRepo, removeWorkspaceRepo, dirListing, listDirs, repoFiles, refreshRepo, loadRepoFile, repoFile, loadSessionFile, sessionFile, previews, containerLogs, apiSpecs, scanPreview, dockerLogs, dockerAction, loadApi, apiRequest, changedFiles, historyAgent, auth, relay, relayLink, connectRelay, disconnectRelay, chooseDaemon, leaveDaemon, loginError, me, users, issued, login, logout, userName, isAdmin, teamAction, dismissIssued, delivery, inspectDelivery, setTaskOrder, deliver, handoffs, contracts, pendingHandoffs, decideHandoff, saveContract, sessionLabel, repos, tasks, view, showTask, addRepo, removeRepo, createTask, updateTask, deleteTask, setSessionTask, taskOf, connected, sessions, selectedId, selected, events, diffs, files, openPath, sessionComments, openComments, addComment, removeComment, setCommentStatus, sendReview, loadFiles, transcript, pendingTotal, init, select, refreshDiff, createSession, prompt, decide, cancel, resume };
+  return { toolImages, loadToolImages, openHandoff, openAttention, notificationOpened, creating, createdId, removeSession, route, remoteName, isRemote, agentLogin, incompatible, workspacesLoaded, links, renaming, renameSession, wsLinks, linksOf, externalSessions, loadHistory, addLink, deleteLink, linkContext, checkAgent, cloneRepo, search, showUsage, wsRecipes, addRecipe, deleteRecipe, startReview, proposedComments, send, keepRacer, raceOf, showRace, wsChecks, checkResults, requireChecks, gateFor, runChecks, addCheck, deleteCheck, wsRules, addRule, deleteRule, queue, cancelQueued, moveQueued, attention, markSeen, settingSchema, settingsApp, settingsUser, settingsWs, setting, setSetting, showSettings, extensions, agents, openWorkspaceWindow, meta, quota, fetchQuota, setConfig, workspaces, workspace, wsRepos, wsSessions, wsTasks, showWorkspace, openWorkspace, createWorkspace, renameWorkspace, deleteWorkspace, addWorkspaceRepo, removeWorkspaceRepo, dirListing, listDirs, repoFiles, refreshRepo, loadRepoFile, repoFile, loadSessionFile, sessionFile, previews, containerLogs, apiSpecs, scanPreview, dockerLogs, dockerAction, loadApi, apiRequest, changedFiles, historyAgent, auth, relay, relayLink, connectRelay, disconnectRelay, chooseDaemon, leaveDaemon, loginError, me, users, issued, login, logout, userName, isAdmin, teamAction, dismissIssued, delivery, inspectDelivery, setTaskOrder, deliver, handoffs, contracts, pendingHandoffs, decideHandoff, saveContract, sessionLabel, repos, tasks, view, showTask, addRepo, removeRepo, createTask, updateTask, deleteTask, setSessionTask, taskOf, connected, sessions, selectedId, selected, events, diffs, files, openPath, sessionComments, openComments, addComment, removeComment, setCommentStatus, sendReview, loadFiles, transcript, pendingTotal, init, select, refreshDiff, createSession, prompt, decide, cancel, resume };
 });

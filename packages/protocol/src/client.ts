@@ -195,6 +195,7 @@ export const ClientMessage = z.discriminatedUnion("t", [
   /** Search the session's worktree(s): the text of the files, with include/exclude globs. */
   z.object({ t: z.literal("search"), session: sessionId, ...searchOptions }),
   z.object({ t: z.literal("file"), session: sessionId, path: z.string().min(1) }),
+  z.object({ t: z.literal("tool_images"), session: sessionId, toolCallId: z.string().min(1).max(200) }),
   /** Review comments anchored on diff lines. Stored by the daemon, shared by every client. */
   z.object({
     t: z.literal("comment_add"),

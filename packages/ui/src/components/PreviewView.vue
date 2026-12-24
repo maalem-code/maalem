@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import ApiClient from "./ApiClient.vue";
+import ArtifactsPanel from "./ArtifactsPanel.vue";
 import ServicesPanel from "./ServicesPanel.vue";
 import WebPreview from "./WebPreview.vue";
 import { previewTabs } from "@/extensions/host";
@@ -19,6 +20,7 @@ const contributed = computed(() => previewTabs.value.find((t) => `ext:${t.ext}:$
       <ServicesPanel v-if="sub === 'services'" @web="goWeb" @api="goApi" />
       <WebPreview v-else-if="sub === 'web'" :url="webUrl" />
       <ApiClient v-else-if="sub === 'api'" :base="apiBase" />
+      <ArtifactsPanel v-else-if="sub === 'artifacts'" />
       <component :is="contributed.component" v-else-if="contributed" :key="sub" :api="contributed.api" />
     </div>
   </div>

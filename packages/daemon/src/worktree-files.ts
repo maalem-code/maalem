@@ -61,7 +61,7 @@ export class WorktreeFiles {
   }
 
   /** Read-only file access for the UI. Refuses anything that resolves outside the worktree (symlinks included). */
-  async read(rel: string): Promise<{ content: string; truncated: boolean; binary: boolean }> {
+  async read(rel: string): Promise<{ content: string; truncated: boolean; binary: boolean; mime?: string }> {
     const { mount } = this.locate(rel);
     return readConfined(mount.dir, this.mounts.length === 1 ? rel : rel.split("/").slice(1).join("/"));
   }

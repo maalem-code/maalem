@@ -2,6 +2,7 @@
 import { Bot, ChevronRight, FileText, Globe, Loader2, Pencil, Search, Terminal, Wrench, X } from "@lucide/vue";
 import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
+import ToolImages from "./ToolImages.vue";
 import { cn } from "@/lib/utils";
 import { categoryOf, compactDiff, relativize, toolLabel, type ToolItem } from "@/lib/toolview";
 
@@ -13,10 +14,10 @@ const label = computed(() => toolLabel(props.tool, props.roots));
 const icon = computed(() => ({ read: FileText, edit: Pencil, run: Terminal, search: Search, web: Globe, agent: Bot, other: Wrench })[cat.value]);
 const running = computed(() => props.tool.status === "in_progress" || props.tool.status === "pending");
 const inputJson = computed(() => (cat.value === "other" && props.tool.input ? JSON.stringify(props.tool.input, null, 2) : ""));
-const hasDetails = computed(() => !!(props.tool.children.length || props.tool.diffs.length || props.tool.output || inputJson.value || (cat.value === "run" && props.tool.input?.command)));
+const hasDetails = computed(() => !!(props.tool.children.length || props.tool.diffs.length || props.tool.output || props.tool.images || inputJson.value || (cat.value === "run" && props.tool.input?.command)));
 // edits show their diff straight away, like the editor does; the rest opens on demand
 const open = ref<boolean | null>(null);
-const shown = computed(() => hasDetails.value && (open.value ?? (cat.value === "edit" && props.tool.diffs.length > 0)));
+const shown = computed(() => hasDetails.value && (open.value ?? ((cat.value === "edit" && props.tool.diffs.length > 0) || !!props.tool.images)));
 const diffs = computed(() => props.tool.diffs.map((d) => ({ path: relativize(d.path, props.roots), rows: compactDiff(d.oldText, d.newText), created: d.oldText === "" })));
 const command = computed(() => (cat.value === "run" ? String(props.tool.input?.command ?? "") : ""));
 </script>
@@ -46,6 +47,7 @@ const command = computed(() => (cat.value === "run" ? String(props.tool.input?.c
       <div v-if="tool.children.length" class="border-l pl-2"><ToolRow v-for="c in tool.children" :key="c.key" :tool="c" :roots="roots" /></div>
       <pre v-if="command" class="max-h-40 overflow-auto rounded-md border bg-card/50 px-2.5 py-1.5 font-mono text-xs"><span class="select-none text-muted-foreground">$ </span>{{ command }}</pre>
       <pre v-if="inputJson" class="max-h-48 overflow-auto rounded-md border bg-card/50 px-2.5 py-1.5 font-mono text-xs text-muted-foreground">{{ inputJson }}</pre>
+      <ToolImages v-if="tool.images && tool.id" :tool-call-id="tool.id" />
       <pre v-if="tool.output && !tool.diffs.length" :class="cn('max-h-64 overflow-auto rounded-md border bg-card/50 px-2.5 py-1.5 font-mono text-xs', tool.status === 'failed' ? 'text-red-300' : 'text-muted-foreground')">{{ tool.output }}</pre>
     </div>
   </div>

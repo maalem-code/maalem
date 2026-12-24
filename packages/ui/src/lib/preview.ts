@@ -10,6 +10,7 @@ export const allPreviewEntries = computed<{ key: string; label: string }[]>(() =
   { key: "services", label: "Services" },
   { key: "web", label: "Web" },
   { key: "api", label: "API" },
+  { key: "artifacts", label: "Artifacts" },
   ...previewTabs.value.map((t) => ({ key: `ext:${t.ext}:${t.id}`, label: t.label })),
 ]);
 // an extension that gets disabled while its entry is the open one
