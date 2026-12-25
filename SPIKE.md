@@ -75,7 +75,7 @@ only and rejects cross-origin WebSocket connections (`MAALEM_ALLOWED_ORIGINS` ad
 
 ## Syntax highlighting, Markdown, code browser
 
-- **Shiki 4** with the JavaScript regex engine (no WASM) and a curated list of ~30 languages, each a lazy chunk. Theme `github-dark-default`.
+- **Shiki 4** with the Oniguruma engine (WASM, inlined in a lazy chunk; with the JavaScript one a single Go comment froze the page for half a minute) and every language it has, each a lazy chunk. Theme `github-dark-default`.
   Language comes from the file extension (or the fence name in Markdown). Unknown language or huge input (>300 kB): plain text, never an error.
 - **Diffs**: parsed to files/hunks/lines with numbers; colours arrive after the plain diff is shown. Each hunk is tokenised as two small
   documents (old side, new side) so multi-line constructs inside a hunk colour correctly; results are cached by a content hash.
