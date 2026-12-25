@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ArrowUp, ChevronRight, ChevronsUp, Square, X } from "@lucide/vue";
-import { computed, nextTick, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onActivated, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import AgentMap from "./AgentMap.vue";
 import SessionOptions from "./SessionOptions.vue";
@@ -47,10 +47,12 @@ function fit() {
   const el = area.value;
   if (!el) return;
   el.style.height = "auto";
+  if (!el.scrollHeight) return; // made or changed while another tab is shown: nothing to measure, `onActivated` comes back to it
   el.style.height = `${Math.min(el.scrollHeight, 220)}px`;
 }
 watch(text, () => nextTick(fit));
 onMounted(fit);
+onActivated(fit);
 
 function submit() {
   const t = text.value.trim();
