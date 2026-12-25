@@ -43,7 +43,7 @@
     "@types/bun": "latest",
     "@types/node": "^25.0.0",
     "@types/ws": "^8.18.0",
-    "typescript": "^6.0.3",
+    "typescript": "^7.1.2",
     "werift": "0.29.4"
   },
   "trustedDependencies": [
