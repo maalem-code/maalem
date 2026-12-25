@@ -2,6 +2,7 @@
 import { formatTag } from "@/i18n";
 import { useI18n } from "vue-i18n";
 import WorkingIndicator from "./WorkingIndicator.vue";
+import Loading from "./Loading.vue";
 import { Brain, CheckCircle2, Circle, CircleDot, Info, Loader2, X } from "@lucide/vue";
 import { computed, nextTick, onActivated, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import Markdown from "./Markdown.vue";
@@ -132,7 +133,8 @@ const planIcon = (s: string) => (s === "completed" ? CheckCircle2 : s === "in_pr
 
 <template>
   <div ref="box" class="h-full overflow-y-auto px-4 py-3" @scroll.passive="onScroll">
-    <p v-if="!store.transcript.length" class="text-sm text-muted-foreground">{{ t("transcriptView.empty") }}</p>
+    <Loading v-if="store.loading && !store.transcript.length" :label="t('transcriptView.loading')" />
+    <p v-else-if="!store.transcript.length" class="text-sm text-muted-foreground">{{ t("transcriptView.empty") }}</p>
     <div ref="content" class="mx-auto flex max-w-3xl flex-col gap-2.5">
       <div v-if="tail.hiddenTurns" class="flex items-center justify-center gap-2 text-xs text-muted-foreground">
         <span>{{ t("transcriptView.hiddenTurns", { count: tail.hiddenTurns }) }}</span>

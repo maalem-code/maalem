@@ -28,12 +28,13 @@ export type Adoption = "same" | "adopted" | "unsupported" | "failed";
  * (`public/ui-sw.js`), and reloads: the page then runs the interface that matches the daemon. A build is tried once per tab session, so a
  * worker that does not serve it cannot cause a reload loop. Anything that goes wrong leaves the page as it is.
  */
-export async function adoptDaemonUi(o: { mine: string | undefined; fetchFile: (path: string) => Promise<DaemonFile | undefined>; env: AdoptEnv }): Promise<Adoption> {
+export async function adoptDaemonUi(o: { mine: string | undefined; daemon?: string; fetchFile: (path: string) => Promise<DaemonFile | undefined>; env: AdoptEnv }): Promise<Adoption> {
   if (!o.mine) return "same"; // a dev server: no hashed script to compare
   const index = await o.fetchFile("/");
   if (!index) return "unsupported";
   const html = new TextDecoder().decode(index.data);
   const theirs = mainScript(html);
+  if (theirs) await rememberDaemon(o.env, theirs, o.daemon);
   if (!theirs || theirs === o.mine) return "same";
   const now = (o.env.now ?? Date.now)();
   const [triedBuild, triedAt] = (o.env.storage.getItem("maalem.adopted") ?? "").split("@");
@@ -47,7 +48,7 @@ export async function adoptDaemonUi(o: { mine: string | undefined; fetchFile: (p
       await have.put("/", new Response(index.data as BodyInit, { headers: { "content-type": index.mime } }));
       for (const [p, f] of files) await have.put(p, new Response(f!.data as BodyInit, { headers: { "content-type": f!.mime } }));
     }
-    await (await o.env.caches.open(PIN_CACHE)).put("/pin", new Response(JSON.stringify({ build: theirs, cache: buildCache(theirs) })));
+    await (await o.env.caches.open(PIN_CACHE)).put("/pin", new Response(JSON.stringify({ build: theirs, cache: buildCache(theirs), ...(o.daemon ? { daemons: [o.daemon] } : {}) })));
     for (const k of await o.env.caches.keys()) if (k.startsWith("maalem-ui/") && k !== buildCache(theirs)) await o.env.caches.delete(k);
     await o.env.worker();
     o.env.storage.setItem("maalem.adopted", `${theirs}@${now}`);
@@ -59,11 +60,29 @@ export async function adoptDaemonUi(o: { mine: string | undefined; fetchFile: (p
   }
 }
 
-/** This daemon cannot give its build (it is older): drop the pin so the service's own interface is used again. True when there was one. */
-export async function releasePin(env: Pick<AdoptEnv, "caches" | "reload">): Promise<boolean> {
-  const pin = await env.caches.open(PIN_CACHE);
-  if (!(await pin.match("/pin"))) return false;
-  await pin.delete("/pin");
+interface Pin { build: string; cache: string; daemons?: string[] }
+
+async function readPin(env: Pick<AdoptEnv, "caches">) {
+  const cache = await env.caches.open(PIN_CACHE);
+  return { cache, pin: (await (await cache.match("/pin"))?.clone().json()) as Pin | undefined };
+}
+
+/** Which daemons have given the pinned build: one of them not answering later is a bad connection, not an old daemon. */
+async function rememberDaemon(env: AdoptEnv, build: string, daemon: string | undefined) {
+  if (!daemon) return;
+  const { cache, pin } = await readPin(env);
+  if (pin?.build !== build || pin.daemons?.includes(daemon)) return;
+  await cache.put("/pin", new Response(JSON.stringify({ ...pin, daemons: [...(pin.daemons ?? []), daemon] })));
+}
+
+/**
+ * This daemon did not give its build. If it never has (an older daemon, after a newer one), drop the pin so the service's own
+ * interface is used again; true then. A daemon that did give it is only slow or out of reach: reloading would lose the page.
+ */
+export async function releasePin(env: Pick<AdoptEnv, "caches" | "reload">, daemon?: string): Promise<boolean> {
+  const { cache, pin } = await readPin(env);
+  if (!pin || (daemon && pin.daemons?.includes(daemon))) return false;
+  await cache.delete("/pin");
   env.reload();
   return true;
 }

@@ -26,4 +26,8 @@ describe("digestSession", () => {
     const d = digestSession("T", [ev(1, "imported", { entries: [ev(1, "user_prompt", { text: "before" })], earlier: 0 }), ev(2, "user_prompt", { text: "after" })]);
     expect(d).toBe("Title: T\nFirst request: before\nLast exchanges:\nPerson: before\nPerson: after");
   });
+  test("what was written in the Claude app is the person's too", () => {
+    const d = digestSession("T", [chunk(1, "Done."), ev(2, "update", { sessionUpdate: "user_message_chunk", content: { type: "text", text: "commit" } }), chunk(3, "Committed.")]);
+    expect(d).toBe("Title: T\nFirst request: commit\nLast exchanges:\nAgent: Done.\nPerson: commit\nAgent: Committed.");
+  });
 });

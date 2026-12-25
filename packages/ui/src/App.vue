@@ -27,6 +27,7 @@ import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/componen
 import ContextMenu from "@/components/ContextMenu.vue";
 import { Toaster } from "@/components/ui/sonner";
 import EditorNode from "@/components/EditorNode.vue";
+import Loading from "@/components/Loading.vue";
 import ActivityBar from "@/components/ActivityBar.vue";
 import StatusBar from "@/components/StatusBar.vue";
 import MobileNav from "@/components/MobileNav.vue";
@@ -125,7 +126,7 @@ onBeforeUnmount(() => removeEventListener("keydown", onKey));
 </script>
 
 <template>
-  <div class="h-dvh bg-background text-foreground">
+  <div class="h-[var(--app-height,100dvh)] bg-background text-foreground">
     <div class="window-drag" /><!-- first, so that what one can click is taken out of it -->
     <Toaster position="top-right" />
     <div v-if="store.incompatible" role="alert" class="fixed inset-x-0 top-0 z-50 flex items-center justify-center gap-3 bg-amber-500 px-3 py-2 text-sm text-black">
@@ -133,7 +134,7 @@ onBeforeUnmount(() => removeEventListener("keydown", onKey));
       <Button size="sm" variant="secondary" @click="reloadPage">{{ t("app.reload") }}</Button>
     </div>
     <ContextMenu />
-    <div v-if="store.auth === 'checking'" class="grid h-full place-items-center text-sm text-muted-foreground">…</div>
+    <div v-if="store.auth === 'checking'" class="grid h-full place-items-center text-sm text-muted-foreground">{{ store.unreachable ? t("app.unreachable") : "…" }}</div>
     <RelayDaemons v-else-if="store.auth === 'daemons'" />
     <LoginView v-else-if="store.auth === 'anonymous'" />
     <!-- phone: one thing at a time, a bottom bar for the lists -->
@@ -173,6 +174,7 @@ onBeforeUnmount(() => removeEventListener("keydown", onKey));
       <ResizablePanel :default-size="76" :class="panelShown ? 'window-main' : 'window-start'">
         <component :is="extView.view" v-if="extView" :key="extView.key" :api="extView.api" />
         <SettingsView v-else-if="store.view.kind === 'settings'" />
+        <Loading v-else-if="!store.workspacesLoaded" class="h-full" :label="t('transcriptView.loading')" />
         <div v-else-if="wizardOpen || !store.workspaces.length" class="flex h-full flex-col">
           <div class="window-empty" />
           <div class="min-h-0 flex-1"><Onboarding v-if="wizardOpen" /><WorkspaceWelcome v-else /></div>

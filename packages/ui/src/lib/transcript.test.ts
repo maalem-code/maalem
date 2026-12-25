@@ -105,3 +105,21 @@ test("an imported conversation is read before what happens here, with keys of it
   expect(items.map((i) => i.kind)).toEqual(["note", "user", "note", "user"]);
   expect(new Set(items.map((i) => i.key)).size).toBe(4);
 });
+
+test("what the person wrote in the Claude app is shown as theirs, between the agent's words", () => {
+  const chunk = (sessionUpdate: string, content: unknown, messageId?: string) => ev("update", { sessionUpdate, content, messageId });
+  const items = buildTranscript([
+    chunk("agent_message_chunk", { type: "text", text: "Done." }),
+    chunk("user_message_chunk", { type: "text", text: "commit and push" }, "a"),
+    chunk("user_message_chunk", { type: "image", data: "" }, "b"),
+    chunk("agent_message_chunk", { type: "text", text: "Pushed." }),
+    chunk("user_message_chunk", { type: "text", text: "thanks" }, "c"),
+  ]);
+  expect(items.map((i) => [i.kind, (i as { text: string }).text.replace(/\n.*/, " +")])).toEqual([["agent", "Done."], ["user", "commit and push +"], ["agent", "Pushed."], ["user", "thanks"]]);
+});
+
+test("restarts with nothing said between them leave one line each", () => {
+  const restart = () => [ev("session_resumed", {}), ev("update", { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Remote Control connected: https://claude.ai/code/x" } })];
+  const items = buildTranscript([ev("user_prompt", { text: "go" }), ...restart(), ...restart(), ...restart(), ev("user_prompt", { text: "again" }), ...restart()]);
+  expect(items.map((i) => i.kind)).toEqual(["user", "note", "notice", "user", "note", "notice"]);
+});

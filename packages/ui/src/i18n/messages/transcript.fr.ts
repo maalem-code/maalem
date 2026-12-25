@@ -3,6 +3,7 @@ export const transcriptFr = {
   transcriptView: {
     notASessionFile: "{path} n'est pas un fichier de cette session.",
     loginAdminOnly: "Seul un administrateur peut relancer la connexion.",
+    loading: "Chargement de la session…",
     empty: "Rien pour l'instant. Écrivez ci-dessous ce que l'agent doit faire.",
     hiddenTurns: "{count} échange plus ancien masqué | {count} échanges plus anciens masqués",
     showMore: "Voir 10 de plus",
@@ -183,6 +184,7 @@ export const transcriptFr = {
     windowHours: "{n} h",
   },
   transcriptLib: {
+    attachment: "[pièce jointe]",
     importedCut: "Le début de cette conversation n'est pas affiché.",
     importedEnd: "Conversation récupérée. La suite se passe dans Maalem.",
     authRequired: "L'agent demande à être reconnecté (connexion expirée ou absente). Choisissez comment vous connecter :",

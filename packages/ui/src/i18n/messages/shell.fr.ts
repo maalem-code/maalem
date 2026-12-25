@@ -299,6 +299,7 @@ export const shellFr = {
     tipDown: "La connexion est coupée, nouvelle tentative en cours.",
   },
   app: {
+    unreachable: "Serveur injoignable, nouvel essai…",
     renameLabel: "Nom de la session",
     renameTitle: "{title} (double-clic pour renommer)",
     by: "par {name}",

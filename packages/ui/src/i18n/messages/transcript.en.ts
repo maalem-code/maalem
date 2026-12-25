@@ -5,6 +5,7 @@ export const transcriptEn: typeof transcriptFr = {
   transcriptView: {
     notASessionFile: "{path} is not a file of this session.",
     loginAdminOnly: "Only an admin can start the login again.",
+    loading: "Loading the session…",
     empty: "Nothing here yet. Write below what you want the agent to do.",
     hiddenTurns: "{count} older exchange hidden | {count} older exchanges hidden",
     showMore: "Show 10 more",
@@ -185,6 +186,7 @@ export const transcriptEn: typeof transcriptFr = {
     windowHours: "{n} h",
   },
   transcriptLib: {
+    attachment: "[attachment]",
     importedCut: "The beginning of this conversation is not shown.",
     importedEnd: "Recovered conversation. What follows happens in Maalem.",
     authRequired: "The agent asks to be signed in again (the login expired or is missing). Choose how to sign in:",

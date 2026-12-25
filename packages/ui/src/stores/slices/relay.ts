@@ -1,5 +1,6 @@
 import type { ClientMessage, RelayDaemonInfo, RelayLinkStatus, RelayUserInfo } from "@maalem/protocol";
 import { ref } from "vue";
+import { isMobile } from "@/lib/mobile";
 
 const KEY = "maalem.relayDaemon";
 
@@ -12,7 +13,12 @@ export function createRelay(d: { send: (m: ClientMessage) => void; fetch?: typeo
   const { send } = d;
   const doFetch = d.fetch ?? ((...a: Parameters<typeof fetch>) => fetch(...a));
   // the page's storage, looked up when used: a test (or a server) without one must still be able to create the slice
-  const storage = d.storage ?? { getItem: (k: string) => sessionStorage.getItem(k), setItem: (k: string, v: string) => sessionStorage.setItem(k, v), removeItem: (k: string) => sessionStorage.removeItem(k) };
+  // A tab keeps its own daemon. A phone also remembers the last one: its app is often closed to free memory, and must come back where it was.
+  const storage = d.storage ?? {
+    getItem: (k: string) => sessionStorage.getItem(k) ?? (isMobile.value ? localStorage.getItem(k) : null),
+    setItem: (k: string, v: string) => (sessionStorage.setItem(k, v), localStorage.setItem(k, v)),
+    removeItem: (k: string) => (sessionStorage.removeItem(k), localStorage.removeItem(k)),
+  };
   const redirect = d.redirect ?? ((url: string) => void (location.href = url));
   const relay = ref<{ user: RelayUserInfo; daemons: RelayDaemonInfo[] }>();
   const relayLink = ref<RelayLinkStatus>({ state: "off" });
