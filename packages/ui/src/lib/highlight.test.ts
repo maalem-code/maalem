@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseDiff, splitHunks } from "./diff";
-import { highlightDiffFile, highlightHtml, resolveLang, tokenize } from "./highlight";
+import { highlightDiffFile, highlightHtml, tokenize, vueSection } from "./highlight";
 
 const DIFF = `diff --git a/src/greet.ts b/src/greet.ts
 new file mode 100644
@@ -23,17 +23,6 @@ index 2222222..3333333 100644
 @@ -10,1 +11,1 @@
  tail
 `;
-
-describe("resolveLang", () => {
-  it("maps paths and fence names", () => {
-    expect(resolveLang("src/app.vue")).toBe("vue");
-    expect(resolveLang("a/b/Dockerfile")).toBe("dockerfile");
-    expect(resolveLang("ts")).toBe("typescript");
-    expect(resolveLang("README.md")).toBe("markdown");
-    expect(resolveLang("data.unknownext")).toBeNull();
-    expect(resolveLang(undefined)).toBeNull();
-  });
-});
 
 describe("parseDiff / splitHunks", () => {
   const files = parseDiff(DIFF);
@@ -82,4 +71,54 @@ describe("shiki", () => {
     const first = toks[1]!;
     expect(first.map((t) => t.content).join("")).toBe("export function greet(name: string) {");
   }, 20_000);
+});
+
+describe("a change in the middle of a Vue file", () => {
+  const now = ["<script setup>", "/* a", "   long", "   note", "   here", "   end */", "const a = 1;", "const b = 22;", "const c = 3;", "</script>", "", "<template>", "  <p>{{ a }}</p>", "</template>", ""];
+  const [file] = parseDiff(`diff --git a/x.vue b/x.vue
+--- a/x.vue
++++ b/x.vue
+@@ -7,3 +7,3 @@
+ const a = 1;
+-const b = 2;
++const b = 22;
+ const c = 3;
+`);
+  const colours = (t: { color?: string }[] | null | undefined) => new Set((t ?? []).map((x) => x.color)).size;
+  const text = (t: { content: string }[] | null | undefined) => (t ?? []).map((x) => x.content).join("");
+
+  it("is coloured from the whole file, on both sides", async () => {
+    const t = await highlightDiffFile(file!, now.join("\n"));
+    expect(t).toHaveLength(file!.lines.length);
+    file!.lines.forEach((l, i) => { if (l.type !== "hunk") { expect(text(t[i])).toBe(l.text); expect(colours(t[i])).toBeGreaterThan(1); } });
+  }, 20_000);
+  it("is coloured without the file, or when the file has moved on", async () => {
+    for (const content of [undefined, "", "something else"]) {
+      const t = await highlightDiffFile(file!, content);
+      file!.lines.forEach((l, i) => { if (l.type !== "hunk") { expect(text(t[i])).toBe(l.text); expect(colours(t[i])).toBeGreaterThan(1); } });
+    }
+  }, 20_000);
+  it("keeps removed lines in place around several changes", async () => {
+    const [f] = parseDiff(`diff --git a/a.ts b/a.ts
+--- a/a.ts
++++ b/a.ts
+@@ -1,2 +0,0 @@
+-const gone = 0;
+-const too = 0;
+@@ -5,2 +3,3 @@
+ const c = 3;
+-const d = 4;
++const d = 5;
++const e = 6;
+`);
+    const t = await highlightDiffFile(f!, "const a = 1;\nconst b = 2;\nconst c = 3;\nconst d = 5;\nconst e = 6;\n");
+    f!.lines.forEach((l, i) => l.type !== "hunk" && expect(text(t[i])).toBe(l.text));
+  }, 20_000);
+  it("guesses the section a piece comes from", () => {
+    expect(vueSection(["const a = 1;", "watch(a, () => {"])).toContain("<script");
+    expect(vueSection(["  <div>", '    <p v-if="a">x</p>'])).toBe("<template>");
+    expect(vueSection(["  color: red;", "}", ".a {"])).toBe("<style>");
+    expect(vueSection(["  </div>", "</template>"])).toBe("<template>");
+    expect(vueSection(["<script setup>", "const a = 1;"])).toBe("");
+  });
 });

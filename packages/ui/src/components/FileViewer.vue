@@ -3,10 +3,12 @@ import { computed, nextTick, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import HighlightedLine from "./HighlightedLine.vue";
 import Markdown from "./Markdown.vue";
+import type { FileLink } from "@/lib/filelink";
 import { openImage } from "@/lib/lightbox";
-import { resolveLang, tokenize, type ThemedToken } from "@/lib/highlight";
+import { tokenize, type ThemedToken } from "@/lib/highlight";
 
 const { t } = useI18n();
+const emit = defineEmits<{ file: [link: FileLink] }>();
 const props = defineProps<{ file: { path: string; content?: string; truncated?: boolean; binary?: boolean; mime?: string } | null; badge?: string; reveal?: { line: number; n: number } }>();
 const root = ref<HTMLElement | null>(null);
 const flash = ref(0);
@@ -43,7 +45,7 @@ watch(
     const v = ++version;
     tokens.value = null; // plain text first, colours when ready
     if (!path || content == null) return;
-    const t = await tokenize(lines.value.join("\n"), resolveLang(path));
+    const t = await tokenize(lines.value.join("\n"), path);
     if (v === version) tokens.value = t;
   },
   { immediate: true },
@@ -72,7 +74,7 @@ watch(
           <img v-if="rendered === 'svg'" :src="svg" :alt="file.path" class="max-w-full rounded border bg-white" />
           <!-- no script, no same origin: a page an agent wrote is only looked at -->
           <iframe v-else-if="rendered === 'html'" :srcdoc="file.content" sandbox="" class="h-[75dvh] w-full rounded border bg-white" :title="file.path" />
-          <Markdown v-else :text="file.content" />
+          <Markdown v-else :text="file.content" @file="emit('file', $event)" />
         </div>
         <div v-else class="py-2 font-mono text-xs leading-5">
           <div v-for="(l, i) in lines" :key="i" :data-line="i + 1" :class="['flex min-w-max', flash === i + 1 && 'bg-amber-500/20']">

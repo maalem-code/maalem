@@ -2,7 +2,7 @@
 import { ChevronRight, ListTree, Files } from "@lucide/vue";
 import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import { fileIcon } from "@/lib/fileicon";
+import FileIcon from "@/components/FileIcon.vue";
 import { buildTree, dirsWithChanges, flatten } from "@/lib/filetree";
 import type { DiffFile } from "@/lib/diff";
 import { cn } from "@/lib/utils";
@@ -93,7 +93,7 @@ const letter = (path: string) => ({ added: "A", deleted: "D", renamed: "R", modi
         <span v-for="d in r.depth" :key="d" class="pointer-events-none absolute inset-y-0 w-px bg-border/60" :style="{ left: `${(d - 1) * 12 + 14}px` }" />
         <ChevronRight v-if="r.node.dir" :class="cn('size-3.5 shrink-0 transition-transform', r.open && 'rotate-90')" />
         <span v-else class="size-3.5 shrink-0" />
-        <component :is="fileIcon(r.node.name).icon" v-if="!r.node.dir" :class="cn('size-3.5 shrink-0', fileIcon(r.node.name).color)" />
+        <FileIcon v-if="!r.node.dir" :name="r.node.name" />
         <span :class="cn('truncate', r.node.dir ? (r.node.changes ? 'text-amber-300' : '') : colour(r.node.path))">{{ r.node.name }}</span>
         <template v-if="!r.node.dir && byPath.get(r.node.path)">
           <span class="ml-auto shrink-0 font-mono text-[0.625rem] text-emerald-400">+{{ byPath.get(r.node.path)!.adds }}</span>

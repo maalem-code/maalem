@@ -3,7 +3,7 @@ import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import type { DiffFile, DiffLine } from "@/lib/diff";
 import { changedParts, diffRows, TAB, unfoldGap, type DiffRow, type Unfolded } from "@/lib/diffrows";
-import { resolveLang, tokenize, type ThemedToken } from "@/lib/highlight";
+import { tokenize, type ThemedToken } from "@/lib/highlight";
 import { cn } from "@/lib/utils";
 import HighlightedLine from "./HighlightedLine.vue";
 
@@ -30,7 +30,7 @@ const whole = ref<ThemedToken[][] | null>(null);
 watch([opened, () => props.content], async ([on, content]) => {
   whole.value = null; // the colours carry the text: never the old one
   if (!on || content === undefined) return;
-  const x = await tokenize(content, resolveLang(props.file.path));
+  const x = await tokenize(content, props.file.path);
   if (content === props.content) whole.value = x;
 }, { immediate: true });
 const tokensOf = (l: DiffLine, at?: number) => (at !== undefined ? props.tokens?.[at] : whole.value?.[l.newNo! - 1]);

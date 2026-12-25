@@ -8,7 +8,7 @@ import HighlightedLine from "@/components/HighlightedLine.vue";
 import { Button } from "@/components/ui/button";
 import { formatTag } from "@/i18n";
 import { type DiffFile, parseDiff } from "@/lib/diff";
-import { highlightDiffFile, resolveLang, tokenize, type ThemedToken } from "@/lib/highlight";
+import { highlightDiffFile, tokenize, type ThemedToken } from "@/lib/highlight";
 import { cn } from "@/lib/utils";
 import { layoutGraph } from "../graph";
 
@@ -125,8 +125,7 @@ const unsub = [
     blame.value = m.lines;
     blameTruncated.value = m.truncated;
     blameTokens.value = [];
-    const lang = resolveLang(m.path);
-    const toks = lang && m.lines.length < 4000 ? await tokenize(m.lines.map((l) => l.text).join("\n"), lang) : null;
+    const toks = m.lines.length < 4000 ? await tokenize(m.lines.map((l) => l.text).join("\n"), m.path) : null;
     if (toks && selected.value === m.hash && activeFile.value === m.path) blameTokens.value = toks;
   }),
 ];

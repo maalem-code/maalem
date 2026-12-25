@@ -6,7 +6,7 @@ import ExplorerSearch from "./ExplorerSearch.vue";
 import { copyText, openMenu } from "@/lib/contextmenu";
 import { reposOpen } from "@/lib/layout";
 import { openDirs, openRepos, sessionDirs } from "@/lib/explorerstate";
-import { fileIcon } from "@/lib/fileicon";
+import FileIcon from "@/components/FileIcon.vue";
 import { buildTree, flatten, type Row } from "@/lib/filetree";
 import { cn } from "@/lib/utils";
 import * as L from "@/lib/editorlayout";
@@ -243,7 +243,7 @@ defineExpose({ repoMenu }); // for the title that stands for a lone repository
             <span v-for="d in row.depth" :key="d" class="pointer-events-none absolute inset-y-0 w-px bg-border/60" :style="{ left: `${(d - 1) * 14 + 33}px` }" />
             <ChevronRight v-if="row.node.dir" :class="cn('size-3.5 shrink-0 transition-transform', row.open && 'rotate-90')" />
             <span v-else class="size-3.5 shrink-0" />
-            <component :is="fileIcon(row.node.name).icon" v-if="!row.node.dir" :class="cn('size-3.5 shrink-0', fileIcon(row.node.name).color)" />
+            <FileIcon v-if="!row.node.dir" :name="row.node.name" />
             <span :class="cn('truncate', (row.node.change === 'M' || (row.node.dir && row.node.changes)) && 'text-amber-300', row.node.change === 'A' && 'text-emerald-300')">{{ row.node.name }}</span>
             <span v-if="row.node.change" :class="cn('ml-auto shrink-0 text-[0.6875rem] font-medium', row.node.change === 'A' ? 'text-emerald-300' : 'text-amber-300')">{{ row.node.change === "A" ? "A" : "M" }}</span>
             <span v-else-if="row.node.dir && row.node.changes" class="ml-auto size-1.5 shrink-0 rounded-full bg-amber-300" />
@@ -292,7 +292,7 @@ defineExpose({ repoMenu }); // for the title that stands for a lone repository
             <span v-for="d in row.depth" :key="d" class="pointer-events-none absolute inset-y-0 w-px bg-border/60" :style="{ left: `${(d - (r.id === lone ? 1 : 0)) * 14 + 33}px` }" />
             <ChevronRight v-if="row.node.dir" :class="cn('size-3.5 shrink-0 transition-transform', row.open && 'rotate-90')" />
             <span v-else class="size-3.5 shrink-0" />
-            <component :is="fileIcon(row.node.name).icon" v-if="!row.node.dir" :class="cn('size-3.5 shrink-0', fileIcon(row.node.name).color)" />
+            <FileIcon v-if="!row.node.dir" :name="row.node.name" />
             <span :class="cn('truncate', (row.node.change === 'M' || (row.node.dir && row.node.changes)) && 'text-amber-300', row.node.change === 'A' && 'text-emerald-300')">{{ row.node.name }}</span>
             <span v-if="row.node.change" :class="cn('ml-auto shrink-0 text-[0.6875rem] font-medium', row.node.change === 'A' ? 'text-emerald-300' : 'text-amber-300')">{{ row.node.change === "A" ? "U" : "M" }}</span>
             <span v-else-if="row.node.dir && row.node.changes" class="ml-auto size-1.5 shrink-0 rounded-full bg-amber-300" />

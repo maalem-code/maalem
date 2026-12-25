@@ -39,6 +39,8 @@
     "@tailwindcss/vite": "^4.1.0",
     "@types/node": "^25.0.0",
     "@vitejs/plugin-vue": "^6.0.10",
+    "linguist-languages": "9.6.0",
+    "material-icon-theme": "5.41.0",
     "tailwindcss": "^4.1.0",
     "tw-animate-css": "^1.5.0",
     "typescript": "^6.0.3",

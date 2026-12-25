@@ -1,6 +1,7 @@
 /** French messages of the "transcript" area (see docs/I18N.md). Top-level keys are namespaces owned by this file only. */
 export const transcriptFr = {
   transcriptView: {
+    notASessionFile: "{path} n'est pas un fichier de cette session.",
     loginAdminOnly: "Seul un administrateur peut relancer la connexion.",
     loading: "Chargement de la session…",
     empty: "Rien pour l'instant. Écrivez ci-dessous ce que l'agent doit faire.",
