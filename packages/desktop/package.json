@@ -14,7 +14,7 @@
     "dist": "bun run build && bun run stage && electron-builder"
   },
   "devDependencies": {
-    "electron": "^41.0.0",
+    "electron": "^45.8.2",
     "electron-builder": "^26.18.0"
   },
   "license": "MIT",
