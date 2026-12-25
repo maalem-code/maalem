@@ -117,3 +117,9 @@ test("what the person wrote in the Claude app is shown as theirs, between the ag
   ]);
   expect(items.map((i) => [i.kind, (i as { text: string }).text.replace(/\n.*/, " +")])).toEqual([["agent", "Done."], ["user", "commit and push +"], ["agent", "Pushed."], ["user", "thanks"]]);
 });
+
+test("restarts with nothing said between them leave one line each", () => {
+  const restart = () => [ev("session_resumed", {}), ev("update", { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Remote Control connected: https://claude.ai/code/x" } })];
+  const items = buildTranscript([ev("user_prompt", { text: "go" }), ...restart(), ...restart(), ...restart(), ev("user_prompt", { text: "again" }), ...restart()]);
+  expect(items.map((i) => i.kind)).toEqual(["user", "note", "notice", "user", "note", "notice"]);
+});

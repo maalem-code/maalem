@@ -120,6 +120,14 @@ export function buildTranscript(events: SessionEvent[]): TranscriptItem[] {
   /** The person's last message that came through the agent, to add its other blocks to it. */
   let relayed: { item: Extract<TranscriptItem, { kind: "user" }>; id?: string; seq: number } | undefined;
 
+  /** What each restart of the agent writes again ("resumed", "Remote Control connected"): with nothing in between, once is enough. */
+  const restarts = new Map<TranscriptItem, "resumed" | "remote">();
+  const restart = (what: "resumed" | "remote", item: TranscriptItem) => {
+    for (let i = out.length - 1; i >= 0 && restarts.has(out[i]!); i--) if (restarts.get(out[i]!) === what) out.splice(i, 1);
+    restarts.set(item, what);
+    out.push(item);
+  };
+
   for (const ev of events) {
     const key = String(ev.seq);
     const d = ev.data as Record<string, unknown>;
@@ -135,7 +143,7 @@ export function buildTranscript(events: SessionEvent[]): TranscriptItem[] {
         const chunk = Array.isArray(u.content) ? undefined : u.content?.text;
         if (u.sessionUpdate === "agent_message_chunk" && chunk && /Remote Control connected/.test(chunk)) {
           streaming = null;
-          out.push({ kind: "notice", key, title: t("transcriptLib.remoteControl"), url: chunk.match(/https?:\/\/\S+/)?.[0] });
+          restart("remote", { kind: "notice", key, title: t("transcriptLib.remoteControl"), url: chunk.match(/https?:\/\/\S+/)?.[0] });
           break;
         }
         if (toolMetaOf(u).parentId && /^(user|agent)_(message|thought)_chunk$/.test(u.sessionUpdate ?? "")) break;
@@ -257,7 +265,7 @@ export function buildTranscript(events: SessionEvent[]): TranscriptItem[] {
         out.push({ kind: "note", key, text: t(d.action === "hide" ? "preview.noteHidden" : "preview.noteShown", { panel: String(d.panel).split(":").pop()!, url: typeof d.url === "string" ? d.url : "" }) });
         break;
       case "session_resumed":
-        out.push({ kind: "note", key, text: t("transcriptLib.resumed") });
+        restart("resumed", { kind: "note", key, text: t("transcriptLib.resumed") });
         break;
       case "imported": {
         const before = d as { entries?: SessionEvent[]; earlier?: number };
