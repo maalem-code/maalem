@@ -34,7 +34,8 @@ const totals = computed(() => ({ adds: files.value.reduce((n, f) => n + f.adds, 
 // Syntax colours arrive after the plain diff is shown (progressive enhancement).
 // Cache key = path + content hash, so an edit that keeps the same +/- counts is still re-highlighted.
 const tokens = shallowReactive<Record<string, (ThemedToken[] | null)[]>>({});
-const inFlight = new Set<string>();
+/** The file each was coloured from ("" = its diff alone): coloured again when it is read, or read again. */
+const colouredFrom = new Map<string, string>();
 
 function fingerprint(f: DiffFile): string {
   let h = 2166136261;
@@ -49,22 +50,6 @@ const near = reactive(new Set<string>());
 watch(() => store.selectedId, () => near.clear()); // before the colours below: another session starts from its own first files
 const heightOf = (f: DiffFile) => f.lines.length * 20 + 8;
 
-watch(
-  [files, () => near.size],
-  ([fs]) => {
-    for (const f of fs) {
-      if (!near.has(f.path)) continue;
-      const key = fingerprint(f);
-      keyOf.set(f, key);
-      if (key in tokens || inFlight.has(key)) continue;
-      inFlight.add(key);
-      highlightDiffFile(f)
-        .then((t) => (tokens[key] = t))
-        .finally(() => inFlight.delete(key));
-    }
-  },
-  { immediate: true },
-);
 
 // ---- review comments
 interface Anchor { path: string; side: "old" | "new"; line: number; lineText: string }
@@ -127,12 +112,35 @@ function need(path: string) {
   needed.add(key(path));
   store.loadSessionFile(store.selectedId, path);
 }
-watch(state, () => { for (const f of files.value) if (needed.has(key(f.path))) store.loadSessionFile(store.selectedId!, f.path); });
+/** The diff each file was last read for: it is read again when its own changes, not at every step of the agent. */
+const readFor = new Map<string, string>();
 const contentOf = (path: string) => {
   if (!needed.has(key(path))) return undefined; // what was read for another view may be out of date: asked for again
   const c = store.selectedId ? store.sessionFile(store.selectedId, path) : null;
   return c ? (c.binary || c.truncated ? "" : c.content) : undefined; // "": too large to unfold
 };
+watch(
+  [files, () => files.value.map((f) => (near.has(f.path) ? contentOf(f.path) : undefined))],
+  ([fs, contents]) => {
+    const sid = store.selectedId;
+    fs.forEach((f, i) => {
+      if (!sid || !near.has(f.path)) return;
+      const id = fingerprint(f);
+      keyOf.set(f, id);
+      // a new or deleted file is whole in its diff
+      if (f.status !== "added" && f.status !== "deleted" && f.lines.length) need(f.path);
+      if (needed.has(key(f.path)) && readFor.get(key(f.path)) !== id) {
+        if (readFor.has(key(f.path))) store.loadSessionFile(sid, f.path);
+        readFor.set(key(f.path), id);
+      }
+      const from = contents[i] ?? "";
+      if (colouredFrom.get(id) === from) return;
+      colouredFrom.set(id, from);
+      void highlightDiffFile(f, from).then((x) => { if (colouredFrom.get(id) === from) tokens[id] = x; }).catch(() => {});
+    });
+  },
+  { immediate: true },
+);
 </script>
 
 <template>

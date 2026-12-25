@@ -17,7 +17,7 @@ const busy = computed(() => store.selected?.state === "working" || store.selecte
 
 const placeholder = computed(() => {
   if (busy.value) return t("composer.busy");
-  if (suggestion.value) return ""; // drawn over the field instead, with its button
+  if (suggestion.value) return ""; // drawn over the field instead
   if (store.selected?.resumable) return t("composer.resume");
   return t("composer.ask");
 });
@@ -36,7 +36,7 @@ function take() {
 function acceptSuggestion(e: KeyboardEvent) {
   if (take()) e.preventDefault(); // otherwise Tab keeps its usual job
 }
-// A touch screen has no Tab key: the grey suggestion ends with a small button that takes it, as in Claude Code.
+// A touch screen has no Tab key: the grey suggestion ends with a small button that takes it. With a keyboard, "Tab to accept" is enough.
 const touch = typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches;
 function takeAndFocus() {
   if (take()) area.value?.focus();
@@ -73,10 +73,10 @@ function submit() {
     </ul>
     <div class="mx-auto max-w-3xl rounded-xl border bg-card/60 px-2 pb-1 pt-1.5 focus-within:ring-1 focus-within:ring-ring">
       <div class="relative">
-      <!-- the suggestion is drawn over the empty field, with its button right after the text -->
+      <!-- the suggestion is drawn over the empty field; a touch screen gets a button right after the text -->
       <div v-if="suggestion && !text" class="pointer-events-none absolute inset-x-0 top-0 flex items-center gap-1 px-1.5 py-0.5 text-[0.8125rem] leading-5">
         <span class="min-w-0 truncate text-foreground/60">{{ suggestion }}</span>
-        <button type="button" class="pointer-events-auto grid h-6 w-9 shrink-0 place-items-center rounded-full border text-muted-foreground hover:bg-accent hover:text-foreground" :title="t('composer.takeSuggestionTitle')" :aria-label="t('composer.takeSuggestion')" @click="takeAndFocus"><ChevronRight class="size-3.5" /></button>
+        <button v-if="touch" type="button" class="pointer-events-auto grid h-6 w-9 shrink-0 place-items-center rounded-full border text-muted-foreground hover:bg-accent hover:text-foreground" :title="t('composer.takeSuggestion')" :aria-label="t('composer.takeSuggestion')" @click="takeAndFocus"><ChevronRight class="size-3.5" /></button>
       </div>
       <textarea
         ref="area"

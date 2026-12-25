@@ -3,6 +3,7 @@ import { FoldVertical, UnfoldVertical } from "@lucide/vue";
 import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { fileDiffOf, parseDiff } from "@/lib/diff";
+import { besideFile, type FileLink } from "@/lib/filelink";
 import FileDiffView from "./FileDiffView.vue";
 import FileViewer from "./FileViewer.vue";
 import { useEditor } from "@/stores/editor";
@@ -25,6 +26,12 @@ watch(
   () => (props.scope === "session" ? store.diffs[props.owner] : null),
   (d) => d && load(),
 );
+
+// a link of a document goes to the file next to it
+function openLinked(link: FileLink) {
+  const path = besideFile(props.path, link.path);
+  if (path) (props.scope === "repo" ? editor.openRepoFile : editor.openSessionFile)(props.owner, path, link.line);
+}
 
 // a repository's file: when its listing was read again
 watch(() => (props.scope === "repo" ? store.repoFiles[props.owner] : null), (l, before) => l && before && load());
@@ -75,7 +82,7 @@ const asFile = computed(() => !!reveal.value || rendered.value || !hasChanges.va
       </div>
       <div class="min-h-0 flex-1 overflow-y-auto"><FileDiffView :key="`${owner}/${path}`" :diff="diff" :content="content" :all="all" /></div>
     </template>
-    <div v-else class="flex min-h-0 flex-1"><FileViewer :file="file" :badge="badge" :reveal="reveal">
+    <div v-else class="flex min-h-0 flex-1"><FileViewer :file="file" :badge="badge" :reveal="reveal" @file="openLinked">
       <button v-if="rendered && hasChanges" type="button" class="shrink-0 rounded px-1.5 text-muted-foreground hover:bg-accent" @click="rendered = false">{{ t("diffLines.onlyChanges") }}</button>
     </FileViewer></div>
   </div>

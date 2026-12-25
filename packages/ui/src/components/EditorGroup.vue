@@ -2,12 +2,12 @@
 import { Columns2, Eye, GitCompareArrows, MessageSquare, Rows2, X } from "@lucide/vue";
 import { allPreviewEntries, previewSub } from "@/lib/preview";
 import { previewView, sessionViews } from "@/lib/sessionviews";
-import { computed, provide, ref } from "vue";
+import { computed, provide, ref, type Component } from "vue";
 import { useI18n } from "vue-i18n";
 import TabContent from "./TabContent.vue";
 import { openMenu } from "@/lib/contextmenu";
 import { TRANSCRIPT, type Group, type Panel, type Side, type Tab } from "@/lib/editorlayout";
-import { fileIcon } from "@/lib/fileicon";
+import FileIcon from "@/components/FileIcon.vue";
 import { cn } from "@/lib/utils";
 import { useEditor } from "@/stores/editor";
 
@@ -21,17 +21,16 @@ const PANELS: Record<Panel, { label: () => string; icon: typeof Eye }> = {
   review: { label: () => tr("session.review"), icon: GitCompareArrows },
   preview: { label: () => tr("session.preview"), icon: Eye },
 };
-const meta = (t: Tab) => {
+const meta = (t: Tab): { label: string; title: string; icon?: Component } => {
   if (t.kind === "panel") {
     // named after what it shows (Terminal, Services…), as in the activity bar
     const sub = t.panel === "preview" ? allPreviewEntries.value.find((e) => e.key === previewSub.value) : undefined;
-    if (sub) return { label: sub.label, icon: previewView(sub).icon, color: "", title: sub.label };
+    if (sub) return { label: sub.label, icon: previewView(sub).icon, title: sub.label };
     const p = PANELS[t.panel];
-    return { label: p.label(), icon: p.icon, color: "", title: p.label() };
+    return { label: p.label(), icon: p.icon, title: p.label() };
   }
   const name = t.path.split("/").pop() ?? t.path;
-  const { icon, color } = fileIcon(name);
-  return { label: name, icon, color, title: t.path };
+  return { label: name, title: t.path };
 };
 const active = computed(() => props.group.tabs.find((t) => t.id === props.group.active));
 // Every tab of the group is listed, views included: the strip is where the layout shows (and where it is changed).
@@ -121,7 +120,8 @@ function dragStart(e: DragEvent, t: Tab) {
           @dragstart="dragStart($event, t)"
           @dragend="editor.dragging = null"
         >
-          <component :is="meta(t).icon" :class="cn('size-3.5 shrink-0', meta(t).color)" />
+          <FileIcon v-if="t.kind === 'file'" :name="t.path" />
+          <component :is="meta(t).icon" v-else class="size-3.5 shrink-0" />
           <span class="truncate">{{ meta(t).label }}</span>
           <span v-if="t.id !== TRANSCRIPT" class="ml-1 grid size-4 shrink-0 place-items-center rounded opacity-0 hover:bg-accent group-hover:opacity-100" :class="t.id === group.active && 'opacity-60'" :title="tr('editor.close')" @click.stop="editor.close(t.id)"><X class="size-3" /></span>
         </button>

@@ -10,9 +10,9 @@ const props = defineProps<{ diff: string; content?: string; all?: boolean }>();
 const { t } = useI18n();
 const file = computed(() => parseDiff(props.diff)[0]);
 const tokens = ref<(ThemedToken[] | null)[]>([]);
-watch(file, (f) => {
-  tokens.value = [];
-  if (f) void highlightDiffFile(f).then((x) => { if (file.value === f) tokens.value = x; }).catch(() => {});
+watch([file, () => props.content], ([f, content], [before]) => {
+  if (f !== before) tokens.value = [];
+  if (f) void highlightDiffFile(f, content).then((x) => { if (file.value === f && props.content === content) tokens.value = x; }).catch(() => {});
 }, { immediate: true });
 </script>
 

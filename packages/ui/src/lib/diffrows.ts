@@ -22,6 +22,12 @@ const side = (start: string, count: string | undefined) => {
   return { first, last: first + n - 1 };
 };
 
+/** The first line of the new file a hunk covers. */
+export const hunkStart = (header: string): number | undefined => {
+  const m = HUNK.exec(header);
+  return m ? side(m[3]!, m[4]).first : undefined;
+};
+
 /** Without the carriage return a Windows checkout may have and its diff not. */
 const bare = (l: string | undefined) => (l?.endsWith("\r") ? l.slice(0, -1) : l);
 

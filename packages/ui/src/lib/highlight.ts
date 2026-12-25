@@ -1,69 +1,14 @@
 import { createHighlighterCore, type HighlighterCore, type ThemedToken } from "shiki/core";
 import { createJavaScriptRegexEngine } from "shiki/engine/javascript";
 import type { DiffFile } from "./diff";
+import { hunkStart, matches } from "./diffrows";
 import { splitHunks } from "./diff";
 
 export type { ThemedToken };
 export const THEME = "github-dark-default";
 
-/** Curated language set, each loaded on demand (one chunk per language in the build). */
-const LOADERS: Record<string, () => Promise<unknown>> = {
-  typescript: () => import("shiki/langs/typescript.mjs"),
-  tsx: () => import("shiki/langs/tsx.mjs"),
-  javascript: () => import("shiki/langs/javascript.mjs"),
-  jsx: () => import("shiki/langs/jsx.mjs"),
-  json: () => import("shiki/langs/json.mjs"),
-  jsonc: () => import("shiki/langs/jsonc.mjs"),
-  yaml: () => import("shiki/langs/yaml.mjs"),
-  toml: () => import("shiki/langs/toml.mjs"),
-  markdown: () => import("shiki/langs/markdown.mjs"),
-  html: () => import("shiki/langs/html.mjs"),
-  css: () => import("shiki/langs/css.mjs"),
-  scss: () => import("shiki/langs/scss.mjs"),
-  vue: () => import("shiki/langs/vue.mjs"),
-  shellscript: () => import("shiki/langs/shellscript.mjs"),
-  python: () => import("shiki/langs/python.mjs"),
-  go: () => import("shiki/langs/go.mjs"),
-  rust: () => import("shiki/langs/rust.mjs"),
-  java: () => import("shiki/langs/java.mjs"),
-  kotlin: () => import("shiki/langs/kotlin.mjs"),
-  swift: () => import("shiki/langs/swift.mjs"),
-  sql: () => import("shiki/langs/sql.mjs"),
-  xml: () => import("shiki/langs/xml.mjs"),
-  graphql: () => import("shiki/langs/graphql.mjs"),
-  php: () => import("shiki/langs/php.mjs"),
-  ruby: () => import("shiki/langs/ruby.mjs"),
-  c: () => import("shiki/langs/c.mjs"),
-  cpp: () => import("shiki/langs/cpp.mjs"),
-  csharp: () => import("shiki/langs/csharp.mjs"),
-  ini: () => import("shiki/langs/ini.mjs"),
-  dockerfile: () => import("shiki/langs/dockerfile.mjs"),
-  make: () => import("shiki/langs/make.mjs"),
-  diff: () => import("shiki/langs/diff.mjs"),
-};
-
-/** File extension / fence name -> Shiki language id. */
-const ALIASES: Record<string, string> = {
-  ts: "typescript", mts: "typescript", cts: "typescript", typescript: "typescript",
-  tsx: "tsx", js: "javascript", mjs: "javascript", cjs: "javascript", javascript: "javascript", node: "javascript",
-  jsx: "jsx", json: "json", jsonc: "jsonc", json5: "jsonc", yml: "yaml", yaml: "yaml", toml: "toml",
-  md: "markdown", markdown: "markdown", html: "html", htm: "html", css: "css", scss: "scss", vue: "vue",
-  sh: "shellscript", bash: "shellscript", zsh: "shellscript", shell: "shellscript", shellscript: "shellscript", console: "shellscript",
-  py: "python", python: "python", go: "go", golang: "go", rs: "rust", rust: "rust", java: "java",
-  kt: "kotlin", kts: "kotlin", kotlin: "kotlin", swift: "swift", sql: "sql", xml: "xml", svg: "xml",
-  graphql: "graphql", gql: "graphql", php: "php", rb: "ruby", ruby: "ruby", c: "c", h: "c",
-  cpp: "cpp", cc: "cpp", cxx: "cpp", hpp: "cpp", "c++": "cpp", cs: "csharp", csharp: "csharp",
-  ini: "ini", env: "ini", dockerfile: "dockerfile", makefile: "make", make: "make", mk: "make", diff: "diff", patch: "diff",
-};
-
-/** Language id for a fence name (`ts`) or a file path (`src/app.vue`); null when unknown. */
-export function resolveLang(nameOrPath: string | undefined | null): string | null {
-  if (!nameOrPath) return null;
-  const base = nameOrPath.split("/").pop()!.toLowerCase();
-  const ext = base.includes(".") ? base.split(".").pop()! : base; // "Dockerfile" -> "dockerfile"
-  const id = ALIASES[base] ?? ALIASES[ext] ?? null;
-  return id && LOADERS[id] ? id : null;
-}
+// Every language there is a grammar for (`filetypes/languages.ts`); the list, then each grammar, are loaded on demand.
+const catalogue = () => import("./filetypes/languages");
 
 let instance: Promise<HighlighterCore> | undefined;
 const loading = new Map<string, Promise<void>>();
@@ -80,7 +25,8 @@ async function ensureLang(h: HighlighterCore, lang: string): Promise<void> {
   if (h.getLoadedLanguages().includes(lang)) return;
   let p = loading.get(lang);
   if (!p) {
-    p = h.loadLanguage(LOADERS[lang]!() as never).finally(() => loading.delete(lang));
+    const { grammarOf } = await catalogue();
+    p = loading.get(lang) ?? h.loadLanguage(grammarOf(lang)!() as never).finally(() => loading.delete(lang));
     loading.set(lang, p);
   }
   await p;
@@ -88,46 +34,94 @@ async function ensureLang(h: HighlighterCore, lang: string): Promise<void> {
 
 const MAX_CHARS = 300_000; // keep the main thread responsive on huge files
 
-/** Tokens per line, or null when the language is unknown / the text is too big. Never throws. */
-export async function tokenize(code: string, lang: string | null): Promise<ThemedToken[][] | null> {
-  if (!lang || !LOADERS[lang] || code.length > MAX_CHARS) return null;
+/** The highlighter, ready for the language of `name`: a file (`src/app.vue`) or a name written after ``` (`ts`). */
+async function ready(name: string | undefined | null): Promise<{ h: HighlighterCore; lang: string } | null> {
+  const lang = name ? (await catalogue()).languageOf(name) : null;
+  if (!lang) return null;
+  const h = await highlighter();
+  await ensureLang(h, lang);
+  return { h, lang };
+}
+
+/** Tokens per line, or null when the language of `name` (see `ready`) is unknown / the text is too big. Never throws. */
+export async function tokenize(code: string, name: string | undefined | null): Promise<ThemedToken[][] | null> {
+  if (code.length > MAX_CHARS) return null;
   try {
-    const h = await highlighter();
-    await ensureLang(h, lang);
-    return h.codeToTokensBase(code, { lang, theme: THEME });
+    const r = await ready(name);
+    return r && r.h.codeToTokensBase(code, { lang: r.lang as never, theme: THEME });
   } catch {
     return null;
   }
 }
 
 /** Highlighted HTML for a fenced code block (Shiki escapes the code itself), or null. */
-export async function highlightHtml(code: string, lang: string | null): Promise<string | null> {
-  if (!lang || !LOADERS[lang] || code.length > MAX_CHARS) return null;
+export async function highlightHtml(code: string, name: string | undefined | null): Promise<string | null> {
+  if (code.length > MAX_CHARS) return null;
   try {
-    const h = await highlighter();
-    await ensureLang(h, lang);
-    return h.codeToHtml(code, { lang, theme: THEME });
+    const r = await ready(name);
+    return r && r.h.codeToHtml(code, { lang: r.lang, theme: THEME });
   } catch {
     return null;
   }
 }
 
+/** A Vue file reads as plain text outside its sections: the opening tag that a piece cut out of one lacks, guessed from what it holds. */
+export function vueSection(lines: string[]): string {
+  const tag = lines.map((l) => /^<(\/?)(script|template|style)\b/.exec(l)).find(Boolean);
+  const open = (name: string) => (name === "script" ? '<script setup lang="ts">' : name === "style" ? "<style>" : "<template>");
+  if (tag) return tag[1] ? open(tag[2]!) : ""; // closed first: it began above
+  const filled = lines.map((l) => l.trim()).filter(Boolean);
+  const share = (re: RegExp) => filled.filter((l) => re.test(l)).length / (filled.length || 1);
+  if (share(/^<\/?[a-z]|^[:@#]?[\w.:-]+="|\/?>$|^\{\{/i) >= 0.4) return open("template");
+  if (share(/^[\w-]+:\s[^{]*;$|^[.#&@:][\w-].*\{$|^\}$/) >= 0.7) return open("style");
+  return open("script");
+}
+
+/** Tokens of a piece of a file, without what surrounds it. */
+async function tokenizePiece(lines: string[], path: string) {
+  const open = /\.vue$/i.test(path) ? vueSection(lines) : "";
+  const tok = await tokenize([...(open ? [open] : []), ...lines].join("\n"), path);
+  return open ? tok?.slice(1) : tok;
+}
+
+const MAX_WHOLE = 150_000; // read twice, before and after, for each changed file
+
+/** The file before and after the change, and where the diff's removed lines are in the former. */
+function sides(file: DiffFile, now: string[]) {
+  const before: string[] = [];
+  const at = new Map<number, number>();
+  let next = 1; // first line of the new file not passed yet
+  const upTo = (n: number) => { for (; next < n; next++) before.push(now[next - 1] ?? ""); };
+  file.lines.forEach((l, i) => {
+    if (l.type === "hunk") upTo(hunkStart(l.text) ?? next);
+    else if (l.type === "del") { at.set(i, before.length); before.push(l.text); }
+    else if (l.type === "add") next = l.newNo! + 1;
+    else if (l.type === "ctx") upTo(l.newNo! + 1);
+  });
+  upTo(now.length + 1);
+  return { before, at };
+}
+
 /**
  * Tokens aligned with `file.lines` (null for hunk headers, meta lines or unknown languages).
- * Each hunk is tokenised as two small documents (old side, new side) so multi-line constructs
- * inside a hunk (comments, template strings) colour correctly.
+ * With `content` (the file as it is now) both sides are coloured whole, so a line in the middle of a comment, a template string or a
+ * Vue section is what it is. Without it, or when it no longer matches, each hunk is read as two small documents (old side, new side).
  */
-export async function highlightDiffFile(file: DiffFile): Promise<(ThemedToken[] | null)[]> {
+export async function highlightDiffFile(file: DiffFile, content?: string): Promise<(ThemedToken[] | null)[]> {
   const out: (ThemedToken[] | null)[] = file.lines.map(() => null);
-  const lang = resolveLang(file.path);
-  if (!lang) return out;
+  if (content && content.length <= MAX_WHOLE) {
+    const now = content.split(/\r?\n/);
+    if (matches(file, now)) {
+      const { before, at } = sides(file, now);
+      const newTok = await tokenize(now.join("\n"), file.path);
+      const oldTok = at.size ? await tokenize(before.join("\n"), file.path) : null;
+      if (newTok) return file.lines.map((l, i) => (l.type === "del" ? oldTok?.[at.get(i)!] : l.newNo !== undefined ? newTok[l.newNo - 1] : null) ?? null);
+    }
+  }
   for (const hunk of splitHunks(file.lines)) {
     const oldIdx = hunk.filter((i) => file.lines[i]!.type === "ctx" || file.lines[i]!.type === "del");
     const newIdx = hunk.filter((i) => file.lines[i]!.type === "ctx" || file.lines[i]!.type === "add");
-    const [oldTok, newTok] = await Promise.all([
-      tokenize(oldIdx.map((i) => file.lines[i]!.text).join("\n"), lang),
-      tokenize(newIdx.map((i) => file.lines[i]!.text).join("\n"), lang),
-    ]);
+    const [oldTok, newTok] = await Promise.all([oldIdx, newIdx].map((idx) => tokenizePiece(idx.map((i) => file.lines[i]!.text), file.path)));
     // new side first so context lines use it; deletions take the old side
     newIdx.forEach((lineIndex, k) => (out[lineIndex] = newTok?.[k] ?? null));
     oldIdx.forEach((lineIndex, k) => {

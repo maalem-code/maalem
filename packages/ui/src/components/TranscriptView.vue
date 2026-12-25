@@ -9,12 +9,16 @@ import PermissionCard from "./PermissionCard.vue";
 import ToolGroup from "./ToolGroup.vue";
 import { cn } from "@/lib/utils";
 import { copyText, openMenu } from "@/lib/contextmenu";
+import { sessionFileOf, type FileLink } from "@/lib/filelink";
 import { ago } from "@/lib/sessionmeta";
 import { groupTools } from "@/lib/toolview";
 import { tailStart } from "@/lib/transcripttail";
+import { useEditor } from "@/stores/editor";
 import { useMaalem } from "@/stores/maalem";
+import { toast } from "vue-sonner";
 
 const store = useMaalem();
+const editor = useEditor();
 const { t } = useI18n();
 const box = ref<HTMLElement>();
 const allBlocks = computed(() => groupTools(store.transcript));
@@ -32,6 +36,14 @@ async function showMore(all: boolean) {
   if (el) el.scrollTop = el.scrollHeight - before; // keep what the reader was looking at in place
 }
 const roots = computed(() => [store.selected?.cwd ?? "", ...(store.selected?.mounts.map((m) => m.worktree) ?? [])]);
+// a file the agent links to opens in a tab, at its line
+function openLinked(link: FileLink) {
+  const s = store.selected;
+  if (!s) return;
+  const path = sessionFileOf(link.path, s, store.files[s.id]);
+  if (path) editor.openSessionFile(s.id, path, link.line);
+  else toast.warning(t("transcriptView.notASessionFile", { path: link.path }));
+}
 // notices the reader closed, remembered per session
 const dismissed = ref(new Set<string>());
 const dkey = computed(() => `maalem.dismissed.${store.selectedId}`);
@@ -135,7 +147,7 @@ const planIcon = (s: string) => (s === "completed" ? CheckCircle2 : s === "in_pr
             <div class="rounded-xl bg-muted px-3 py-1.5 text-[0.8125rem] leading-relaxed whitespace-pre-wrap break-words">{{ b.item.text }}</div>
           </div>
           <div v-else-if="b.item.kind === 'agent'" @contextmenu="textMenu($event, (b.item as { text: string }).text, 'reply')">
-            <Markdown :text="b.item.text" />
+            <Markdown :text="b.item.text" @file="openLinked" />
             <p v-if="!(working && b.item.key === lastKey) && ago(b.item.ts, now)" class="mt-0.5 text-[0.6875rem] text-muted-foreground/70" :title="new Date(b.item.ts).toLocaleString(formatTag)">{{ ago(b.item.ts, now) }}</p>
           </div>
           <div v-else-if="b.item.kind === 'thought'" class="text-sm">

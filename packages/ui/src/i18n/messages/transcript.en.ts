@@ -3,6 +3,7 @@ import type { transcriptFr } from "./transcript.fr";
 /** English messages of the "transcript" area. Same shape as `transcript.fr.ts`. */
 export const transcriptEn: typeof transcriptFr = {
   transcriptView: {
+    notASessionFile: "{path} is not a file of this session.",
     loginAdminOnly: "Only an admin can start the login again.",
     empty: "Nothing here yet. Write below what you want the agent to do.",
     hiddenTurns: "{count} older exchange hidden | {count} older exchanges hidden",

@@ -40,7 +40,6 @@ export const coreEn: typeof coreFr = {
     ask: "Ask the agent something…",
     tabToAccept: "Tab ↹ to accept",
     takeSuggestion: "Use the suggestion",
-    takeSuggestionTitle: "Use this suggestion (Tab)",
     queueLabel: "Queued messages",
     moveFirst: "Move to the front",
     removeFromQueue: "Remove from the queue",
