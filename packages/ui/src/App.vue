@@ -27,6 +27,7 @@ import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/componen
 import ContextMenu from "@/components/ContextMenu.vue";
 import { Toaster } from "@/components/ui/sonner";
 import EditorNode from "@/components/EditorNode.vue";
+import Loading from "@/components/Loading.vue";
 import ActivityBar from "@/components/ActivityBar.vue";
 import StatusBar from "@/components/StatusBar.vue";
 import MobileNav from "@/components/MobileNav.vue";
@@ -173,6 +174,7 @@ onBeforeUnmount(() => removeEventListener("keydown", onKey));
       <ResizablePanel :default-size="76" :class="panelShown ? 'window-main' : 'window-start'">
         <component :is="extView.view" v-if="extView" :key="extView.key" :api="extView.api" />
         <SettingsView v-else-if="store.view.kind === 'settings'" />
+        <Loading v-else-if="!store.workspacesLoaded" class="h-full" :label="t('transcriptView.loading')" />
         <div v-else-if="wizardOpen || !store.workspaces.length" class="flex h-full flex-col">
           <div class="window-empty" />
           <div class="min-h-0 flex-1"><Onboarding v-if="wizardOpen" /><WorkspaceWelcome v-else /></div>

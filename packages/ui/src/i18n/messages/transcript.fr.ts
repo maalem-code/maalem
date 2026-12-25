@@ -2,6 +2,7 @@
 export const transcriptFr = {
   transcriptView: {
     loginAdminOnly: "Seul un administrateur peut relancer la connexion.",
+    loading: "Chargement de la session…",
     empty: "Rien pour l'instant. Écrivez ci-dessous ce que l'agent doit faire.",
     hiddenTurns: "{count} échange plus ancien masqué | {count} échanges plus anciens masqués",
     showMore: "Voir 10 de plus",

@@ -4,6 +4,7 @@ import type { transcriptFr } from "./transcript.fr";
 export const transcriptEn: typeof transcriptFr = {
   transcriptView: {
     loginAdminOnly: "Only an admin can start the login again.",
+    loading: "Loading the session…",
     empty: "Nothing here yet. Write below what you want the agent to do.",
     hiddenTurns: "{count} older exchange hidden | {count} older exchanges hidden",
     showMore: "Show 10 more",
