@@ -184,6 +184,7 @@ export const transcriptEn: typeof transcriptFr = {
     windowHours: "{n} h",
   },
   transcriptLib: {
+    attachment: "[attachment]",
     importedCut: "The beginning of this conversation is not shown.",
     importedEnd: "Recovered conversation. What follows happens in Maalem.",
     authRequired: "The agent asks to be signed in again (the login expired or is missing). Choose how to sign in:",

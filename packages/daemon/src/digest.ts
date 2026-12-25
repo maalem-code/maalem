@@ -16,6 +16,11 @@ export function digestSession(title: string, events: SessionEvent[], last = 6): 
     if (ev.kind === "user_prompt") {
       agent = null;
       if (typeof d?.text === "string" && d.text.trim()) turns.push({ who: "Person", text: d.text });
+    } else if (ev.kind === "update" && d?.sessionUpdate === "user_message_chunk" && !toolMetaOf(d).parentId) {
+      // written elsewhere (the Claude app): the agent hands it back instead of a `user_prompt`
+      agent = null;
+      const t = Array.isArray(d.content) ? "" : (d.content?.text ?? "");
+      if (t.trim()) turns.push({ who: "Person", text: t });
     } else if (ev.kind === "update" && d?.sessionUpdate === "agent_message_chunk" && !toolMetaOf(d).parentId) {
       const t = Array.isArray(d.content) ? "" : (d.content?.text ?? "");
       if (!agent) {

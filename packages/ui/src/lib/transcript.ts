@@ -57,6 +57,7 @@ interface ToolContent {
 
 interface Update {
   sessionUpdate?: string;
+  messageId?: string;
   /** A text chunk for messages, a list of blocks for tool calls. */
   content?: { text?: string } | ToolContent[];
   toolCallId?: string;
@@ -116,6 +117,8 @@ export function buildTranscript(events: SessionEvent[]): TranscriptItem[] {
   const perms = new Map<string, Extract<TranscriptItem, { kind: "permission" }>>();
   type Streaming = Extract<TranscriptItem, { kind: "agent" | "thought" }>;
   let streaming = null as Streaming | null; // cast: keeps TS from narrowing this to `null`
+  /** The person's last message that came through the agent, to add its other blocks to it. */
+  let relayed: { item: Extract<TranscriptItem, { kind: "user" }>; id?: string; seq: number } | undefined;
 
   for (const ev of events) {
     const key = String(ev.seq);
@@ -135,7 +138,22 @@ export function buildTranscript(events: SessionEvent[]): TranscriptItem[] {
           out.push({ kind: "notice", key, title: t("transcriptLib.remoteControl"), url: chunk.match(/https?:\/\/\S+/)?.[0] });
           break;
         }
-        if (toolMetaOf(u).parentId && /^agent_(message|thought)_chunk$/.test(u.sessionUpdate ?? "")) break;
+        if (toolMetaOf(u).parentId && /^(user|agent)_(message|thought)_chunk$/.test(u.sessionUpdate ?? "")) break;
+        // what the person wrote elsewhere (the Claude app, through Remote Control) comes back from the agent, not as a `user_prompt`
+        if (u.sessionUpdate === "user_message_chunk") {
+          streaming = null;
+          const text = chunk ?? t("transcriptLib.attachment");
+          const id = u.messageId;
+          // a picture travels apart from its words, sometimes under another id
+          if (relayed && ((id && relayed.id === id) || (chunk === undefined && relayed.seq === ev.seq - 1))) {
+            relayed.item.text += `\n${text}`;
+            relayed.seq = ev.seq;
+          } else {
+            relayed = { item: { kind: "user", key, text }, id, seq: ev.seq };
+            out.push(relayed.item);
+          }
+          break;
+        }
         if (u.sessionUpdate === "agent_message_chunk" || u.sessionUpdate === "agent_thought_chunk") {
           const kind = u.sessionUpdate === "agent_thought_chunk" ? "thought" : "agent";
           const reuse = streaming && streaming.kind === kind ? streaming : null;

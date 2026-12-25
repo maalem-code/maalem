@@ -182,6 +182,7 @@ export const transcriptFr = {
     windowHours: "{n} h",
   },
   transcriptLib: {
+    attachment: "[pièce jointe]",
     importedCut: "Le début de cette conversation n'est pas affiché.",
     importedEnd: "Conversation récupérée. La suite se passe dans Maalem.",
     authRequired: "L'agent demande à être reconnecté (connexion expirée ou absente). Choisissez comment vous connecter :",
