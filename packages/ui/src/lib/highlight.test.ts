@@ -122,3 +122,12 @@ describe("a change in the middle of a Vue file", () => {
     expect(vueSection(["<script setup>", "const a = 1;"])).toBe("");
   });
 });
+
+// a regular expression of the Go grammar took half a minute on this comment, with the page frozen, when run by JavaScript's own engine
+it("colours a Go comment that looks like a path without freezing", async () => {
+  await tokenize("package a", "a.go"); // the grammar is loaded
+  const started = performance.now();
+  const lines = await tokenize("package a\n\ntype A struct {\n\t// oci:.artifacts/prod/{{ .Component }}.oci, relative to the stack file.\n\tB string\n}\n", "a.go");
+  expect(lines?.[3]?.at(-1)?.color).toBeTruthy();
+  expect(performance.now() - started).toBeLessThan(1000);
+}, 60_000);

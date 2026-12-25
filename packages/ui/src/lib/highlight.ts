@@ -1,5 +1,5 @@
 import { createHighlighterCore, type HighlighterCore, type ThemedToken } from "shiki/core";
-import { createJavaScriptRegexEngine } from "shiki/engine/javascript";
+import { createOnigurumaEngine } from "shiki/engine/oniguruma";
 import type { DiffFile } from "./diff";
 import { hunkStart, matches } from "./diffrows";
 import { splitHunks } from "./diff";
@@ -17,7 +17,8 @@ function highlighter(): Promise<HighlighterCore> {
   return (instance ??= createHighlighterCore({
     themes: [import("shiki/themes/github-dark-default.mjs")],
     langs: [],
-    engine: createJavaScriptRegexEngine(),
+    // the engine the grammars are written for: run by JavaScript's, some of their expressions freeze the page for half a minute on one line
+    engine: createOnigurumaEngine(import("shiki/wasm")),
   }));
 }
 

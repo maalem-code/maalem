@@ -47,14 +47,15 @@ const badge = computed(() => {
 });
 
 // ---- a changed file opens on what changed; the rest unfolds around it
-const repoDiff = ref("");
-const diff = computed(() => (props.scope === "session" ? fileDiffOf(store.diffs[props.owner] ?? [], props.path) : repoDiff.value));
+const repoDiff = ref<string>(); // undefined: not known yet
+const diff = computed(() => (props.scope === "session" ? fileDiffOf(store.diffs[props.owner] ?? [], props.path) : (repoDiff.value ?? "")));
 watch(
   () => [props.scope, props.owner, props.path, badge.value, props.scope === "repo" ? store.repoFiles[props.owner] : null] as const,
-  async ([scope, owner, path, changed]) => {
+  async ([scope, owner, path, changed], [, ownerBefore, pathBefore] = [] as never) => {
+    if (owner !== ownerBefore || path !== pathBefore) repoDiff.value = undefined; // never another file's
     if (!changed) return void (repoDiff.value = "");
     if (scope === "session") return void (!store.diffs[owner] && owner === store.selectedId && store.refreshDiff());
-    if (!store.isAdmin || !store.workspace) return;
+    if (!store.isAdmin || !store.workspace) return void (repoDiff.value = "");
     const r = await store.folderDiff(store.workspace.id, store.historyAgent, undefined, owner, path, true);
     if (owner === props.owner && path === props.path) repoDiff.value = r.diff;
   },
@@ -70,12 +71,16 @@ const content = computed(() => { const f = file.value as { content?: string; tru
 // a search result points at a line of the file, which may not have changed: the file itself then
 // (nor for a change without lines: renamed, emptied, binary)
 const hasChanges = computed(() => !!parseDiff(diff.value)[0]?.lines.length);
+// known to have changed, and its changes are on their way: drawing the whole file first would only make it jump
+// (a session's come with the session, and may never come for one that is not selected)
+const waiting = computed(() => props.scope === "repo" && !!badge.value && !reveal.value && !rendered.value && repoDiff.value === undefined);
 const asFile = computed(() => !!reveal.value || rendered.value || !hasChanges.value);
 </script>
 
 <template>
   <div class="flex h-full min-h-0 flex-col">
-    <template v-if="!asFile">
+    <div v-if="waiting" class="flex h-8 shrink-0 items-center border-b px-4 font-mono text-xs" aria-busy="true"><span class="min-w-0 truncate">{{ path }}</span></div>
+    <template v-else-if="!asFile">
       <div class="flex h-8 shrink-0 items-center gap-2 border-b px-4 font-mono text-xs"><span class="mr-auto min-w-0 truncate">{{ path }}</span>
         <button v-if="renders" type="button" class="shrink-0 rounded px-1.5 text-muted-foreground hover:bg-accent hover:text-foreground" @click="rendered = true">{{ t("artifacts.preview") }}</button>
         <button type="button" class="grid size-6 shrink-0 place-items-center rounded text-muted-foreground hover:bg-accent hover:text-foreground" :title="all ? t('diffLines.onlyChanges') : t('diffLines.wholeFile')" :aria-label="all ? t('diffLines.onlyChanges') : t('diffLines.wholeFile')" @click="all = !all"><FoldVertical v-if="all" class="size-3.5" /><UnfoldVertical v-else class="size-3.5" /></button>
