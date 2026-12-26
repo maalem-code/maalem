@@ -234,8 +234,7 @@ export const shellEn: typeof shellFr = {
     settings: "Settings",
     settingsShortcut: "Settings ({mod},)",
     account: "Account",
-    connectedToDaemon: "Connected to the daemon",
-    offline: "Offline",
+    offline: "Connection to the daemon lost, reconnecting…",
   },
   extensionsList: {
     title: "Extensions",
