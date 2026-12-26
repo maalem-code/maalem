@@ -579,7 +579,7 @@ export const useMaalem = defineStore("maalem", () => {
     // A link printed by the daemon carries the token in the fragment: use it, then remove it from the address bar and history.
     const frag = new URLSearchParams(location.hash.slice(1)).get("token");
     if (frag) {
-      history.replaceState(null, "", location.pathname + location.search);
+      history.replaceState(history.state, "", location.pathname + location.search);
       if (await login(frag)) return;
     }
     const ok = frag ? await fetch("/api/me").then((r) => r.ok, () => false) : answer.ok;
@@ -684,7 +684,7 @@ export const useMaalem = defineStore("maalem", () => {
     localStorage.setItem("maalem.workspace", id);
     const url = new URL(location.href);
     url.searchParams.set("w", id);
-    history.replaceState(null, "", url);
+    history.replaceState(history.state, "", url);
     if (selectedId.value && sessions.value.find((s) => s.id === selectedId.value)?.workspaceId !== id) selectedId.value = null;
     if (view.value.kind === "task") view.value = { kind: "session" };
   }

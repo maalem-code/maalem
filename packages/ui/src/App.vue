@@ -33,6 +33,7 @@ import StatusBar from "@/components/StatusBar.vue";
 import MobileNav from "@/components/MobileNav.vue";
 import MobileSession from "@/components/MobileSession.vue";
 import { isMobile, mobileDetail } from "@/lib/mobile";
+import { useAppBackLayers } from "@/lib/backlayers";
 import { lightbox } from "@/lib/lightbox";
 import { activityItems } from "@/extensions/host";
 import { activate, visibleItems } from "@/lib/activity";
@@ -54,6 +55,7 @@ const reloadPage = () => location.reload();
 // the interface language follows the user setting (`auto` = the browser's)
 watch(() => store.setting<string>("ui.language"), (l) => setLocale(l), { immediate: true });
 const editor = useEditor();
+useAppBackLayers();
 const closeLightbox = (e: KeyboardEvent) => e.key === "Escape" && (lightbox.value = null);
 window.addEventListener("keydown", closeLightbox);
 watch(

@@ -4,8 +4,11 @@ import { onMounted } from "vue";
 import { Button } from "@/components/ui/button";
 import { useMaalem } from "@/stores/maalem";
 import { useI18n } from "vue-i18n";
+import { useBackLayer } from "@/lib/backstack";
 
 const emit = defineEmits<{ pick: [path: string]; close: [] }>();
+// it lies over the page: a phone's "back" closes it first
+useBackLayer({ order: 20, open: () => true, close: () => emit("close") });
 const store = useMaalem();
 const { t } = useI18n();
 onMounted(() => store.listDirs());

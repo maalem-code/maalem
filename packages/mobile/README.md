@@ -30,7 +30,10 @@ MAALEM_URL=http://localhost:4317 bun run android
 - The sign-in cookie is written when the app leaves the screen, so a killed app stays signed in.
 - Notifications: a WebView has none, so the page uses Android's through Capacitor's bridge (`packages/ui/src/lib/nativenotify.ts`),
   with the *Allow once* / *Reject* buttons. Turn them on in Maalem's settings.
-- GitHub's sign-in and the Web preview stay inside the app; other links open in the phone's browser.
+- GitHub's sign-in and the Web preview stay inside the app; other links, pull requests on github.com included, open in the
+  phone's browser.
+- The back button (or gesture) closes what is open (menu, page, session view, session), then puts the app in the background
+  without closing it.
 
 ## Limits
 
