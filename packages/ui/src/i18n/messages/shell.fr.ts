@@ -232,8 +232,7 @@ export const shellFr = {
     settings: "Paramètres",
     settingsShortcut: "Paramètres ({mod},)",
     account: "Compte",
-    connectedToDaemon: "Connecté au démon",
-    offline: "Hors ligne",
+    offline: "Connexion au daemon perdue, reconnexion en cours…",
   },
   extensionsList: {
     title: "Extensions",

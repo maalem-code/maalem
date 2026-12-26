@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { CircleHelp, Ellipsis, FolderTree, History, Gauge, Layers, ListChecks, Settings, type LucideIcon } from "@lucide/vue";
+import { CircleHelp, Ellipsis, FolderTree, History, Gauge, Layers, ListChecks, Settings, WifiOff, type LucideIcon } from "@lucide/vue";
+import { refDebounced } from "@vueuse/core";
 import AccountMenu from "./AccountMenu.vue";
 import StateBadge from "./StateBadge.vue";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
@@ -17,6 +18,8 @@ import { useI18n } from "vue-i18n";
 /** The narrow bar on the far left: one icon per view of the side panel (core ones, then extensions'), the app's own pages at the bottom. */
 const store = useMaalem();
 const { t } = useI18n();
+// only a cut that lasts is worth an icon: not the first moment of a page, nor a quick reconnection
+const offline = refDebounced(computed(() => !store.connected), 1500);
 const CORE_ICONS: Record<string, LucideIcon> = { explorer: FolderTree, tasks: ListChecks };
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
 const mod = isMac ? "⌘" : "Ctrl+";
@@ -138,6 +141,7 @@ function showTip(e: Event) {
       <button v-if="activityHidden.length && hiddenItems.length" type="button" class="grid size-10 shrink-0 place-items-center [@media(max-height:820px)]:size-8 rounded-md text-muted-foreground hover:text-foreground" :data-tip="t('activityBar.hiddenIcons')" @click="overflow"><Ellipsis class="size-5" /></button>
     </div>
     <div class="flex shrink-0 flex-col items-center gap-0.5 border-t pt-1">
+      <span v-if="offline && !store.connected" role="status" class="grid size-10 shrink-0 place-items-center [@media(max-height:820px)]:size-8 text-red-500" :data-tip="t('activityBar.offline')" :aria-label="t('activityBar.offline')"><WifiOff class="size-5" /></span>
       <button type="button" :class="pageBtn('help')" :data-tip="t('activityBar.help')" :aria-label="t('activityBar.help')" @click="store.view = { kind: 'help' }"><CircleHelp class="size-5" /></button>
       <button v-if="store.isAdmin && store.withHistory.length" type="button" :class="pageBtn('history')" :data-tip="t('activityBar.history')" :aria-label="t('activityBar.history')" @click="store.view = { kind: 'history' }"><History class="size-5" /></button>
       <button type="button" :class="pageBtn('usage')" :data-tip="t('activityBar.usage')" :aria-label="t('activityBar.usage')" @click="store.showUsage()"><Gauge class="size-5" /></button>
@@ -147,7 +151,6 @@ function showTip(e: Event) {
         <div class="fixed inset-0 z-30" @click="accountOpen = false" />
         <div class="fixed bottom-2 left-14 z-40 max-h-[calc(100dvh-1rem)] w-80 overflow-y-auto rounded-lg border bg-popover shadow-xl" role="dialog" :aria-label="t('activityBar.account')"><AccountMenu @close="accountOpen = false" /></div>
       </template>
-      <span :class="cn('mb-1 mt-1 size-1.5 rounded-full', store.connected ? 'bg-emerald-500' : 'bg-red-500')" :title="store.connected ? t('activityBar.connectedToDaemon') : t('activityBar.offline')" />
     </div>
     <div v-if="tip" aria-hidden="true" class="pointer-events-none fixed left-[3.25rem] z-50 -translate-y-1/2 whitespace-nowrap rounded-md border bg-popover px-2 py-1 text-xs text-popover-foreground shadow-lg" :style="{ top: `${tip.y}px` }">{{ tip.text }}</div>
   </nav>
