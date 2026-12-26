@@ -54,7 +54,7 @@ export const useMaalem = defineStore("maalem", () => {
   const previewStates = ref<Record<string, PreviewState>>({});
   const agentPreview = ref<{ session: string; panel: string; action: "show" | "hide"; url?: string }>();
   const log = createSessionLog();
-  const { events, lastTurnEnd, cursors } = log;
+  const { events, lastTurnEnd, cursors, incoming } = log;
   const diffs = ref<Record<string, { mount: string; diff: string; status: string }[]>>({});
   /** Sessions an agent kept on the daemon's machine, by agent id (admin only). */
   /** Names the list of files the page has of each session, so that it is not sent again unchanged. */
@@ -215,7 +215,7 @@ export const useMaalem = defineStore("maalem", () => {
         if (msg.ev.kind === "preview") agentPreview.value = { session: msg.session, ...(msg.ev.data as { panel: string; action: "show" | "hide"; url?: string }) };
         break;
       case "events":
-        log.replay(msg.session, msg.list);
+        log.replay(msg.session, msg.list, msg.left);
         break;
       case "diff": {
         diffs.value[msg.session] = msg.parts;
@@ -393,7 +393,7 @@ export const useMaalem = defineStore("maalem", () => {
   let scoped: string | undefined;
   function syncScope() {
     scoped = workspace.value?.id;
-    send({ t: "hello", protocol: PROTOCOL_VERSION, workspaceId: workspace.value?.id ?? "", cursors });
+    send({ t: "hello", protocol: PROTOCOL_VERSION, workspaceId: workspace.value?.id ?? "", cursors, focus: selectedId.value ?? wanted });
   }
   watch(() => workspace.value?.id, (id) => {
     if (connected.value && id !== scoped) syncScope();
@@ -590,8 +590,15 @@ export const useMaalem = defineStore("maalem", () => {
   const teamAction = (m: Extract<ClientMessage, { t: `user_${string}` }>) => send(m);
   const dismissIssued = () => (issued.value = undefined);
 
-  /** The selected session's conversation has not arrived yet (every session has events from its start). */
-  const loading = computed(() => !listed.value || (!!selectedId.value && !events[selectedId.value]));
+  /** The step the selected session's conversation is at while it has not all arrived (every session has events from its start). */
+  const loading = computed<{ step: "connecting" | "sessions" | "waiting" } | { step: "events"; got: number; total: number } | undefined>(() => {
+    if (!listed.value) return { step: connected.value ? "sessions" : "connecting" };
+    const id = selectedId.value;
+    if (!id) return undefined;
+    const part = incoming[id];
+    if (part) return { step: "events", ...part };
+    return events[id] ? undefined : { step: connected.value ? "waiting" : "connecting" };
+  });
 
   function select(id: string) {
     wanted = undefined;

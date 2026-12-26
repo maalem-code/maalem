@@ -11,6 +11,8 @@ export function createSessionLog() {
   const lastTurnEnd = reactive<Record<string, number>>({});
   /** Plain (not reactive): only sent to the daemon. */
   const cursors: Record<string, number> = {};
+  /** A first load still on its way, by session: a long log comes in several messages. */
+  const incoming = reactive<Record<string, { got: number; total: number }>>({});
 
   /** One live event. Returns whether it was new. */
   function add(session: string, ev: SessionEvent): boolean {
@@ -22,8 +24,14 @@ export function createSessionLog() {
     return true;
   }
 
-  /** A replay in one go: one reactive update instead of one per event. Returns how many were new. */
-  function replay(session: string, list: SessionEvent[]): number {
+  /** One message of a replay: one reactive update instead of one per event. `left` events follow it. Returns how many were new. */
+  function replay(session: string, list: SessionEvent[], left = 0): number {
+    // Only a session the page had nothing of is "loading": catching up after a reconnect keeps what is on screen.
+    const loading = incoming[session] ?? (events[session] ? undefined : { got: 0, total: 0 });
+    if (left > 0 && loading) {
+      const got = loading.got + list.length;
+      incoming[session] = { got, total: got + left };
+    } else delete incoming[session];
     const fresh = list.filter((e) => e.seq > (cursors[session] ?? 0));
     if (!fresh.length) return 0;
     const all = (events[session] ??= []);
@@ -34,5 +42,5 @@ export function createSessionLog() {
     return fresh.length;
   }
 
-  return { events, lastTurnEnd, cursors, add, replay };
+  return { events, lastTurnEnd, cursors, incoming, add, replay };
 }

@@ -4,6 +4,13 @@ export const transcriptFr = {
     notASessionFile: "{path} n'est pas un fichier de cette session.",
     loginAdminOnly: "Seul un administrateur peut relancer la connexion.",
     loading: "Chargement de la session…",
+    load: {
+      connecting: "Connexion au démon…",
+      sessions: "Récupération des sessions…",
+      waiting: "En attente de la conversation…",
+      events: "Réception de la conversation : {got} / {total} événements",
+      workspaces: "Chargement des espaces de travail…",
+    },
     empty: "Rien pour l'instant. Écrivez ci-dessous ce que l'agent doit faire.",
     hiddenTurns: "{count} échange plus ancien masqué | {count} échanges plus anciens masqués",
     showMore: "Voir 10 de plus",

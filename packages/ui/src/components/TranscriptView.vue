@@ -21,7 +21,7 @@ import { toast } from "vue-sonner";
 
 const store = useMaalem();
 const editor = useEditor();
-const { t } = useI18n();
+const { t, locale } = useI18n();
 const box = ref<HTMLElement>();
 const allBlocks = computed(() => groupTools(store.transcript));
 // only the last turns are drawn; older ones on demand (a long session made opening it very slow)
@@ -129,14 +129,20 @@ onMounted(() => {
 });
 onActivated(() => pinned.value && toEnd());
 onBeforeUnmount(() => watcher?.disconnect());
+const loadingLabel = computed(() => {
+  const load = store.loading;
+  if (load?.step === "events") return t("transcriptView.load.events", { got: load.got.toLocaleString(locale.value), total: load.total.toLocaleString(locale.value) });
+  return load ? t(`transcriptView.load.${load.step}`) : "";
+});
+const loadingProgress = computed(() => (store.loading?.step === "events" ? store.loading.got / store.loading.total : undefined));
 const planIcon = (s: string) => (s === "completed" ? CheckCircle2 : s === "in_progress" ? CircleDot : Circle);
 </script>
 
 <template>
   <div ref="box" class="h-full overflow-y-auto px-4 py-3" @scroll.passive="onScroll">
-    <Loading v-if="store.loading && !store.transcript.length" :label="t('transcriptView.loading')" />
+    <Loading v-if="store.loading && (store.loading.step === 'events' || !store.transcript.length)" :label="loadingLabel" :progress="loadingProgress" />
     <p v-else-if="!store.transcript.length" class="text-sm text-muted-foreground">{{ t("transcriptView.empty") }}</p>
-    <div ref="content" class="mx-auto flex max-w-3xl flex-col gap-2.5">
+    <div v-show="store.loading?.step !== 'events'" ref="content" class="mx-auto flex max-w-3xl flex-col gap-2.5">
       <div v-if="tail.hiddenTurns" class="flex items-center justify-center gap-2 text-xs text-muted-foreground">
         <span>{{ t("transcriptView.hiddenTurns", { count: tail.hiddenTurns }) }}</span>
         <button type="button" class="rounded border px-2 py-0.5 hover:bg-accent" @click="showMore(false)">{{ t("transcriptView.showMore") }}</button>

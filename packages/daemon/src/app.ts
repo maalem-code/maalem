@@ -23,6 +23,7 @@ import { Bus, projector, reactor } from "./bus.js";
 import type { AgentLauncher } from "./agent-link.js";
 import { Session, type SessionServices } from "./session.js";
 import { Store, repoNameFromPath } from "./store.js";
+import { replayBatches } from "./replay.js";
 import { slimEvent } from "./slim.js";
 
 /**
@@ -68,7 +69,7 @@ export interface App {
   /** The workspace each page opened; absent until its `hello`. */
   scopes: Map<WebSocket, string | undefined>;
   /** Sends a page the sessions, tasks, handoffs and contracts of its workspace, and replays the events it has not seen. */
-  syncPage(ws: WebSocket, scope: string | undefined, cursors: Record<string, number>): void;
+  syncPage(ws: WebSocket, scope: string | undefined, cursors: Record<string, number>, focus?: string): void;
   broadcast(msg: ServerMessage): void;
   usersNow(): UserInfo[];
   pushUsers(): void;
@@ -125,7 +126,7 @@ export async function createApp(opts: { port: number; defaultRepo: string; /** S
     const out = scopeMessage(msg, scopes.get(ws), look);
     if (out) ws.send(JSON.stringify(out.t === "event" ? { ...out, ev: slimEvent(out.ev) } : out.t === "events" ? { ...out, list: out.list.map(slimEvent) } : out));
   };
-  const syncPage = (ws: WebSocket, scope: string | undefined, cursors: Record<string, number>) => {
+  const syncPage = (ws: WebSocket, scope: string | undefined, cursors: Record<string, number>, focus?: string) => {
     scopes.set(ws, scope);
     send(ws, { t: "tasks", list: store.tasks.listTasks() });
     send(ws, { t: "handoffs", list: store.coordination.listHandoffs() });
@@ -135,10 +136,12 @@ export async function createApp(opts: { port: number; defaultRepo: string; /** S
     send(ws, { t: "links", list: store.governance.listLinks() });
     for (const t of store.tasks.listTasks()) send(ws, { t: "contract", taskId: t.id, versions: store.coordination.contractVersions(t.id) });
     send(ws, { t: "sessions", list: listSessions() });
-    for (const sess of sessions.values()) {
-      const after = cursors[sess.id] ?? 0;
-      const fresh = sess.events.filter((ev) => ev.seq > after);
-      if (fresh.length) send(ws, { t: "events", session: sess.id, list: fresh, replay: true });
+    // the session on screen first, then the most recently active ones
+    const lastTs = (s: Session) => s.events[s.events.length - 1]?.ts ?? 0;
+    const order = [...sessions.values()].sort((a, b) => Number(b.id === focus) - Number(a.id === focus) || lastTs(b) - lastTs(a));
+    for (const sess of order) {
+      // another workspace's log would be dropped by `send` anyway: not worth cutting up
+      if (scope === undefined || sess.workspaceId === scope) for (const batch of replayBatches(sess.events, cursors[sess.id] ?? 0)) send(ws, { t: "events", session: sess.id, ...batch, replay: true });
       send(ws, { t: "comments", session: sess.id, list: store.comments.listComments(sess.id) });
     }
   };

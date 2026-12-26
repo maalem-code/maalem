@@ -24,7 +24,7 @@ const searchOptions = {
 };
 export const ClientMessage = z.discriminatedUnion("t", [
   /** On (re)connect and when the page switches workspace: scope the page to `workspaceId` (absent = everything) and replay every event after the given per-session cursor. */
-  z.object({ t: z.literal("hello"), protocol: z.number().int().optional(), workspaceId: z.string().max(100).optional(), cursors: z.record(z.string(), z.number()).default({}) }),
+  z.object({ t: z.literal("hello"), protocol: z.number().int().optional(), workspaceId: z.string().max(100).optional(), cursors: z.record(z.string(), z.number()).default({}), /** The session on screen: replayed first. */ focus: z.string().max(100).optional() }),
   /**
    * New session. `repoIds` = registered repositories to mount (one worktree each); `repo` = a path, registered on the fly
    * (convenience / single repo). `taskId` attaches the session to a task.

@@ -35,6 +35,21 @@ describe("createSessionLog", () => {
     expect(l.cursors.a).toBe(3);
     expect(l.replay("a", [ev(2), ev(3)])).toBe(0);
   });
+  test("a first load in several messages says how far it is, until the last", () => {
+    const l = createSessionLog();
+    l.replay("a", [ev(1), ev(2)], 2);
+    expect(l.incoming.a).toEqual({ got: 2, total: 4 });
+    l.replay("a", [ev(3)], 1);
+    expect(l.incoming.a).toEqual({ got: 3, total: 4 });
+    l.replay("a", [ev(4)], 0);
+    expect(l.incoming.a).toBeUndefined();
+  });
+  test("catching up on a session already on screen is not a load", () => {
+    const l = createSessionLog();
+    l.add("a", ev(1));
+    l.replay("a", [ev(2)], 1);
+    expect(l.incoming.a).toBeUndefined();
+  });
   test("an empty replay still gives the session an entry only when something arrives", () => {
     const l = createSessionLog();
     expect(l.replay("a", [])).toBe(0);
