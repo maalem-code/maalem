@@ -13,6 +13,11 @@ export function createSessionLog() {
   const cursors: Record<string, number> = {};
   /** A first load still on its way, by session: a long log comes in several messages. */
   const incoming = reactive<Record<string, { got: number; total: number }>>({});
+  /** Sessions whose older conversation was left out: it is whole from this seq on. */
+  const partial = reactive<Record<string, number>>({});
+  /** The older conversation on its way, by session; put in place once it is all there. */
+  const older = reactive<Record<string, { got: number; total: number }>>({});
+  const held: Record<string, SessionEvent[]> = {};
 
   /** One live event. Returns whether it was new. */
   function add(session: string, ev: SessionEvent): boolean {
@@ -25,7 +30,9 @@ export function createSessionLog() {
   }
 
   /** One message of a replay: one reactive update instead of one per event. `left` events follow it. Returns how many were new. */
-  function replay(session: string, list: SessionEvent[], left = 0): number {
+  function replay(session: string, list: SessionEvent[], left = 0, from?: number): number {
+    // (a catch up after a cut has no `from`: what was left out before stays left out)
+    if (from !== undefined) partial[session] = from;
     // Only a session the page had nothing of is "loading": catching up after a reconnect keeps what is on screen.
     const loading = incoming[session] ?? (events[session] ? undefined : { got: 0, total: 0 });
     if (left > 0 && loading) {
@@ -42,5 +49,40 @@ export function createSessionLog() {
     return fresh.length;
   }
 
-  return { events, lastTurnEnd, cursors, incoming, add, replay };
+  /** What to ask for to get the older conversation, unless there is none or it is already on its way. */
+  function askEarlier(session: string): number | undefined {
+    const before = partial[session];
+    if (before === undefined || older[session]) return undefined;
+    held[session] = [];
+    older[session] = { got: 0, total: 0 };
+    return before;
+  }
+
+  /** One message of the older conversation; with the last one it joins the log. */
+  function earlier(session: string, list: SessionEvent[], left: number) {
+    const part = held[session];
+    if (!part) return; // given up on (the connection was cut)
+    for (const e of list) part.push(markRaw(e));
+    if (left > 0) return void (older[session] = { got: part.length, total: part.length + left });
+    const bySeq = new Map((events[session] ?? []).map((e) => [e.seq, e]));
+    for (const e of part) bySeq.set(e.seq, e);
+    events[session] = [...bySeq.values()].sort((a, b) => a.seq - b.seq);
+    delete partial[session];
+    drop(session);
+  }
+  const drop = (session: string) => {
+    delete held[session];
+    delete older[session];
+  };
+  /** The connection was cut: what was asked will not come, and may be asked again. */
+  const giveUpEarlier = () => Object.keys(held).forEach(drop);
+
+  /** The part of the log the conversation is drawn from: without the holes left by what was not sent. */
+  const conversation = (session: string): SessionEvent[] => {
+    const all = events[session] ?? [];
+    const from = partial[session];
+    return from === undefined ? all : all.filter((e) => e.seq >= from);
+  };
+
+  return { events, lastTurnEnd, cursors, incoming, partial, older, add, replay, askEarlier, earlier, giveUpEarlier, conversation };
 }

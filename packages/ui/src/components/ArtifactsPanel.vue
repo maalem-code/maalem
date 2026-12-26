@@ -23,6 +23,8 @@ watch(
   { immediate: true },
 );
 const files = computed(() => viewableFiles(store.selectedId ? (store.changedFiles[store.selectedId] ?? {}) : {}));
+// it lists what the whole conversation produced: opening it asks for the part a first load left out
+watch(() => [store.selectedId, store.connected, store.partial[store.selectedId ?? ""]], () => store.loadEarlier(), { immediate: true });
 const calls = computed(() => imageCalls(store.transcript).reverse());
 const open = (path: string) => store.selectedId && editor.openDocument(store.selectedId, path);
 </script>

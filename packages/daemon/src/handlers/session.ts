@@ -1,3 +1,4 @@
+import { earlierBatches } from "../replay.js";
 import { toolImages } from "../tool-images.js";
 import { createHash } from "node:crypto";
 import { keepRace } from "../keep-race.js";
@@ -16,7 +17,7 @@ function ownQueued(s: Session, id: string, me: UserInfo): void {
 }
 
 /** Starting, driving and closing sessions, and reading what they produced. */
-export const sessionHandlers: Handlers<"hello" | "create" | "race_keep" | "prompt" | "prompt_cancel" | "prompt_move" | "check_run" | "permission" | "cancel" | "resume" | "agent_login" | "diff" | "review_diff" | "files" | "search" | "file" | "tool_images" | "session_config" | "ping" | "quota_status" | "session_task" | "session_rename" | "close"> = {
+export const sessionHandlers: Handlers<"hello" | "create" | "race_keep" | "prompt" | "prompt_cancel" | "prompt_move" | "check_run" | "permission" | "cancel" | "resume" | "agent_login" | "diff" | "review_diff" | "files" | "search" | "file" | "tool_images" | "log_earlier" | "session_config" | "ping" | "quota_status" | "session_task" | "session_rename" | "close"> = {
   hello(m, { app, ws, reply }) {
     // a page built for another protocol must not be served: it would misread what it gets (no version = a script, accepted)
     if (m.protocol !== undefined && m.protocol !== PROTOCOL_VERSION) {
@@ -24,7 +25,7 @@ export const sessionHandlers: Handlers<"hello" | "create" | "race_keep" | "promp
       return reply({ t: "incompatible", server: PROTOCOL_VERSION, client: m.protocol });
     }
     // On (re)connect and on every workspace switch: scope the page and replay what it has not seen yet.
-    app.syncPage(ws, m.workspaceId, m.cursors, m.focus);
+    app.syncPage(ws, m.workspaceId, m.cursors, m.focus, m.recent);
     app.pushKept(ws);
   },
   async create(m, { app, me, fail, reply }) {
@@ -122,6 +123,11 @@ export const sessionHandlers: Handlers<"hello" | "create" | "race_keep" | "promp
   },
   tool_images(m, { app, s, reply }) {
     reply({ t: "tool_images", session: s.id, toolCallId: m.toolCallId, images: toolImages(app.store.events.loadToolUpdates(s.id, m.toolCallId), m.toolCallId) });
+  },
+  log_earlier(m, { s, reply }) {
+    const batches = earlierBatches(s.events, m.before);
+    // nothing to send still gets an answer: the page is waiting for one
+    for (const b of batches.length ? batches : [{ list: [], left: 0 }]) reply({ t: "log_earlier", session: s.id, list: b.list, left: b.left });
   },
   async search(m, { s, reply }) {
     reply({ t: "search_result", id: m.id, ...(await s.searchFiles(m)) });

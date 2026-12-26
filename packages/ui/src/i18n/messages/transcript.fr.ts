@@ -4,6 +4,10 @@ export const transcriptFr = {
     notASessionFile: "{path} n'est pas un fichier de cette session.",
     loginAdminOnly: "Seul un administrateur peut relancer la connexion.",
     loading: "Chargement de la session…",
+    older: {
+      load: "Charger les échanges plus anciens",
+      loading: "Chargement des échanges plus anciens…",
+    },
     load: {
       connecting: "Connexion au démon…",
       sessions: "Récupération des sessions…",

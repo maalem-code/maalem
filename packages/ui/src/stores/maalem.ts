@@ -54,7 +54,7 @@ export const useMaalem = defineStore("maalem", () => {
   const previewStates = ref<Record<string, PreviewState>>({});
   const agentPreview = ref<{ session: string; panel: string; action: "show" | "hide"; url?: string }>();
   const log = createSessionLog();
-  const { events, lastTurnEnd, cursors, incoming } = log;
+  const { events, lastTurnEnd, cursors, incoming, partial, older } = log;
   const diffs = ref<Record<string, { mount: string; diff: string; status: string }[]>>({});
   /** Sessions an agent kept on the daemon's machine, by agent id (admin only). */
   /** Names the list of files the page has of each session, so that it is not sent again unchanged. */
@@ -120,7 +120,7 @@ export const useMaalem = defineStore("maalem", () => {
   const quota = ref<QuotaPoolInfo[] | null>(null);
   const fetchQuota = () => selectedId.value && send({ t: "quota_status", session: selectedId.value });
   const setConfig = (configId: string, value: string | boolean) => selectedId.value && send({ t: "session_config", session: selectedId.value, configId, value });
-  const transcript = computed(() => buildTranscript(events[selectedId.value ?? ""] ?? []));
+  const transcript = computed(() => buildTranscript(log.conversation(selectedId.value ?? "")));
   // Attention inbox: a view of session state (lib/attention.ts). What the human has looked at is remembered per browser.
   const { seenAt, lastVisit, touchVisit, markSeen } = createSeen(localStorage);
   addEventListener("blur", touchVisit);
@@ -215,7 +215,10 @@ export const useMaalem = defineStore("maalem", () => {
         if (msg.ev.kind === "preview") agentPreview.value = { session: msg.session, ...(msg.ev.data as { panel: string; action: "show" | "hide"; url?: string }) };
         break;
       case "events":
-        log.replay(msg.session, msg.list, msg.left);
+        log.replay(msg.session, msg.list, msg.left, msg.from);
+        break;
+      case "log_earlier":
+        log.earlier(msg.session, msg.list, msg.left);
         break;
       case "diff": {
         diffs.value[msg.session] = msg.parts;
@@ -393,7 +396,7 @@ export const useMaalem = defineStore("maalem", () => {
   let scoped: string | undefined;
   function syncScope() {
     scoped = workspace.value?.id;
-    send({ t: "hello", protocol: PROTOCOL_VERSION, workspaceId: workspace.value?.id ?? "", cursors, focus: selectedId.value ?? wanted });
+    send({ t: "hello", protocol: PROTOCOL_VERSION, workspaceId: workspace.value?.id ?? "", cursors, focus: selectedId.value ?? wanted, recent: true });
   }
   watch(() => workspace.value?.id, (id) => {
     if (connected.value && id !== scoped) syncScope();
@@ -465,7 +468,10 @@ export const useMaalem = defineStore("maalem", () => {
     conn ??= new Connection({
       url: () => `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}${viaDaemon ? "/app/ws" : "/ws"}`,
       ...(viaDaemon ? { makeSocket: (u: string) => (rtc = new RtcSocket(u, viaDaemon)) } : {}),
-      onConnected: (v) => (connected.value = v),
+      onConnected: (v) => {
+        connected.value = v;
+        if (!v) log.giveUpEarlier();
+      },
       onOpen: () => {
         void refreshRoute();
         // the path can change under a live connection (a relay replaced by a direct one): look again from time to time
@@ -530,6 +536,7 @@ export const useMaalem = defineStore("maalem", () => {
     conn?.close();
     conn = undefined;
     connected.value = false;
+    log.giveUpEarlier();
     me.value = undefined;
     auth.value = "daemons";
     void refreshDaemons();
@@ -599,6 +606,13 @@ export const useMaalem = defineStore("maalem", () => {
     if (part) return { step: "events", ...part };
     return events[id] ? undefined : { step: connected.value ? "waiting" : "connecting" };
   });
+
+  /** Ask for the older conversation a first load left out. */
+  function loadEarlier(session = selectedId.value) {
+    if (!session || !connected.value) return;
+    const before = log.askEarlier(session);
+    if (before !== undefined) send({ t: "log_earlier", session, before });
+  }
 
   function select(id: string) {
     wanted = undefined;
@@ -781,5 +795,5 @@ export const useMaalem = defineStore("maalem", () => {
     if (selectedId.value) send({ t: "cancel", session: selectedId.value });
   }
 
-  return { reviewScope, setReviewScope, reviewDiff, previewStates, agentPreview, previewOrigin, listenWeb, toolImages, loadToolImages, openHandoff, openAttention, notificationOpened, withHistory, kept, keeping, wsKept, recover, forgetKept, restoreKept, recentExternal, loadRecent, showExternal, openExternal, folderChanges, folderDiff, creating, createdId, removeSession, route, remoteName, isRemote, agentLogin, incompatible, workspacesLoaded, links, renaming, renameSession, wsLinks, linksOf, externalSessions, loadHistory, addLink, deleteLink, linkContext, checkAgent, cloneRepo, search, showUsage, wsRecipes, addRecipe, deleteRecipe, startReview, proposedComments, send, keepRacer, raceOf, showRace, wsChecks, checkResults, requireChecks, gateFor, runChecks, addCheck, deleteCheck, wsRules, addRule, deleteRule, queue, cancelQueued, moveQueued, attention, markSeen, settingSchema, settingsApp, settingsUser, settingsWs, setting, setSetting, showSettings, extensions, agents, openWorkspaceWindow, meta, quota, fetchQuota, setConfig, workspaces, workspace, wsRepos, wsSessions, wsTasks, showWorkspace, openWorkspace, createWorkspace, renameWorkspace, deleteWorkspace, addWorkspaceRepo, removeWorkspaceRepo, dirListing, listDirs, repoFiles, refreshRepo, loadRepoFile, repoFile, loadSessionFile, sessionFile, previews, containerLogs, apiSpecs, scanPreview, dockerLogs, dockerAction, loadApi, apiRequest, changedFiles, historyAgent, auth, unreachable, relay, relayLink, connectRelay, disconnectRelay, chooseDaemon, leaveDaemon, loginError, me, users, issued, login, logout, userName, isAdmin, teamAction, dismissIssued, delivery, inspectDelivery, setTaskOrder, deliver, handoffs, contracts, pendingHandoffs, decideHandoff, saveContract, sessionLabel, repos, tasks, view, showTask, addRepo, removeRepo, createTask, updateTask, deleteTask, setSessionTask, taskOf, connected, sessions, selectedId, selected, events, diffs, files, openPath, sessionComments, openComments, addComment, removeComment, setCommentStatus, sendReview, loadFiles, transcript, pendingTotal, loading, init, select, refreshDiff, createSession, prompt, decide, cancel, resume };
+  return { partial, older, loadEarlier, reviewScope, setReviewScope, reviewDiff, previewStates, agentPreview, previewOrigin, listenWeb, toolImages, loadToolImages, openHandoff, openAttention, notificationOpened, withHistory, kept, keeping, wsKept, recover, forgetKept, restoreKept, recentExternal, loadRecent, showExternal, openExternal, folderChanges, folderDiff, creating, createdId, removeSession, route, remoteName, isRemote, agentLogin, incompatible, workspacesLoaded, links, renaming, renameSession, wsLinks, linksOf, externalSessions, loadHistory, addLink, deleteLink, linkContext, checkAgent, cloneRepo, search, showUsage, wsRecipes, addRecipe, deleteRecipe, startReview, proposedComments, send, keepRacer, raceOf, showRace, wsChecks, checkResults, requireChecks, gateFor, runChecks, addCheck, deleteCheck, wsRules, addRule, deleteRule, queue, cancelQueued, moveQueued, attention, markSeen, settingSchema, settingsApp, settingsUser, settingsWs, setting, setSetting, showSettings, extensions, agents, openWorkspaceWindow, meta, quota, fetchQuota, setConfig, workspaces, workspace, wsRepos, wsSessions, wsTasks, showWorkspace, openWorkspace, createWorkspace, renameWorkspace, deleteWorkspace, addWorkspaceRepo, removeWorkspaceRepo, dirListing, listDirs, repoFiles, refreshRepo, loadRepoFile, repoFile, loadSessionFile, sessionFile, previews, containerLogs, apiSpecs, scanPreview, dockerLogs, dockerAction, loadApi, apiRequest, changedFiles, historyAgent, auth, unreachable, relay, relayLink, connectRelay, disconnectRelay, chooseDaemon, leaveDaemon, loginError, me, users, issued, login, logout, userName, isAdmin, teamAction, dismissIssued, delivery, inspectDelivery, setTaskOrder, deliver, handoffs, contracts, pendingHandoffs, decideHandoff, saveContract, sessionLabel, repos, tasks, view, showTask, addRepo, removeRepo, createTask, updateTask, deleteTask, setSessionTask, taskOf, connected, sessions, selectedId, selected, events, diffs, files, openPath, sessionComments, openComments, addComment, removeComment, setCommentStatus, sendReview, loadFiles, transcript, pendingTotal, loading, init, select, refreshDiff, createSession, prompt, decide, cancel, resume };
 });

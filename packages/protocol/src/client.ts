@@ -24,7 +24,7 @@ const searchOptions = {
 };
 export const ClientMessage = z.discriminatedUnion("t", [
   /** On (re)connect and when the page switches workspace: scope the page to `workspaceId` (absent = everything) and replay every event after the given per-session cursor. */
-  z.object({ t: z.literal("hello"), protocol: z.number().int().optional(), workspaceId: z.string().max(100).optional(), cursors: z.record(z.string(), z.number()).default({}), /** The session on screen: replayed first. */ focus: z.string().max(100).optional() }),
+  z.object({ t: z.literal("hello"), protocol: z.number().int().optional(), workspaceId: z.string().max(100).optional(), cursors: z.record(z.string(), z.number()).default({}), /** The session on screen: replayed first. */ focus: z.string().max(100).optional(), /** Leave the older conversation of a first load out (`log_earlier` gets it). */ recent: z.boolean().optional() }),
   /**
    * New session. `repoIds` = registered repositories to mount (one worktree each); `repo` = a path, registered on the fly
    * (convenience / single repo). `taskId` attaches the session to a task.
@@ -220,6 +220,8 @@ export const ClientMessage = z.discriminatedUnion("t", [
   /** Search the session's worktree(s): the text of the files, with include/exclude globs. */
   z.object({ t: z.literal("search"), session: sessionId, ...searchOptions }),
   z.object({ t: z.literal("file"), session: sessionId, path: z.string().min(1) }),
+  /** The conversation a first load left out, before `before` (the `from` of its `events`). */
+  z.object({ t: z.literal("log_earlier"), session: sessionId, before: z.number().int().positive() }),
   z.object({ t: z.literal("tool_images"), session: sessionId, toolCallId: z.string().min(1).max(200) }),
   /** Review comments anchored on diff lines. Stored by the daemon, shared by every client. */
   z.object({

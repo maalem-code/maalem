@@ -18,6 +18,7 @@ export function scopeMessage(msg: ServerMessage, scope: string | undefined, look
   switch (msg.t) {
     case "event":
     case "events":
+    case "log_earlier":
     case "diff":
     case "review_diff":
     case "comments":

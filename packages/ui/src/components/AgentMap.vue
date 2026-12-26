@@ -34,6 +34,8 @@ watch(open, (o) => {
   if (o) document.addEventListener("mousedown", away);
   else document.removeEventListener("mousedown", away);
 });
+// the subagents of the whole conversation: opening the list asks for the part a first load left out
+watch(open, (o) => o && store.loadEarlier());
 // durations of running agents tick while the panel is open
 watch([open, active], () => {
   clearInterval(timer);

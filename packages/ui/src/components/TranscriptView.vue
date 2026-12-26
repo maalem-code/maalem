@@ -135,6 +135,27 @@ const loadingLabel = computed(() => {
   return load ? t(`transcriptView.load.${load.step}`) : "";
 });
 const loadingProgress = computed(() => (store.loading?.step === "events" ? store.loading.got / store.loading.total : undefined));
+// the older conversation a first load left out, fetched when asked
+const leftOut = computed(() => store.partial[store.selectedId ?? ""] !== undefined);
+const fetching = computed(() => store.older[store.selectedId ?? ""]);
+/** Where the reader was (distance to the end) when they asked, until it arrives. */
+let askedAt: number | undefined;
+function loadOlder() {
+  const el = box.value;
+  askedAt = el ? el.scrollHeight - el.scrollTop : 0;
+  pinned.value = false;
+  store.loadEarlier();
+}
+watch(() => store.selectedId, () => (askedAt = undefined));
+watch(leftOut, async (out) => {
+  if (out || askedAt === undefined) return;
+  const before = askedAt;
+  askedAt = undefined;
+  shownTurns.value += 10;
+  await nextTick();
+  const el = box.value;
+  if (el) el.scrollTop = el.scrollHeight - before;
+});
 const planIcon = (s: string) => (s === "completed" ? CheckCircle2 : s === "in_progress" ? CircleDot : Circle);
 </script>
 
@@ -147,6 +168,13 @@ const planIcon = (s: string) => (s === "completed" ? CheckCircle2 : s === "in_pr
         <span>{{ t("transcriptView.hiddenTurns", { count: tail.hiddenTurns }) }}</span>
         <button type="button" class="rounded border px-2 py-0.5 hover:bg-accent" @click="showMore(false)">{{ t("transcriptView.showMore") }}</button>
         <button type="button" class="rounded border px-2 py-0.5 hover:bg-accent" @click="showMore(true)">{{ t("transcriptView.showAll") }}</button>
+      </div>
+      <div v-else-if="leftOut" class="flex items-center justify-center gap-2 text-xs text-muted-foreground">
+        <template v-if="fetching">
+          <Loader2 class="size-3 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+          <span role="status">{{ t("transcriptView.older.loading") }}<template v-if="fetching.total"> {{ Math.floor((fetching.got / fetching.total) * 100) }} %</template></span>
+        </template>
+        <button v-else type="button" class="rounded border px-2 py-0.5 hover:bg-accent" @click="loadOlder">{{ t("transcriptView.older.load") }}</button>
       </div>
       <template v-for="b in blocks" :key="b.kind === 'item' ? b.item.key : b.key">
         <ToolGroup v-if="b.kind === 'tools'" :tools="b.tools" :roots="roots" :live="working && b.key === lastKey || (working && b.tools.some((t) => t.key === lastKey))" />

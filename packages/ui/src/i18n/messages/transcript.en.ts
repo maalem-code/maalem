@@ -6,6 +6,10 @@ export const transcriptEn: typeof transcriptFr = {
     notASessionFile: "{path} is not a file of this session.",
     loginAdminOnly: "Only an admin can start the login again.",
     loading: "Loading the session…",
+    older: {
+      load: "Load older exchanges",
+      loading: "Loading older exchanges…",
+    },
     load: {
       connecting: "Connecting to the daemon…",
       sessions: "Fetching the sessions…",
