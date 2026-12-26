@@ -1,4 +1,4 @@
-import type { ClientMessage, ReviewComment } from "@maalem/protocol";
+import type { ClientMessage, ReviewComment, ReviewScope } from "@maalem/protocol";
 import { computed, ref, type Ref } from "vue";
 
 /** Review comments of the selected session. They live in the daemon (SQLite): shared by every client and kept across restarts. */
@@ -22,5 +22,11 @@ export function createReview(d: { send: (m: ClientMessage) => void; selectedId: 
   const setComments = (session: string, list: ReviewComment[]) => {
     comments.value[session] = list;
   };
-  return { comments, sessionComments, openComments, proposedComments, addComment, removeComment, setCommentStatus, startReview, sendReview, setComments };
+  /** What the Review view shows, per session; `seq` is the turn's log entry (none: the last one). */
+  const scopes = ref<Record<string, { scope: ReviewScope; seq?: number }>>({});
+  const reviewScope = computed(() => scopes.value[selectedId.value ?? ""] ?? { scope: "pending" as ReviewScope, seq: undefined });
+  const setReviewScope = (s: { scope: ReviewScope; seq?: number }) => {
+    if (selectedId.value) scopes.value[selectedId.value] = s;
+  };
+  return { reviewScope, setReviewScope, comments, sessionComments, openComments, proposedComments, addComment, removeComment, setCommentStatus, startReview, sendReview, setComments };
 }

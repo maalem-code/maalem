@@ -323,3 +323,36 @@ export interface PermissionEventData {
   options: PermissionOption[];
 }
 
+
+/** One file changed between two pictures of a worktree. */
+export interface TurnFile {
+  path: string;
+  status: "A" | "D" | "M";
+  adds: number;
+  dels: number;
+  /** Came with commits of the default branch brought into this one; not written by this session in that time. */
+  incoming?: boolean;
+}
+
+/** What changed in one repository during a stretch of a session; `from` and `to` are git trees. */
+export interface TurnPart {
+  mount: string;
+  from: string;
+  to: string;
+  files: TurnFile[];
+  /** Files left out of `files`. */
+  more?: number;
+}
+
+/** A commit of a session's branch, for the Review view. */
+export interface ReviewCommit {
+  mount: string;
+  hash: string;
+  subject: string;
+  at: number;
+  /** Already on the default branch. */
+  onMain: boolean;
+}
+
+/** What the Review view shows: what the default branch does not have, one turn, or everything since the session started. */
+export type ReviewScope = "pending" | "turn" | "all";

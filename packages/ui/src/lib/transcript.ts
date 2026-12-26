@@ -1,6 +1,6 @@
 import { i18n, formatTag, t } from "@/i18n";
 import { describeRule } from "@/lib/protocolText";
-import { toolMetaOf, type PermissionEventData, type PermissionOption, type SessionEvent } from "@maalem/protocol";
+import { toolMetaOf, type PermissionEventData, type PermissionOption, type SessionEvent, type TurnPart } from "@maalem/protocol";
 
 export type TranscriptItem =
   | { kind: "user"; key: string; text: string; by?: string }
@@ -43,6 +43,8 @@ export type TranscriptItem =
       reason?: string;
     }
   | { kind: "plan"; key: string; entries: { content: string; status: string }[] }
+  /** The files a turn changed, or what changed outside one (`outside`); `seq` is the log entry's, to ask for its diff. */
+  | { kind: "changes"; key: string; seq: number; parts: TurnPart[]; outside: boolean }
   | { kind: "note"; key: string; text: string; tone?: "error" | "warn"; /** a button the reader can press on this note */ action?: "continue" | "login"; /** the logins the agent offers (action "login") */ logins?: { id: string; name: string }[]; /** where a login stands (the notes `auth_login` writes) */ login?: "started" | "output" | "done" | "failed" }
   /** Something the agent runtime says about itself (not the model): shown small and dismissible. */
   | { kind: "notice"; key: string; title: string; url?: string };
@@ -238,6 +240,10 @@ export function buildTranscript(events: SessionEvent[]): TranscriptItem[] {
         }
         break;
       }
+      case "turn_changes":
+        if (!d.outside) streaming = null;
+        out.push({ kind: "changes", key, seq: ev.seq, parts: (d.parts ?? []) as TurnPart[], outside: !!d.outside });
+        break;
       case "turn_end":
         streaming = null;
         // a normal end of turn is the absence of activity, not an event worth a line

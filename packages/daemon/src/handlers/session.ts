@@ -1,6 +1,7 @@
 import { toolImages } from "../tool-images.js";
 import { createHash } from "node:crypto";
 import { keepRace } from "../keep-race.js";
+import { reviewDiff } from "../review-diff.js";
 import { PROTOCOL_VERSION, isAdminRole, canUseMode, forbidden, notFound, type UserInfo } from "@maalem/protocol";
 import { can } from "../auth.js";
 import { Session } from "../session.js";
@@ -15,7 +16,7 @@ function ownQueued(s: Session, id: string, me: UserInfo): void {
 }
 
 /** Starting, driving and closing sessions, and reading what they produced. */
-export const sessionHandlers: Handlers<"hello" | "create" | "race_keep" | "prompt" | "prompt_cancel" | "prompt_move" | "check_run" | "permission" | "cancel" | "resume" | "agent_login" | "diff" | "files" | "search" | "file" | "tool_images" | "session_config" | "ping" | "quota_status" | "session_task" | "session_rename" | "close"> = {
+export const sessionHandlers: Handlers<"hello" | "create" | "race_keep" | "prompt" | "prompt_cancel" | "prompt_move" | "check_run" | "permission" | "cancel" | "resume" | "agent_login" | "diff" | "review_diff" | "files" | "search" | "file" | "tool_images" | "session_config" | "ping" | "quota_status" | "session_task" | "session_rename" | "close"> = {
   hello(m, { app, ws, reply }) {
     // a page built for another protocol must not be served: it would misread what it gets (no version = a script, accepted)
     if (m.protocol !== undefined && m.protocol !== PROTOCOL_VERSION) {
@@ -105,6 +106,14 @@ export const sessionHandlers: Handlers<"hello" | "create" | "race_keep" | "promp
   },
   async diff(_m, { s, reply }) {
     reply({ t: "diff", session: s.id, parts: await s.diff() });
+  },
+  async review_diff(m, { s, reply }) {
+    const answer = { t: "review_diff" as const, session: s.id, ref: m.ref };
+    try {
+      reply({ ...answer, ...(await reviewDiff(s.mounts, s.events, m.scope, m.seq)) });
+    } catch (err) {
+      reply({ ...answer, parts: [], commits: [], error: err instanceof Error ? err.message : String(err) });
+    }
   },
   async files(m, { s, reply }) {
     const { files, changed } = await s.listFiles();

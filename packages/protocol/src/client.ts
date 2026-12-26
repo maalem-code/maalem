@@ -212,6 +212,8 @@ export const ClientMessage = z.discriminatedUnion("t", [
   /** Admins: sign the session's agent in again by running the login method it advertised (see the `auth_required` event). */
   z.object({ t: z.literal("agent_login"), session: sessionId, method: z.string().min(1).max(100) }),
   z.object({ t: z.literal("diff"), session: sessionId }),
+  /** The Review view's diff for a narrower scope than the whole session; `seq` names the `turn_changes` entry of a turn. */
+  z.object({ t: z.literal("review_diff"), ref: z.string().min(1).max(100), session: sessionId, scope: z.enum(["pending", "turn", "all"]), seq: z.number().int().positive().optional() }),
   /** Read-only code browsing, always scoped to the session's worktree. */
   /** The files of a session's worktrees. `known`: the `tag` of the list the page already has, which is then not sent again (a large repository's weighs megabytes). */
   z.object({ t: z.literal("files"), session: sessionId, known: z.string().max(64).optional() }),

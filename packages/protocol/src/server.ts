@@ -6,13 +6,13 @@ import type { ExternalConversation, ExternalSession, FolderChanges, KeptSession,
 import type { Recipe } from "./recipes.js";
 import type { ApprovalRule } from "./rules.js";
 import type { SettingDef, SettingValues } from "./settings.js";
-import type { AgentCheckStep, AgentSummary, ApiResult, ApiSpec, ContractVersion, DeliveryItem, ExtensionSummary, HandoffInfo, PreviewContainer, PreviewPort, QuotaPoolInfo, RepoInfo, ReviewComment, SearchHit, SessionEvent, SessionSummary, TaskInfo, UserInfo, WorkspaceInfo } from "./types.js";
+import type { AgentCheckStep, AgentSummary, ApiResult, ApiSpec, ContractVersion, DeliveryItem, ExtensionSummary, HandoffInfo, PreviewContainer, PreviewPort, QuotaPoolInfo, RepoInfo, ReviewComment, SearchHit, SessionEvent, SessionSummary, TaskInfo, UserInfo, WorkspaceInfo, ReviewCommit } from "./types.js";
 
 /** Every server message type, checked against `ServerMessage` by the compiler: a new message fails the build until it is listed here. */
 export const SERVER_MESSAGE_TYPES = {
   sessions: 1, event: 1, events: 1, repos: 1, workspaces: 1, quota: 1, tasks: 1, handoffs: 1, rules: 1, recipes: 1, links: 1, history: 1, history_open: 1, history_done: 1, kept: 1, folder_changes: 1, folder_diff: 1, checks: 1,
   preview: 1, preview_state: 1, ext: 1, extensions: 1, settings: 1, container_logs: 1, api_spec: 1, api_response: 1, web_response: 1, web_ws: 1, me: 1, users: 1, user_token: 1, relay_status: 1, delivery: 1,
-  contract: 1, diff: 1, agent_check_result: 1, clone_result: 1, created: 1, search_result: 1, files: 1, dir_list: 1, repo_files: 1, repo_file: 1, file: 1, tool_images: 1,
+  contract: 1, diff: 1, review_diff: 1, agent_check_result: 1, clone_result: 1, created: 1, search_result: 1, files: 1, dir_list: 1, repo_files: 1, repo_file: 1, file: 1, tool_images: 1,
   comments: 1, pong: 1, ui_file: 1, incompatible: 1, error: 1,
 } as const satisfies Record<ServerMessage["t"], 1>;
 
@@ -79,6 +79,8 @@ export type ServerMessage =
   | { t: "delivery"; taskId: string; items: DeliveryItem[] }
   | { t: "contract"; taskId: string; versions: ContractVersion[] }
   | { t: "diff"; session: string; parts: { mount: string; diff: string; status: string }[] }
+  /** Answers `review_diff`: one part per repository (empty when it has nothing in that scope) and the branch's commits. */
+  | { t: "review_diff"; session: string; ref: string; parts: { mount: string; diff: string }[]; commits: ReviewCommit[]; error?: string }
   /** `changed`: files that differ from where the session started ("A" added or untracked, "M" modified), same path spelling as `files`. */
   | { t: "agent_check_result"; id: string; agent: string; ok: boolean; steps: AgentCheckStep[]; reply?: string }
   /** Answers a `create` that had a `ref`: the session (the first one of a race), or none when it failed (an `error` says why). */

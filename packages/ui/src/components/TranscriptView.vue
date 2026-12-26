@@ -8,6 +8,7 @@ import { computed, nextTick, onActivated, onBeforeUnmount, onMounted, ref, watch
 import Markdown from "./Markdown.vue";
 import PermissionCard from "./PermissionCard.vue";
 import ToolGroup from "./ToolGroup.vue";
+import TurnChanges from "./TurnChanges.vue";
 import { cn } from "@/lib/utils";
 import { copyText, openMenu } from "@/lib/contextmenu";
 import { sessionFileOf, type FileLink } from "@/lib/filelink";
@@ -160,6 +161,7 @@ const planIcon = (s: string) => (s === "completed" ? CheckCircle2 : s === "in_pr
             <div v-if="openThoughts[b.item.key]" class="mt-1.5 border-l-2 pl-3 italic text-muted-foreground whitespace-pre-wrap">{{ b.item.text }}</div>
           </div>
           <PermissionCard v-else-if="b.item.kind === 'permission'" :item="b.item" />
+          <TurnChanges v-else-if="b.item.kind === 'changes'" :item="b.item" />
           <ul v-else-if="b.item.kind === 'plan'" class="flex flex-col gap-1 rounded-lg border bg-card/40 p-3 text-sm">
             <li v-for="(e, i) in b.item.entries" :key="i" :class="cn('flex items-start gap-2', e.status === 'completed' && 'text-muted-foreground line-through')">
               <component :is="planIcon(e.status)" :class="cn('mt-0.5 size-4 shrink-0', e.status === 'completed' ? 'text-emerald-400' : e.status === 'in_progress' ? 'text-sky-400' : 'text-muted-foreground')" />

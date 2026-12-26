@@ -35,7 +35,7 @@ export default defineExtension({
           const { repo, limit, skip } = LogReq.parse(data);
           const cwd = repoDir(req, repo);
           const remotes = (await git(cwd, ["remote"])).split("\n").filter(Boolean);
-          const out = await git(cwd, ["log", "--all", "--exclude=refs/stash", "--date-order", `--skip=${skip}`, `-n`, String(limit + 1), `--format=${LOG_FORMAT}`]).catch((e: Error) => {
+          const out = await git(cwd, ["log", "--exclude=refs/stash", "--exclude=refs/maalem/*", "--all", "--date-order", `--skip=${skip}`, `-n`, String(limit + 1), `--format=${LOG_FORMAT}`]).catch((e: Error) => {
             if (/does not have any commits|bad default revision/.test(e.message)) return "";
             throw e;
           });

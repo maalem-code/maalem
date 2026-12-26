@@ -5,7 +5,7 @@ import { mkdir, readFile, rmdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import * as acp from "@agentclientprotocol/sdk/unstable";
 import type { AgentProvider } from "@maalem/ext-api";
-import { DEFAULT_AGENT, UNTITLED, applyQueueEvent, describeGate, foldSessionFacts, type EventData, type EventKind, type NoteKind, type CheckDef, type GateOutcome, type ApprovalRule, foldPromptQueue, MAX_QUEUED_PROMPTS, type MountInfo, type QueuedPrompt, type QuotaPoolInfo, type RepoInfo, type SessionEvent, type SessionState, type SessionSummary, type PendingAsk } from "@maalem/protocol";
+import { DEFAULT_AGENT, UNTITLED, applyQueueEvent, describeGate, foldSessionFacts, type EventData, type EventKind, type NoteKind, type CheckDef, type GateOutcome, type ApprovalRule, foldPromptQueue, MAX_QUEUED_PROMPTS, type MountInfo, type QueuedPrompt, type QuotaPoolInfo, type RepoInfo, type SessionEvent, type SessionState, type SessionSummary, type PendingAsk, type TurnPart } from "@maalem/protocol";
 import type { CheckoutFiles } from "./browse.js";
 import type { SearchOpts } from "./search.js";
 import { clientCapabilities, launchProcess, type AgentLink, type AgentLauncher, type ClientSide, type LaunchedAgent } from "./agent-link.js";
@@ -16,6 +16,7 @@ import { runCommand } from "./checks.js";
 import { baseOf } from "./folder-changes.js";
 import { carryPending, refuseTooLarge } from "./carry.js";
 import { commitOf, createWorktree, removeWorktree } from "./git.js";
+import { changedBetween, dropTrees, keepTrees, takeSnapshot, type Snapshot } from "./snapshots.js";
 import { startPoints } from "./start-point.js";
 import type { SessionRow, SessionRowPatch, Store } from "./store.js";
 
@@ -75,6 +76,10 @@ export interface SessionServices {
  * session outlives the daemon and the agent process: after a restart it comes back `suspended`,
  * and `resume()` restarts the agent and restores its context with `session/resume`.
  */
+/** A summary lists this many files per repository; the diff itself has them all. */
+const MAX_TURN_FILES = 300;
+const OUTSIDE_QUIET_MS = 15_000;
+
 export class Session {
   readonly id: string;
   readonly createdAt: number;
@@ -456,6 +461,7 @@ export class Session {
         const { name, parentId } = provider.toolMeta?.((params.update as { _meta?: unknown })._meta) ?? {};
         this.emit("update", { ...params.update, ...(name ? { toolName: name } : {}), ...(parentId ? { parentToolCallId: parentId } : {}) });
         this.adoptAgentTitle(params.update);
+        this.watchOutsideTurns(params.update);
         this.rememberAgentMode(params.update);
       },
       quota: (pools) => this.services.onQuota?.(pools),
@@ -656,6 +662,7 @@ export class Session {
         await this.launch();
         await this.openAgentSession();
         this.stillOpen();
+        void this.recordChanges(true); // the picture the next changes are compared with
         this.setState("idle");
       } catch (err) {
         this.kill();
@@ -696,7 +703,55 @@ export class Session {
       if (failed) throw failed.reason;
       if (this.cwd !== this.mounts[0]?.dir) await rmdir(this.cwd).catch(() => {}); // multi-repo folder; only if empty
       this.deleted = true;
+      await Promise.all(this.mounts.map((m) => dropTrees(m.repoRoot, this.id)));
       this.store.sessions.deleteSession(this.id);
+    }
+  }
+
+  // ---------- what changed, and when ----------
+
+  /** Where each worktree stood the last time it was looked at. */
+  private marks = new Map<string, Snapshot>();
+  private recording: Promise<void> = Promise.resolve();
+  private outsideTimer?: ReturnType<typeof setTimeout>;
+
+  /**
+   * Writes a `turn_changes` entry for what changed in the worktrees since the last picture, and takes the next one. `outside`: not
+   * during a turn started here (the agent driven from elsewhere, background work, or a person's own edits). Never throws: a
+   * repository that cannot be pictured only means no summary.
+   */
+  private recordChanges(outside: boolean): Promise<void> {
+    clearTimeout(this.outsideTimer);
+    this.recording = this.recording.then(async () => {
+      const parts: TurnPart[] = [];
+      for (const m of this.mounts) {
+        try {
+          const now = await takeSnapshot(m.dir);
+          const before = this.marks.get(m.name);
+          this.marks.set(m.name, now);
+          if (!before) continue;
+          const files = await changedBetween(m.dir, before, now);
+          if (!files.length) continue;
+          await keepTrees(m.dir, this.id, [before.tree, now.tree]);
+          parts.push({ mount: m.name, from: before.tree, to: now.tree, files: files.slice(0, MAX_TURN_FILES), ...(files.length > MAX_TURN_FILES ? { more: files.length - MAX_TURN_FILES } : {}) });
+        } catch (err) {
+          this.marks.delete(m.name);
+          if (existsSync(m.dir)) console.error(`[${this.id}] could not record the changes in ${m.name}:`, errMsg(err));
+        }
+      }
+      if (parts.length && !this.deleted) this.emit("turn_changes", { parts, ...(outside ? { outside: true } : {}) });
+    });
+    return this.recording;
+  }
+
+  /** Turns started elsewhere (the Claude app driving this session) have no end we are told of: look once the tools go quiet. */
+  private watchOutsideTurns(update: { sessionUpdate?: string; status?: string | null }): void {
+    if (turnRunning(this.state, this.turnClaimed) || this.state === "starting" || this.restoring) return;
+    if (update.sessionUpdate === "user_message_chunk") void this.recordChanges(true);
+    else if (update.sessionUpdate === "tool_call_update" && update.status === "completed") {
+      clearTimeout(this.outsideTimer);
+      this.outsideTimer = setTimeout(() => void this.recordChanges(true), OUTSIDE_QUIET_MS);
+      this.outsideTimer.unref?.();
     }
   }
 
@@ -752,6 +807,9 @@ export class Session {
    */
   private turnClaimed = false;
   private turnRequest?: Promise<unknown>;
+  /** The turn has started but the agent does not have the prompt yet; a cancel then keeps it from being sent. */
+  private preparing = false;
+  private cancelAsked = false;
 
   /** Wakes the agent if needed and records the prompt; ends with the session `working` and the claim released. */
   private async startTurn(text: string, onAccepted?: () => void, by?: string): Promise<void> {
@@ -761,13 +819,24 @@ export class Session {
     if (!this.title) {
       this.setTitle(text.slice(0, 80), "prompt");
     }
-    this.emit("user_prompt", by ? { text, by } : { text });
-    onAccepted?.();
-    this.turnClaimed = false;
-    this.setState("working");
     const link = this.link;
     const sessionId = this.acpSessionId;
-    this.turnRequest = (async () => link.prompt({ sessionId, prompt: [{ type: "text", text }] }))();
+    // `working` before the picture: the message must not look gone, nor the session free, while it is taken
+    this.turnClaimed = false;
+    this.cancelAsked = false;
+    this.preparing = true;
+    this.setState("working");
+    try {
+      await this.recordChanges(true); // what changed since the last turn, and where this one starts from
+    } finally {
+      this.preparing = false;
+    }
+    if (this.link !== link) throw new Error("the agent stopped before the message was sent");
+    this.emit("user_prompt", by ? { text, by } : { text });
+    onAccepted?.();
+    this.turnRequest = this.cancelAsked
+      ? Promise.resolve({ stopReason: "cancelled" }) // stopped before the agent had it
+      : (async () => link.prompt({ sessionId, prompt: [{ type: "text", text }] }))();
     this.turnRequest.catch(() => {}); // handled in finishTurn
   }
 
@@ -777,10 +846,13 @@ export class Session {
       const res = (await this.turnRequest) as { stopReason?: string; usage?: unknown; _meta?: { quota?: unknown } | null };
       const r = res;
       this.emit("turn_end", { stopReason: res.stopReason, usage: r.usage ?? null, quota: r._meta?.quota ?? null });
+      // not waited for: the turn is over now, and the next one takes its place in line behind this picture before it starts
+      void this.recordChanges(false);
       await this.applyPendingConfig(); // still `working`: the next queued prompt goes out after it
       this.setState("idle");
     } catch (err) {
       if (this.expectedExit) return; // we stopped the agent on purpose (suspend / close)
+      void this.recordChanges(false);
       this.reportFailure(err);
       this.setState("failed");
     }
@@ -945,6 +1017,7 @@ export class Session {
 
   async cancel(): Promise<void> {
     if (!this.link || !this.acpSessionId) return;
+    if (this.preparing) this.cancelAsked = true;
     for (const id of [...this.pending.keys()]) this.resolvePermission(id, null);
     await this.link.cancel(this.acpSessionId);
   }

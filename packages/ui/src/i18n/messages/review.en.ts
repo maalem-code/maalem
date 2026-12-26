@@ -101,6 +101,8 @@ export const reviewEn: typeof reviewFr = {
     copied: "Copied",
     copyFailed: "Could not copy",
   },
+  turnChanges: { files: "{count} file changed | {count} files changed", outside: "outside a message sent from here", incoming: "{count} came from the main branch | {count} came from the main branch", view: "View diff", more: "{count} more file | {count} more files", show: "List the files" },
+  reviewScope: { label: "What the review shows", pending: "Not on main yet", turn: "One turn", all: "Since the start", commits: "{count} commit | {count} commits", notOnMain: "{count} not on main", onMain: "on main", noPending: "Everything the session did is on the main branch.", noTurn: "No turn recorded yet: changes are noted from the next message on.", turnNo: "Turn {n} of {total}", outsideShort: "outside a turn", prev: "Previous turn", next: "Next turn" },
   diffView: {
     status: { added: "new", deleted: "deleted", renamed: "renamed" },
     loading: "Loading diff…",

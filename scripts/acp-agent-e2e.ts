@@ -89,6 +89,9 @@ try {
   await p.until("diff", () => !!p.diffs[sid]);
   check(p.diffs[sid]!.includes("notes/a.txt") && p.diffs[sid]!.includes("+written by a non-Claude agent"), "the file written through the client shows in the session's diff");
   check(!existsFile(path.join(repo, "notes/a.txt")), "the main checkout is untouched (the write went to the worktree)");
+  await p.until("turn summary", () => (p.events[sid] ?? []).some((e) => e.kind === "turn_changes"));
+  const changes = (p.events[sid] ?? []).filter((e) => e.kind === "turn_changes").map((e) => e.data as { parts: { files: { path: string; adds: number }[] }[] });
+  check(changes.length === 1 && changes[0]!.parts[0]!.files.map((f) => `${f.path}+${f.adds}`).join() === "notes/a.txt+1", "the turn that wrote says what it changed, the one that only answered says nothing", JSON.stringify(changes));
 
   p.autoAnswer = "deny";
   p.send({ t: "prompt", session: sid, text: "write notes/b.txt should not exist" });
@@ -109,8 +112,9 @@ try {
   // it was active when the daemon stopped, so the daemon brings its agent back on its own
   await p.until("resumed idle without being asked", () => p.sessions.find((s) => s.id === sid)?.state === "idle", 20_000);
   check(true, "a session that was active comes back by itself after a restart");
+  const replayed = p.turnEnds(sid);
   p.send({ t: "prompt", session: sid, text: "again" });
-  await p.until("answer after restart", () => p.turnEnds(sid) >= 1 && p.said(sid).endsWith("echo: again"), 20_000);
+  await p.until("answer after restart", () => p.turnEnds(sid) === replayed + 1 && p.said(sid).endsWith("echo: again"), 20_000);
   check(true, "the restored session answers again");
 
   // ---- queueing: prompts typed while a turn runs are sent in order, can be cancelled and moved, and survive a restart

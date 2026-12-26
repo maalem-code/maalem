@@ -123,3 +123,11 @@ test("restarts with nothing said between them leave one line each", () => {
   const items = buildTranscript([ev("user_prompt", { text: "go" }), ...restart(), ...restart(), ...restart(), ev("user_prompt", { text: "again" }), ...restart()]);
   expect(items.map((i) => i.kind)).toEqual(["user", "note", "notice", "user", "note", "notice"]);
 });
+
+describe("turn changes", () => {
+  test("is a card of its own that keeps its entry's seq", () => {
+    const parts = [{ mount: "api", from: "a", to: "b", files: [{ path: "x.ts", status: "M" as const, adds: 1, dels: 0 }] }];
+    const items = buildTranscript([{ seq: 7, ts: 0, kind: "turn_changes", data: { parts, outside: true } }]);
+    expect(items).toMatchObject([{ kind: "changes", seq: 7, outside: true, parts }]);
+  });
+});

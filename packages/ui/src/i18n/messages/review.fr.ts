@@ -99,6 +99,8 @@ export const reviewFr = {
     copied: "Copié",
     copyFailed: "Copie impossible",
   },
+  turnChanges: { files: "{count} fichier modifié | {count} fichiers modifiés", outside: "en dehors d'un message envoyé d'ici", incoming: "{count} venu de la branche principale | {count} venus de la branche principale", view: "Voir le diff", more: "{count} autre fichier | {count} autres fichiers", show: "Détailler les fichiers" },
+  reviewScope: { label: "Ce que montre la revue", pending: "Pas encore sur main", turn: "Un tour", all: "Depuis le début", commits: "{count} commit | {count} commits", notOnMain: "{count} pas sur main", onMain: "sur main", noPending: "Tout ce que la session a fait est sur la branche principale.", noTurn: "Aucun tour enregistré pour l'instant : les changements sont notés à partir du prochain message.", turnNo: "Tour {n} sur {total}", outsideShort: "hors tour", prev: "Tour précédent", next: "Tour suivant" },
   diffView: {
     status: { added: "nouveau", deleted: "supprimé", renamed: "renommé" },
     loading: "Chargement du diff…",

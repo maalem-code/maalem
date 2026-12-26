@@ -19,6 +19,7 @@ export function scopeMessage(msg: ServerMessage, scope: string | undefined, look
     case "event":
     case "events":
     case "diff":
+    case "review_diff":
     case "comments":
     case "preview":
     case "preview_state":
